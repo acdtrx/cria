@@ -6,7 +6,7 @@ each one's absence disables.
 
 ## Detection (settled 2026-08-18)
 
-- Each managed tool — `llama-server`, `mlx_lm.server`, `vllm`, `hf` — resolves via the
+- Each managed tool — `llama-server`, `mlx_lm.server`, `vllm`, `splash`, `hf` — resolves via the
   `config.toml` `[tools]` override first, `PATH` lookup otherwise
   (`docs/specs/CONFIG.md`). The check runs at every cria invocation and reports:
   found (with the resolved path) or missing (with what that disables).
@@ -31,6 +31,15 @@ each one's absence disables.
   install must run from any environment cria is started in
   (`docs/BACKENDS.md#vllm`), and on hosts where a login shell is what puts it on
   `PATH`, `[tools] vllm` names it by absolute path.
+- **`splash`** (settled 2026-12-12) — missing: splash entries stay visible but
+  unstartable; normal anywhere but Apple silicon and reported without alarm.
+  **Presence is the whole contract, with no probe exec**: nothing cria asks of
+  Splash (`/ready`, the OpenAI endpoints) is tied to a version, and it releases
+  every few days, so a version gate would be chasing it. `splash --version`
+  answers in 0.2 s, so a gate costs little the day a real incompatibility is
+  found. Homebrew installs it in `/opt/homebrew/bin`, which a non-login SSH
+  shell does not have on `PATH`; such a host names it under `[tools] splash`
+  (`docs/BACKENDS.md#splash`).
 - **`hf`** — its job is authentication (`hf auth login`); cria reads the
   resulting token (`HF_TOKEN` env var first, else the token file under the
   huggingface home) and exports it to servers it launches. cria execs it for one
@@ -44,7 +53,7 @@ each one's absence disables.
 - `docs/BACKENDS.md` holds one recipe per managed tool: what to install and how,
   the version gotchas, the `[tools]` line, and how to confirm cria sees it. Its
   headings are exactly the tool names, so each has a stable GitHub anchor
-  (`#llama-server`, `#mlx_lmserver`, `#vllm`, `#hf`).
+  (`#llama-server`, `#mlx_lmserver`, `#vllm`, `#splash`, `#hf`).
 - **Every *missing* fix links its recipe**: the fix stays one line — the install
   action, the `[tools]` key, then
   `https://github.com/acdtrx/cria/blob/main/docs/BACKENDS.md#<anchor>`. A test

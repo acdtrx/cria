@@ -3,8 +3,8 @@
 *A cría is a baby llama: something you raise, feed, and keep track of.*
 
 cria is a single-binary TUI for serving local LLMs on one machine. It starts,
-watches and stops llama.cpp's `llama-server`, mlx-lm's `mlx_lm.server` and
-vLLM's `vllm serve`, driven by a plain TOML config tree meant to be written by
+watches and stops llama.cpp's `llama-server`, mlx-lm's `mlx_lm.server`,
+vLLM's `vllm serve` and Splash's `splash serve`, driven by a plain TOML config tree meant to be written by
 humans and coding agents alike — and it shows the Hugging Face cache as it really is on disk, down to
 deleting a single quant from a multi-quant GGUF repo, which nothing else does.
 
@@ -37,6 +37,7 @@ tool, with the version gotchas, is in [docs/BACKENDS.md](docs/BACKENDS.md):
   (older builds keep a private model cache cria can't see; the tool check tells you)
 - [`mlx_lm.server`](docs/BACKENDS.md#mlx_lmserver) (mlx-lm) — optional, Apple silicon
 - [`vllm`](docs/BACKENDS.md#vllm) (vLLM) — optional, Linux with an NVIDIA GPU
+- [`splash`](docs/BACKENDS.md#splash) (Splash) — optional, Apple silicon
 - [`hf`](docs/BACKENDS.md#hf) (Hugging Face CLI) — only for `hf auth login` if
   you use gated repos
 

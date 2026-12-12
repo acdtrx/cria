@@ -158,6 +158,49 @@ install itself, run `~/vllm/.venv/bin/vllm --version` once by hand.
 Verified 2026-09-24 on DGX Spark: vllm 0.30.0, torch 2.13.0+cu130, flashinfer
 0.6.18.post1 — started cold with no `nvcc` on `PATH`.
 
+## splash
+
+Splash's server (`incoai/splash`). Serves `splash` entries. Apple silicon only
+(macOS 26 or newer) — its absence elsewhere is normal and the tool check says so
+without alarm.
+
+```sh
+brew install incoai/tap/splash
+```
+
+- Splash serves the model families it knows, from GGUF or MLX repos; its README
+  lists them. An entry for anything else fails at start, and the log says why.
+- Beside each model it fetches a draft model from a repo of its own
+  (`incoai/<model>-DFlash2`) into the same Hugging Face cache. A first start
+  downloads both.
+- It checks the Hub at every start and fetches files a repo has updated;
+  `--offline` in an entry's `args` starts what is installed.
+- It frees its weights after 10 minutes without a request and restores them on
+  the next one, in a few seconds. `--idle-release off` keeps them loaded.
+- cria depends on no particular Splash version. Upgrade with
+  `brew upgrade splash`.
+
+Clients that reach the server by the machine's name need that name allowed:
+Splash answers 403 otherwise, even bound to `0.0.0.0`. Say it once per machine,
+in the engine file:
+
+```toml
+# ~/.config/cria/engines/splash.toml
+args = ["--allowed-host", "mymac.local"]
+```
+
+Homebrew's `bin` is not on `PATH` in a non-login shell (an agent's
+`ssh host cria …`), so set the path:
+
+```toml
+[tools]
+splash = "/opt/homebrew/bin/splash"
+```
+
+Verified 2026-12-12 on the dev Mac: Splash 1.8.0 (Homebrew), serving
+`unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_XL` started detached — ready 9.5 s after the
+spawn, stopped by SIGTERM in 0.3 s.
+
 ## hf
 
 The Hugging Face CLI. Its main job is `hf auth login`, which stores the token cria

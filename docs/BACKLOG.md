@@ -45,6 +45,29 @@ Group entries under headings as themes emerge.
   does not drive today — CODING-RULES §7 bar), or labelling the column "RSS" on
   hosts where it undercounts. (noted 2026-09-24.) Revisit trigger:
   deciding what fits on dgx from cria's numbers and getting it wrong.
+  A Splash server is the same shape on a Mac (noted 2026-12-12): the recorded
+  pid is its frontend (~0.4 GiB RSS), the weights are its engine child's, and
+  Metal memory is in neither's RSS.
+- **Splash's busy signal.** Splash's `/status` publishes `active_requests` (and
+  request counters), so validate's busy gate could ask a Splash holder instead
+  of answering "unverifiable", and the slots view could show it. It is a second
+  shape beside llama's `/slots`, read by its own engine. (ruled 2026-12-12,
+  user: backlog.) Revisit trigger: a validate that displaces a Splash server
+  mid-answer.
+- **Splash's draft repo in cache presence.** Splash fetches a draft model from
+  a repo of its own (`incoai/<model>-DFlash2`) beside every model it serves. An
+  entry's presence and download progress count the entry's repo alone, so a
+  start whose model is cached and whose draft is not reads as `starting` while
+  gigabytes land, under the start window rather than the download budget — and
+  the surgery guard does not know a running server holds that repo. (noted
+  2026-12-12.) Revisit trigger: a first start reported stuck while its draft
+  downloads, or a draft deleted under a running server.
+- **The foreign scan and Splash's two processes.** The scan's rule (argv[0], or
+  a path in argv[1], names a managed program) misses Splash's frontend, which
+  runs as `python3 -m server.server`, and matches its engine child, whose
+  program is `splash` — the child of a server cria may itself hold a record
+  for. (noted 2026-12-12.) Revisit trigger: building the foreign-server
+  surfacing (`docs/specs/TUI.md`, Open).
 - **Does llama-server with MTP stream several tokens per chunk?** The bench now
   counts tokens from `usage` (fixed 2026-09-24 for vLLM), so llama's numbers are
   right either way; what is unverified is whether earlier llama MTP benchmarks

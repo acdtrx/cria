@@ -43,9 +43,9 @@ carries the reality.
 
 | key       | type     | rules                                                                    |
 | --------- | -------- | ------------------------------------------------------------------------ |
-| `backend` | string   | required; `"llama"`, `"mlx"` or `"vllm"`                                  |
+| `backend` | string   | required; `"llama"`, `"mlx"`, `"vllm"` or `"splash"`                      |
 | `repo`    | string   | required; Hugging Face repo id (`org/name`)                               |
-| `quant`   | string   | llama only (error on mlx and vllm); omitted → the server picks the repo's default |
+| `quant`   | string   | llama and splash only (error on mlx and vllm); omitted → the server picks the repo's default |
 | `port`    | integer  | optional when `config.toml` sets `default_port`, required otherwise       |
 | `host`    | string   | optional; bind address, default `0.0.0.0` (via `config.toml` `default_host` if set) |
 | `name`    | string   | optional display name; defaults to the id                                 |
@@ -83,7 +83,8 @@ group with its dashes stripped, derived where the preset is composed.
   repeated flags (`--override-kv`); within one list there is no more specific side
   to prefer, so the list stands as written.
 - cria composes the model-reference, port and host flags itself (`-hf repo[:quant]`
-  for llama, `--model repo` for mlx, `serve --model repo` for vllm, `--port N`,
+  for llama, `--model repo` for mlx, `serve --model repo` for vllm,
+  `serve --model repo[:quant]` for splash, `--port N`,
   `--host A`); `args` restating a cria-owned flag
   (`-hf`, `--model`, `--host`, `--port`, in either the separate-value or
   `--flag=value` spelling) is a loud error, never a silent override. Which flag
@@ -97,6 +98,21 @@ group with its dashes stripped, derived where the preset is composed.
   A vLLM quantization (FP8, NVFP4, AWQ…) is its own repo, so `quant` is refused
   on a vllm entry, as on mlx. `--served-model-name` is left to the entry: vLLM's
   default is the repo, which is what cria's completion probes send.
+- **Splash's model reference is `serve --model <repo>[:<quant>]`** (settled
+  2026-12-12). One backend serves both kinds of repo Splash takes: a GGUF repo,
+  where `quant` names the variant as on llama, and an MLX repo, which is its own
+  quantization and takes none. Without a `quant` Splash serves a repo that holds
+  one model and refuses one that holds several (read in 1.8.0's installer).
+  Splash's API names the model exactly as `--model` was written, which is what
+  cria's completion probes send (probed 2026-12-12: `repo:quant` answers, the
+  bare repo is a 404), so `--served-model-name` is left to the entry.
+- **Splash checks the Host header, and the name it accepts is the machine's to
+  give** (settled 2026-12-12). Bound to `0.0.0.0`, it still answers 403 to a
+  request whose Host is a name, or an address that is not the machine's, unless
+  that name was given with `--allowed-host` (probed 2026-12-12). That is one
+  machine's fact, so it goes in `engines/splash.toml`
+  (`args = ["--allowed-host", "chunky.local"]`) and cria composes nothing for
+  it. cria's own probes go to an IP address.
 - **Revision pinning stays in args** (settled 2026-09-24): `--revision <sha>` is
   passthrough like every server flag. Cache presence and download progress
   follow the repo's `main` — a pinned revision that differs is a known, accepted
@@ -139,7 +155,7 @@ next to the options, where fit measurements already live.
 | ---------------------------- | -------- | ------------------------------------------------------------ |
 | `[[choice]]` `name`          | string   | required; unique within the entry; id charset                 |
 | `[[choice.option]]` `name`   | string   | required; unique within its choice; id charset                |
-| `[[choice.option]]` `quant`  | string   | optional; replaces the entry's `quant`; llama entries only    |
+| `[[choice.option]]` `quant`  | string   | optional; replaces the entry's `quant`; llama and splash entries only |
 | `[[choice.option]]` `repo`   | string   | optional; replaces the entry's `repo` (an MLX or vLLM quant is its own repo) |
 | `[[choice.option]]` `args`   | string[] | optional; merged over the entry's args when the option is picked |
 
@@ -207,10 +223,10 @@ there rather than repeated in fifteen profiles.
 | `router_args` | string[] | router only; the router process's own flags, verbatim                |
 
 - One file per engine, named after it (`engines/llama.toml`, `engines/mlx.toml`,
-  `engines/vllm.toml`, `engines/router.toml`). Both the directory and every file in it are optional: an
+  `engines/vllm.toml`, `engines/splash.toml`, `engines/router.toml`). Both the directory and every file in it are optional: an
   engine with no file serves entries with what they declare themselves.
 - **An engine is not always a backend an entry may declare** (settled 2026-08-31).
-  `llama`, `mlx` and `vllm` run one server per entry, and an entry names one of them in its
+  `llama`, `mlx`, `vllm` and `splash` run one server per entry, and an entry names one of them in its
   `backend` key. The router runs **one server for the host** that serves the models
   included in it — ordinary entries — so no entry declares it: `backend = "router"`
   is refused, naming the backends that do serve an entry, and `cria new --router`
@@ -273,7 +289,7 @@ there rather than repeated in fifteen profiles.
 | `default_port` | integer | optional; the port for entries that declare none                   |
 | `default_host` | string  | optional; the bind address for entries that declare none; `0.0.0.0` when absent |
 | `logs_kept`    | integer | optional; launch logs kept per entry and for the router, at least 1; `3` when absent |
-| `[tools]`      | table   | optional; `llama_server`, `mlx_lm_server`, `vllm`, `hf` — absolute paths overriding `PATH` lookup |
+| `[tools]`      | table   | optional; `llama_server`, `mlx_lm_server`, `vllm`, `splash`, `hf` — absolute paths overriding `PATH` lookup |
 
 `default_port` exists because entries are expected to share one port — a stable
 endpoint the consuming agent never reconfigures; swapping models is stop-then-start
@@ -295,7 +311,7 @@ on the same port (settled 2026-08-18, `docs/cria.md`, v1 surface).
   2026-08-31): which engines the tree may configure, which of them a file may
   declare as its backend, which keys each of them takes, the value each key carries
   in that engine's example, and the flag cria composes that engine's models under
-  (`-hf`, `--model` — mlx and vllm share it —, `--models-preset`) — the flag no args list may restate. A key states one example that holds
+  (`-hf`, `--model` — mlx, vllm and splash share it —, `--models-preset`) — the flag no args list may restate. A key states one example that holds
   under every backend or one per backend — never one backend's value standing in
   for another's, which would hand an agent a repo the backend it names cannot
   serve. `cria docs` walks that set, so a backend cria serves is a backend the

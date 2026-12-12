@@ -58,14 +58,18 @@ says how to install each).
   install carries FlashInfer's prebuilt kernels, so it runs without `nvcc` on `PATH`
   (settled 2026-09-24, `docs/BACKENDS.md`). Rejected: Docker or NGC containers, since a
   container is not a detached process cria can identify, signal and record.
+- **`splash`** (Splash, `incoai/splash`): GGUF and MLX serving on Apple silicon through
+  its own Metal engine, launched as `splash serve --model org/repo[:QUANT]`; it fetches
+  into the same cache, and beside each model a draft model from a repo of its own
+  (settled 2026-12-12).
 - **`ps` / `lsof`** (settled 2026-08-18): foreign-process detection, finding the servers
   cria didn't start and attributing a busy port (pid, command line, working directory,
   an offered kill). Both ship with macOS. Exec them with explicit field selectors
   (`ps -o ...`, `lsof -F`), never parsing the human-format tables. macOS has no
   `/proc`, so exec is the only cgo-free route (CODING-RULES §7).
 - Find each on `PATH`, overridable in `config.toml`. A missing tool disables features and
-  is reported; `mlx_lm.server` absent on Linux, or `vllm` on a Mac, is normal, not an
-  error.
+  is reported; `mlx_lm.server` or `splash` absent on Linux, or `vllm` on a Mac, is normal, not
+  an error.
 
 ## HTTP
 

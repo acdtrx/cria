@@ -61,6 +61,19 @@ arguments falls back to the whole-string comparison). Otherwise the record is
   show "exited" with the log tail one keypress away. An exited record disappears
   when its entry starts again or the user dismisses it. A deliberate stop removes
   the record on confirmed exit; only crashes leave one behind.
+- **A server that replaces its own command line is matched on its program, not
+  its arguments** (amended 2026-12-12). Splash's pid runs three command lines in
+  its first half second — the `splash` script, its launcher, then the server,
+  whose arguments the launcher rewrites (`--host 0.0.0.0` arrives as
+  `--host=0.0.0.0`, beside paths the launcher resolved) — and when the model is
+  still to be fetched the last exec comes minutes later, possibly after the cria
+  that started it has exited (probed 2026-12-12, Splash 1.8.0). Which engines do
+  this is each engine's own answer. For such a record the start time still has
+  to agree exactly, and the command line has to name the engine's program; every
+  other engine keeps the argument match. Rejected: the start time alone for
+  every engine — it loosens the rule for three engines that never needed it;
+  capturing the identity again once the command settles — the exec can come
+  after cria is gone.
 
 ## Phases
 
@@ -71,8 +84,12 @@ Derive the phase in this order; the first that holds wins:
 
 - `exited` — the record no longer names the live process cria launched.
 - `running` — the backend's documented health signal is green (2xx) now:
-  llama-server's and vLLM's `/health`; for a backend without a health endpoint, a
-  successful response from a documented endpoint (`/v1/models`).
+  llama-server's and vLLM's `/health`; Splash's `/ready`; for a backend without a
+  health endpoint, a successful response from a documented endpoint
+  (`/v1/models`). Splash's is `/ready` and not its `/health` (settled
+  2026-12-12): `/health` says only that its HTTP listener is up, while `/ready`
+  follows the engine — 503 while it drains for a stop or relaunches an engine
+  that failed (read in 1.8.0's server).
 - `unhealthy` — red now, after this server answered green at least once. Remember the
   green per entry and pid, for this cria invocation only, never persisted: a restarted
   entry is a new pid with its own start window, and a fresh cria that finds a red
@@ -90,7 +107,9 @@ Derive the phase in this order; the first that holds wins:
   without a total). The server does the fetching; cria only watches the cache.
 - `starting` — never green yet, and the model is in the cache: llama-server answers
   503 at `/health` for as long as it loads a model, and that is starting, never
-  unhealthy.
+  unhealthy. Splash holds its port without answering while it loads, so a probe
+  times out rather than being refused (probed 2026-12-12) — starting all the
+  same.
 
 Observation is polling by nature (HTTP probes, `ps`); the TUI refreshes on a short
 interval, CLI status is a one-shot probe. Health probes go to loopback when the bind is
@@ -121,7 +140,11 @@ interval, CLI status is a one-shot probe. Health probes go to loopback when the 
    of loading, and 15 minutes for vLLM, which binds its port only after load,
    torch.compile, CUDA-graph capture and memory profiling (measured on a DGX
    Spark, 27B NVFP4 at 256K context: ~5 min with warm compile caches, 6–8.5 min
-   cold; larger models compile longer). A single fixed 2-minute window failed
+   cold; larger models compile longer), and 15 minutes for Splash (settled
+   2026-12-12, user): a cached 27B Q4 was ready 9.5 s after its spawn on the
+   dev Mac, but a first start also fetches the model's draft repo, which cache
+   presence does not count (`docs/BACKLOG.md`), and calibrates once per
+   machine. A single fixed 2-minute window failed
    healthy vLLM starts; the window stays bounded so a wedged start is still
    reported. `cria validate` waits under the same budget.
 5. Lazily-loading backends are **warmed by default** (settled 2026-08-18):
@@ -137,7 +160,12 @@ interval, CLI status is a one-shot probe. Health probes go to loopback when the 
    box shows exited, the log is the evidence. The TUI fires the same warm in
    the background after an mlx start. llama loads at startup and is never
    warmed; nor is vLLM, which binds its port only once its engine has loaded
-   (probed 2026-09-24), so its green is already loaded. Which backends load
+   (probed 2026-09-24), so its green is already loaded; nor is Splash, which
+   accepts connections only once its weights are loaded (probed 2026-12-12).
+   Splash's idle release (`--idle-release`, 10 minutes by default) frees the
+   weights again while `/ready` stays green, and the next request restores
+   them — 2.7 s for a 27B Q4 — so a released server is running, and cria
+   neither prevents nor undoes the release. Which backends load
    lazily is their engine's own answer. A no-wait start
    cannot carry the request and says so in a note.
 
@@ -156,7 +184,9 @@ two llama-servers on different ports.
   A server cria spawned leads its own session, so `kill(-pid)` reaches it and
   everything it started — vLLM's engine core, the router's child servers. On
   dgx a SIGKILL to vLLM's pid alone orphaned its engine core holding ~84 GB,
-  while SIGTERM to the group cleared everything. Whether the server is gone is
+  while SIGTERM to the group cleared everything. A Splash server is two
+  processes in one group as well, a frontend and the engine it starts: both
+  were gone 0.3 s after the group's SIGTERM (probed 2026-12-12). Whether the server is gone is
   still asked of the recorded pid; a group already empty (ESRCH) reads as gone.
   The kill offered on a foreign port holder stays pid-only: cria did not make
   it a group leader, so a group signal could miss it or reach someone else's.
@@ -326,7 +356,7 @@ table: it asks the router, which publishes one row per model it holds
 
 ## Foreign servers (settled 2026-08-18)
 
-- Any `llama-server`, `mlx_lm.server` or `vllm` process without a matching live
+- Any `llama-server`, `mlx_lm.server`, `vllm` or `splash` process without a matching live
   record is foreign (a script-installed server counts under its interpreter, the
   script's path in argv[1] — how `vllm serve` shows): shown with pid, command
   line and working directory, with an offered kill — the forgotten-terminal
@@ -406,8 +436,9 @@ nobody holds means nothing to displace and nothing to restore — start, prove, 
   idle keep-alive socket to that port, so a connection count refuses on the
   caller's ghost.
 - **Unverifiable is a third answer, never a cautious idle.** A backend that
-  publishes no such signal is not asked at all (mlx_lm.server documents none, and
-  vLLM publishes no per-slot endpoint); a
+  publishes no such signal is not asked at all (mlx_lm.server documents none,
+  vLLM publishes no per-slot endpoint, and Splash's `/status` counts active
+  requests in a shape cria does not read yet — `docs/BACKLOG.md`); a
   llama server whose `/slots` is unreachable, refuses, or answers something that is
   not a slot listing — an empty listing included — is unverifiable too. That case
   warns, naming what could not be checked and what a swap would cost, and proceeds:
