@@ -308,9 +308,40 @@ func TestDocsPrintsASplashEntryAndASplashEngineFile(t *testing.T) {
 	}
 	// The splash entry names a GGUF variant, and its commented option another.
 	example := ExampleEntry(BackendSplash)
-	for _, want := range []string{"\nquant = \"UD-Q4_K_XL\"\n", "#   quant = \"UD-Q4_K_M\"\n"} {
+	for _, want := range []string{
+		"\nquant = \"UD-Q4_K_XL\"\n",
+		"#   quant = \"UD-Q4_K_M\"\n",
+		"#   repo = \"unsloth/Qwen3.6-35B-A3B-GGUF\"\n",
+	} {
 		if !strings.Contains(example, want) {
 			t.Errorf("the splash example does not hold %q:\n%s", want, example)
+		}
+	}
+}
+
+// What omitting quant does is each server's own: llama-server picks the repo's
+// default, and Splash refuses a repo that holds several models. A backend's
+// example carries its own sentence and never the other's, while the reference
+// table, which speaks for both, states both (docs/specs/CONFIG.md).
+func TestEachExampleSaysWhatOmittingItsQuantDoes(t *testing.T) {
+	const (
+		llamaRule  = "the server picks the repo's default"
+		splashRule = "refuses one that holds several"
+	)
+	unwrapped := func(text string) string {
+		return strings.Join(strings.Fields(strings.ReplaceAll(text, "# ", " ")), " ")
+	}
+	llama, splash := unwrapped(ExampleEntry(BackendLlama)), unwrapped(ExampleEntry(BackendSplash))
+	if !strings.Contains(llama, llamaRule) || strings.Contains(llama, splashRule) {
+		t.Errorf("the llama example's quant rule is not llama's own:\n%s", ExampleEntry(BackendLlama))
+	}
+	if !strings.Contains(splash, splashRule) || strings.Contains(splash, llamaRule) {
+		t.Errorf("the splash example's quant rule is not Splash's own:\n%s", ExampleEntry(BackendSplash))
+	}
+	table := unwrapped(keyTable(entrySchema))
+	for _, want := range []string{"llama-server picks the repo's default", splashRule} {
+		if !strings.Contains(table, want) {
+			t.Errorf("the reference table's quant rule does not say %q", want)
 		}
 	}
 }

@@ -61,6 +61,7 @@ type key struct {
 	required     bool               // absent is an error on its own
 	onlyBackends []Backend          // the backends that take this key; empty means every backend
 	rules        string             // the docs line: what the key means and what constrains it
+	backendRules map[Backend]string // the rules line one backend's example carries, where what the key does differs by backend
 	example      string             // a valid value in TOML syntax, the same one under every backend
 	examples     map[Backend]string // a value per backend, where the backends genuinely differ
 	keys         schema             // kindTable only: the sub-table's own keys
@@ -116,6 +117,18 @@ func (k key) exampleFor(backend Backend) string {
 	return k.example
 }
 
+// rulesFor is the rules line this key carries in one backend's example. The
+// reference table states the key once for every backend that takes it; an
+// example is one backend's file, so it carries that backend's own sentence
+// where the behaviour differs — never another backend's, which would teach a
+// rule the server it names does not follow.
+func (k key) rulesFor(backend Backend) string {
+	if rules, ok := k.backendRules[backend]; ok {
+		return rules
+	}
+	return k.rules
+}
+
 // header spells the line a keyed value opens with in a file: [table] for one
 // table, [[table]] for each table of a list. prefix carries the enclosing key
 // names, the way TOML nests them.
@@ -160,9 +173,13 @@ var entrySchema = schema{
 		name:         "quant",
 		kind:         kindString,
 		onlyBackends: []Backend{BackendLlama, BackendSplash},
-		rules:        "the quantization to serve, spelled exactly as the repo's files name it, UD- prefix and all; omit it and the server picks the repo's default (an mlx or vllm quantization is its own repo, and so is an MLX repo under splash, which takes no quant)",
-		example:      `"UD-Q4_K_XL"`,
-		check:        checkNonEmpty,
+		rules:        "the GGUF variant to serve, spelled exactly as the repo's files name it, UD- prefix and all. Omitted, llama-server picks the repo's default, while splash serves a repo that holds one model and refuses one that holds several (an mlx or vllm quantization is its own repo, and so is an MLX repo under splash, which takes no quant)",
+		backendRules: map[Backend]string{
+			BackendLlama:  "the quantization to serve, spelled exactly as the repo's files name it, UD- prefix and all; omit it and the server picks the repo's default (an mlx or vllm quantization is its own repo)",
+			BackendSplash: "the GGUF variant to serve, spelled exactly as the repo's files name it, UD- prefix and all. Without one, Splash serves a repo that holds one model and refuses one that holds several; an MLX repo is its own quantization and takes none",
+		},
+		example: `"UD-Q4_K_XL"`,
+		check:   checkNonEmpty,
 	},
 	{
 		name:    "port",
@@ -243,7 +260,7 @@ var choiceOptionSchema = schema{
 		kind:     kindString,
 		required: true,
 		rules:    "the pick's name, unique within its choice; spelled like an entry id",
-		examples: map[Backend]string{BackendLlama: `"q4"`, BackendMLX: `"4bit"`, BackendVLLM: `"fp8"`, BackendSplash: `"q4km"`},
+		examples: map[Backend]string{BackendLlama: `"q4"`, BackendMLX: `"4bit"`, BackendVLLM: `"fp8"`, BackendSplash: `"a3b"`},
 		check:    checkName,
 	},
 	{
@@ -262,7 +279,7 @@ var choiceOptionSchema = schema{
 			BackendLlama:  `"unsloth/Qwen3-30B-A3B-128K-GGUF"`,
 			BackendMLX:    `"mlx-community/Qwen3-30B-A3B-8bit"`,
 			BackendVLLM:   `"Qwen/Qwen3-30B-A3B-Instruct-2507-FP8"`,
-			BackendSplash: `"unsloth/Qwen3.8-27B-GGUF"`,
+			BackendSplash: `"unsloth/Qwen3.6-35B-A3B-GGUF"`,
 		},
 		check: checkRepo,
 	},

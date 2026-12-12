@@ -398,7 +398,7 @@ const exampleSettingsPreamble = "A complete config.toml: the tree-wide settings,
 // the key at its example value.
 func writeExampleKey(file *strings.Builder, k key, backend Backend) {
 	file.WriteString("\n")
-	writeComment(file, k.rules)
+	writeComment(file, k.rulesFor(backend))
 	file.WriteString(k.name + " = " + k.exampleFor(backend) + "\n")
 }
 
