@@ -293,9 +293,10 @@ keybinds get detailed as they are built.
   ride lit variants on the brighter band), Teal as the carry band, Mauve as
   the picked chip (amended 2026-08-23), Sky as the vllm backend (amended
   2026-09-24: Green would read as a running phase, Peach is llama's), Lavender as the
-  splash backend (amended 2026-12-12: an accent that is no phase's, no band's and no
-  chip's) — every pair still answering to the AA
-  test on the black ground.
+  splash backend (amended 2026-12-12: an accent that is no phase's, no chip's and no
+  other backend's; it is also the heading's lit variant on the selection band, which
+  shows only while a mode stands on the group headings, a row that carries no backend
+  word) — every pair still answering to the AA test on the black ground.
 
 ## Open
 
