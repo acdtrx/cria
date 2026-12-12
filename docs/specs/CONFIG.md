@@ -103,9 +103,10 @@ group with its dashes stripped, derived where the preset is composed.
   where `quant` names the variant as on llama, and an MLX repo, which is its own
   quantization and takes none. Without a `quant` Splash serves a repo that holds
   one model and refuses one that holds several (read in 1.8.0's installer).
-  Splash's API names the model exactly as `--model` was written, which is what
-  cria's completion probes send (probed 2026-12-12: `repo:quant` answers, the
-  bare repo is a 404), so `--served-model-name` is left to the entry.
+  Splash's API names the model exactly as `--model` was written (probed
+  2026-12-12: `repo:quant` answers, the bare repo is a 404), and cria's
+  completions name it that way (`docs/specs/SERVE.md`), so
+  `--served-model-name` is left to the entry.
 - **Splash checks the Host header, and the name it accepts is the machine's to
   give** (settled 2026-12-12). Bound to `0.0.0.0`, it still answers 403 to a
   request whose Host is a name, or an address that is not the machine's, unless

@@ -13,6 +13,13 @@ implementation per way of serving in `internal/engine`. The lifecycle asks; it
 never branches on the backend, and a backend no engine claims is refused at the
 first question rather than answered with another engine's endpoints.
 
+**The name a request carries is the engine's answer too** (settled 2026-12-12):
+every completion cria sends — the warm, validate's proof, a bench run — names the
+model as that engine's API knows it. llama-server, mlx_lm.server and vLLM are
+sent the repo; Splash lists its model exactly as `--model` was written,
+`repo:quant`, and answers 404 to the bare repo (probed 2026-12-12). Rejected:
+`repo:quant` for every engine — it changes three engines' requests to fix one.
+
 ## Process model (settled 2026-08-18)
 
 - A server is spawned detached in its own session, stdout and stderr to its log
@@ -25,6 +32,10 @@ first question rather than answered with another engine's endpoints.
   identity captured mid-exec would read a healthy server as exited forever.
   Capture waits, bounded, until the command names the launched program or the
   pid is gone; only then does the record take the match-nothing zero identity.
+  For an engine whose server replaces its command line the capture asks the
+  liveness question instead (Liveness; amended 2026-12-12): of Splash's three
+  command lines only the first, some 60 ms long, names the path cria launched,
+  and a capture that missed it would record a healthy server as exited.
 - Exit codes of detached servers are unobservable by design (they reparent away);
   the log tail is the crash evidence, never a collected exit status.
 
@@ -69,11 +80,17 @@ arguments falls back to the whole-string comparison). Otherwise the record is
   still to be fetched the last exec comes minutes later, possibly after the cria
   that started it has exited (probed 2026-12-12, Splash 1.8.0). Which engines do
   this is each engine's own answer. For such a record the start time still has
-  to agree exactly, and the command line has to name the engine's program; every
-  other engine keeps the argument match. Rejected: the start time alone for
-  every engine — it loosens the rule for three engines that never needed it;
-  capturing the identity again once the command settles — the exec can come
-  after cria is gone.
+  to agree exactly, and the command line has to be one of the two shapes the
+  server takes: it **ends with the arguments cria launched it with** — the
+  script and the launcher both carry them verbatim — or **one of its words is a
+  path to the engine's program** (`--binary …/engine/splash`: the server names
+  the engine it runs, a file called `splash` in every install). Every other
+  engine keeps the argument match. Rejected: `splash` anywhere in the command
+  line (user, 2026-12-12: not too broad) — the launcher's line contains it only
+  because of where Homebrew installs Splash, so it is wider than needed and not
+  dependable either; the start time alone for every engine — it loosens the
+  rule for three engines that never needed it; capturing the identity again
+  once the command settles — the exec can come after cria is gone.
 
 ## Phases
 

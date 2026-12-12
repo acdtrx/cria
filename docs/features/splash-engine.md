@@ -14,10 +14,15 @@ below record what was found.
 
 - `docs/specs/SERVE.md`
   - Liveness: an engine may say its server replaces its own command line; such a
-    record is live on the exact start time plus a command that still names the
+    record is live on the exact start time plus a command line that either ends
+    with the arguments cria launched it with or has a word that is a path to the
     engine's program. Splash's pid runs three command lines in its first half
     second (the `splash` script, its launcher, then the server with rewritten
     arguments), so the argument match every other engine keeps reads it as exited.
+  - Process model: the identity capture at spawn asks the same question for such
+    an engine.
+  - The name a completion carries is the engine's answer: `repo:quant` for
+    Splash, the repo for the others.
   - Phases: Splash's health signal is `/ready` (503 until the engine is ready;
     `/health` is green as soon as HTTP is up).
   - Start: Splash's start window is 15 minutes; it is never warmed (it is ready
@@ -44,22 +49,32 @@ below record what was found.
 
 ## Milestones
 
+One milestone: the suite ties a new engine to its colour, its scaffold flag and
+its place in the backend toggle, so the surfaces cannot land after the engine.
+
 ### 1. A splash entry serves
 
-The liveness rule, the engine, the tool check and the schema: after this a splash
-entry starts, reads as running for as long as it runs, answers, and stops.
-
 Acceptance:
-- Liveness tests against a fake host: a record captured under one command line
-  whose pid now runs another that names `splash`, with the same start time, is
-  live; the same with a different start time is exited; the same start time under
-  a command that does not name `splash` is exited. A llama, mlx or vllm record
-  whose arguments changed is still exited.
+- Liveness tests against a fake host, for a splash record, same pid throughout:
+  - the same start time under a command line that ends with the launched
+    arguments (the script's line, the launcher's line) is live;
+  - the same start time under the server's line, whose arguments are rewritten
+    and which carries `--binary <path>/splash`, is live;
+  - a different start time under any of those lines is exited;
+  - the same start time under a command line that is neither shape is exited —
+    one that merely contains `splash` in a directory name included.
+  - A llama, mlx or vllm record whose arguments changed is still exited.
+- Capture tests: a spawn whose first look already shows the launcher's line, or
+  the server's, records an identity that then reads as live; a pid that is gone
+  still records none.
 - Engine tests: a splash launch composes
   `splash serve --model org/repo:QUANT --port N --host A` followed by the merged
   args, and `serve --model org/repo` without a quant; its health path is `/ready`,
   it is not warmed, it publishes no slots path, and its start window is 15
   minutes. The engine set and the schema's backend set are still one set.
+- Request-name tests: validate's proof and a bench run against a splash record
+  send `repo:quant` as the model; against a llama record with a quant they send
+  the repo, as before.
 - Config tests: an entry with `backend = "splash"` loads with and without `quant`;
   args restating `--model`, `--port` or `--host` are refused; `engines/splash.toml`
   is read and merged beneath the entry; `[tools] splash` overrides the `PATH`
@@ -70,6 +85,11 @@ Acceptance:
   `docs/BACKENDS.md`; nothing is executed to check it.
 - A router composition test: an included splash entry is skipped, naming the
   program that serves it.
+- `cria new <id> --splash` writes the splash example `cria docs` prints, and
+  `cria --help` lists the flag.
+- TUI tests: a splash entry's backend name renders in Lavender, a colour no
+  other backend uses, and the backend toggle walks llama, mlx, vllm, splash,
+  router.
 - Live on the dev Mac, when the user clears it, with a splash entry on a spare
   port for a cached model:
   - `cria start <id> --wait` exits 0;
@@ -80,14 +100,6 @@ Acceptance:
     process left in the server's group;
   - `cria validate <id>`, with nothing on the port, exits 0 and leaves nothing
     running.
-
-### 2. The surfaces around it
-
-Acceptance:
-- `cria new <id> --splash` writes the splash example `cria docs` prints, and
-  `cria --help` lists the flag.
-- A TUI test: a splash entry's backend name renders in Lavender, a colour no
-  other backend uses, and the backend toggle reaches it.
 
 ## Not in this feature (backlog)
 
