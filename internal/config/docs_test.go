@@ -236,9 +236,9 @@ func TestDocsExamplesLoadAsAConfigTree(t *testing.T) {
 		if entry.ID != string(entry.Backend)+"-example" {
 			t.Errorf("the %s example loaded as backend %q", entry.ID, entry.Backend)
 		}
-		// quant is the key llama alone takes; every other backend's quantization
-		// is its own repo.
-		if takesQuant := entry.Backend == BackendLlama; takesQuant != (entry.Quant != "") {
+		// quant is the key llama and splash take — a GGUF repo's variant; every
+		// other backend's quantization is its own repo.
+		if takesQuant := entry.Backend == BackendLlama || entry.Backend == BackendSplash; takesQuant != (entry.Quant != "") {
 			t.Errorf("the %s example resolved with quant %q", entry.ID, entry.Quant)
 		}
 		if entry.Repo == "" || entry.Port == 0 || entry.Host == "" || entry.Name == "" || len(entry.Args) == 0 {
@@ -285,6 +285,32 @@ func TestDocsFitsTheWidth(t *testing.T) {
 	for i, line := range strings.Split(Docs(), "\n") {
 		if width := len([]rune(line)); width > docsWidth {
 			t.Errorf("line %d is %d columns wide, want at most %d:\n%s", i+1, width, docsWidth, line)
+		}
+	}
+}
+
+// The page teaches splash like every backend it serves: a complete entry for a
+// GGUF variant and the engine file that carries the machine's --allowed-host
+// (docs/specs/CONFIG.md).
+func TestDocsPrintsASplashEntryAndASplashEngineFile(t *testing.T) {
+	page := Docs()
+	for _, want := range []string{
+		`EXAMPLE — models/<id>.toml, backend "splash"`,
+		`backend = "splash"`,
+		`repo = "unsloth/Qwen3.8-27B-GGUF"`,
+		`args = ["--max-context", "128K"]`,
+		"EXAMPLE — engines/splash.toml",
+		`args = ["--allowed-host", "mymac.local"]`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("`cria docs` does not hold %q", want)
+		}
+	}
+	// The splash entry names a GGUF variant, and its commented option another.
+	example := ExampleEntry(BackendSplash)
+	for _, want := range []string{"\nquant = \"UD-Q4_K_XL\"\n", "#   quant = \"UD-Q4_K_M\"\n"} {
+		if !strings.Contains(example, want) {
+			t.Errorf("the splash example does not hold %q:\n%s", want, example)
 		}
 	}
 }

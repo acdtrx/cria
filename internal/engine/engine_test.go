@@ -306,6 +306,7 @@ func TestEveryEngineAnswersItsStartWindow(t *testing.T) {
 		config.BackendLlama:  2 * time.Minute,
 		config.BackendMLX:    2 * time.Minute,
 		config.BackendVLLM:   15 * time.Minute,
+		config.BackendSplash: 15 * time.Minute,
 		config.BackendRouter: 2 * time.Minute,
 	}
 	for _, engine := range All() {

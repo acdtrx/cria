@@ -27,7 +27,7 @@ SUBCOMMANDS
   validate <id> [picks]        prove the entry serves: swap it in, ask it for a completion, swap back
   bench [<id>] [flags]         measure a running server: prefill and decode tokens/second
   list [--paths]               the entries the config tree declares
-  new <id> [--llama|--mlx|--vllm]
+  new <id> [--llama|--mlx|--vllm|--splash]
                                scaffold an entry file and open your editor on it
   edit <id>                    open an entry's file in $VISUAL, else $EDITOR
   docs                         print the config schema and a complete example of every file
@@ -46,6 +46,7 @@ FLAGS
   --llama        new: scaffold a llama entry — the backend a bare cria new takes
   --mlx          new: scaffold an mlx entry
   --vllm         new: scaffold a vllm entry
+  --splash       new: scaffold a splash entry
   --version      print the version of this binary
   --help, -h     this page
 

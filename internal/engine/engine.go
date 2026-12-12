@@ -109,7 +109,7 @@ type Engine interface {
 
 // engines is every engine cria has, in the order docs/specs/TOOLS.md presents
 // the backends.
-var engines = []Engine{llama{}, mlx{}, vllm{}, router{}}
+var engines = []Engine{llama{}, mlx{}, vllm{}, splash{}, router{}}
 
 // For answers which engine serves one backend.
 //

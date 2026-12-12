@@ -55,6 +55,31 @@ func TestEntryRulesAccept(t *testing.T) {
 			},
 		},
 		{
+			name:  "a splash entry serving a GGUF variant",
+			entry: "backend = \"splash\"\nrepo = \"unsloth/Qwen3.8-27B-GGUF\"\nquant = \"UD-Q4_K_XL\"\nport = 18434\n",
+			want: Entry{
+				ID:      "demo",
+				Backend: BackendSplash,
+				Repo:    "unsloth/Qwen3.8-27B-GGUF",
+				Quant:   "UD-Q4_K_XL",
+				Port:    18434,
+				Host:    "0.0.0.0",
+				Name:    "demo",
+			},
+		},
+		{
+			name:  "a splash entry serving an MLX repo, which takes no quant",
+			entry: "backend = \"splash\"\nrepo = \"mlx-community/Qwen3.8-27B-4bit\"\nport = 18434\n",
+			want: Entry{
+				ID:      "demo",
+				Backend: BackendSplash,
+				Repo:    "mlx-community/Qwen3.8-27B-4bit",
+				Port:    18434,
+				Host:    "0.0.0.0",
+				Name:    "demo",
+			},
+		},
+		{
 			name:  "quant is allowed on llama",
 			entry: "backend = \"llama\"\nrepo = \"unsloth/Qwen3-30B-A3B-GGUF\"\nquant = \"Q4_K_M\"\nport = 8080\n",
 			want: Entry{
@@ -443,6 +468,21 @@ func TestEntryRulesReject(t *testing.T) {
 		{
 			name:    "args may not name a second model on vllm",
 			entry:   "backend = \"vllm\"\nrepo = \"org/name\"\nport = 8080\nargs = [\"--model\", \"other/repo\"]\n",
+			wantKey: "args",
+		},
+		{
+			name:    "args may not name a second model on splash",
+			entry:   "backend = \"splash\"\nrepo = \"org/name\"\nport = 8080\nargs = [\"--model\", \"other/repo:Q4\"]\n",
+			wantKey: "args",
+		},
+		{
+			name:    "args may not restate --port on splash",
+			entry:   "backend = \"splash\"\nrepo = \"org/name\"\nport = 8080\nargs = [\"--port=9090\"]\n",
+			wantKey: "args",
+		},
+		{
+			name:    "args may not restate --host on splash",
+			entry:   "backend = \"splash\"\nrepo = \"org/name\"\nport = 8080\nargs = [\"--host\", \"127.0.0.1\"]\n",
 			wantKey: "args",
 		},
 		{

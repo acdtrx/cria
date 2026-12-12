@@ -124,11 +124,11 @@ ENTRY KEYS — models/<id>.toml
 ENGINE KEYS — engines/<engine>.toml
 
 %s
-  An entry names the engine that serves it — "llama", "mlx" or "vllm", one server
-  per entry. The router is an engine no entry declares: one llama-server per host,
-  serving many models behind one port, so engines/router.toml is the whole of its
-  configuration. Its args are what every model it serves starts from, and its own
-  flags — how many models may be resident, and the rest — go in router_args.
+  An entry names the engine that serves it — "llama", "mlx", "vllm" or "splash",
+  one server per entry. The router is an engine no entry declares: one llama-server
+  per host, serving many models behind one port, so engines/router.toml is the whole
+  of its configuration. Its args are what every model it serves starts from, and its
+  own flags — how many models may be resident, and the rest — go in router_args.
 
 TREE KEYS — config.toml
 

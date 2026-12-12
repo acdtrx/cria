@@ -35,7 +35,8 @@ func TestHelpNamesTheWholeSurface(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		waitFlag, jsonFlag, ignoreBusyFlag, pathsFlag, llamaFlag, mlxFlag, "--version",
+		waitFlag, jsonFlag, ignoreBusyFlag, pathsFlag, llamaFlag, mlxFlag, vllmFlag, splashFlag, "--version",
+		"--splash       new: scaffold a splash entry",
 		"0 the asked-for thing is true or done, 1 it is not, 2 the command line could not be routed",
 		"validate: 0 it serves, 1 it does not and the machine is as it was found, 2 refused",
 		"3 the swap was left half done",

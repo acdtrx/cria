@@ -246,6 +246,45 @@ func TestFetchingCountsTheShardsThatHaveLanded(t *testing.T) {
 	}
 }
 
+// A splash entry naming a GGUF variant is presence-checked as llama's is: one
+// file set out of the repo, the engine's quant rule deciding rather than the
+// backend's name.
+func TestPresenceOfASplashGGUFEntryIsItsVariant(t *testing.T) {
+	tree := newCacheTree(t)
+	tree.repo("models--unsloth--Qwen3.8-27B-GGUF").
+		snapshot("revision-one",
+			cachedFile{name: "Qwen3.8-27B-UD-Q4_K_XL.gguf", size: 3000},
+			cachedFile{name: "Qwen3.8-27B-UD-Q4_K_M.gguf", size: 2800}).
+		main("revision-one")
+
+	cache := read(t, tree.Root)
+
+	tests := []struct {
+		name  string
+		entry config.Entry
+		want  Presence
+	}{
+		{
+			name:  "the GGUF variant is on disk, counted alone",
+			entry: config.Entry{Backend: config.BackendSplash, Repo: "unsloth/Qwen3.8-27B-GGUF", Quant: "UD-Q4_K_XL"},
+			want:  Presence{Cached: true, Bytes: 3000},
+		},
+		{
+			name:  "a variant the repo holds no file of",
+			entry: config.Entry{Backend: config.BackendSplash, Repo: "unsloth/Qwen3.8-27B-GGUF", Quant: "Q8_0"},
+			want:  Presence{},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := cache.Presence(test.entry); got != test.want {
+				t.Errorf("presence is %+v, want %+v", got, test.want)
+			}
+		})
+	}
+}
+
 // An entry naming a repo nothing ever downloaded has nothing on disk.
 func TestPresenceOfAnUncachedMLXEntry(t *testing.T) {
 	cache := read(t, newCacheTree(t).Root)

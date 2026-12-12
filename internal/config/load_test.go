@@ -161,6 +161,37 @@ func TestEngineArgsReachTheEntriesOfTheirOwnBackend(t *testing.T) {
 	}
 }
 
+// engines/splash.toml is read like every engine file and merged beneath the
+// splash entry's own args: the machine's --allowed-host first, the entry's flag
+// over the one it restates (docs/specs/CONFIG.md).
+func TestTheSplashEngineFileIsMergedBeneathTheEntry(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		settingsFile:          "default_port = 18434\n",
+		"engines/splash.toml": "args = [\"--allowed-host\", \"mymac.local\", \"--idle-release\", \"10m\"]\n",
+		"models/qwen.toml": "backend = \"splash\"\nrepo = \"unsloth/Qwen3.8-27B-GGUF\"\nquant = \"UD-Q4_K_XL\"\n" +
+			"args = [\"--idle-release\", \"30s\"]\n",
+	})
+
+	tree, err := Load(root)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	entry, found := tree.Entry("qwen")
+	if !found {
+		t.Fatalf("the splash entry did not load: %+v", tree.Broken)
+	}
+	if want := []string{"--allowed-host", "mymac.local", "--idle-release", "10m"}; !reflect.DeepEqual(entry.EngineArgs, want) {
+		t.Errorf("the splash entry carries engine args %v, want %v", entry.EngineArgs, want)
+	}
+	launch, err := Resolve(entry, nil)
+	if err != nil {
+		t.Fatalf("resolving: %v", err)
+	}
+	if want := []string{"--allowed-host", "mymac.local", "--idle-release", "30s"}; !reflect.DeepEqual(launch.Args, want) {
+		t.Errorf("the launch composes %v, want the engine file's args beneath the entry's: %v", launch.Args, want)
+	}
+}
+
 // A tree with no engines/ directory is the common one: an engine with no file
 // serves entries with what they declare themselves, and nothing is missing.
 func TestATreeWithoutEngineFilesLoads(t *testing.T) {

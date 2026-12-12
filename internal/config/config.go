@@ -24,6 +24,7 @@ const (
 	BackendLlama  Backend = "llama"
 	BackendMLX    Backend = "mlx"
 	BackendVLLM   Backend = "vllm"
+	BackendSplash Backend = "splash"
 	BackendRouter Backend = "router"
 )
 
@@ -66,6 +67,7 @@ var engines = []engineFacts{
 	{id: BackendLlama, modelFlag: "-hf", perEntry: true},
 	{id: BackendMLX, modelFlag: "--model", perEntry: true},
 	{id: BackendVLLM, modelFlag: "--model", perEntry: true},
+	{id: BackendSplash, modelFlag: "--model", perEntry: true},
 	{id: BackendRouter, modelFlag: "--models-preset"},
 }
 
@@ -111,7 +113,7 @@ type Entry struct {
 	Path       string   // the file this entry was read from
 	Backend    Backend  // which server program serves it
 	Repo       string   // Hugging Face repo id, org/name
-	Quant      string   // llama only; empty means the server picks the repo's default
+	Quant      string   // llama and splash only; empty means the server picks the repo's default
 	Port       int      // resolved: the entry's own port, else default_port
 	Host       string   // resolved: the entry's own host, else default_host, else 0.0.0.0
 	Name       string   // display name; the id when the file sets none
@@ -134,7 +136,7 @@ type Choice struct {
 // knowledge, not cria's — flags that must vary together live in one choice.
 type ChoiceOption struct {
 	Name  string
-	Quant string   // llama only; replaces the entry's quant when set
+	Quant string   // llama and splash only; replaces the entry's quant when set
 	Repo  string   // replaces the entry's repo when set
 	Args  []string // merged over the entry's args when this option is picked
 }

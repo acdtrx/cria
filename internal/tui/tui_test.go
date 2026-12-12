@@ -534,6 +534,10 @@ func TestBackendToggleIsWrittenDown(t *testing.T) {
 		t.Errorf("the toggle left the backend at %q, want %q", frame.prefs.Backend, config.BackendVLLM)
 	}
 	frame, _ = press(t, frame, tea.KeyPressMsg{Code: tea.KeyTab})
+	if frame.prefs.Backend != config.BackendSplash {
+		t.Errorf("the toggle left the backend at %q, want %q", frame.prefs.Backend, config.BackendSplash)
+	}
+	frame, _ = press(t, frame, tea.KeyPressMsg{Code: tea.KeyTab})
 	if frame.prefs.Backend != config.BackendRouter {
 		t.Errorf("the toggle left the backend at %q, want %q", frame.prefs.Backend, config.BackendRouter)
 	}
@@ -903,5 +907,47 @@ func TestFrameDrawsBeforeTheFirstResize(t *testing.T) {
 	frame.width = 31
 	if frame.frameWidth() != 31 {
 		t.Errorf("a 31-cell terminal draws at %d, want 31", frame.frameWidth())
+	}
+}
+
+// A splash entry's backend is spelled in Lavender, a hue no other backend is
+// drawn in, wherever the backend word is read: the serve view's title and the
+// detail pane's backend row (docs/specs/TUI.md).
+func TestASplashEntrysBackendIsSpelledInLavender(t *testing.T) {
+	const lavender = "#b4befe"
+	tone := backendTone(config.BackendSplash)
+	if got := hexOf(tone.GetForeground()); got != lavender {
+		t.Fatalf("splash is drawn in %s, want Lavender %s", got, lavender)
+	}
+	for _, served := range engine.All() {
+		if served.ID() != config.BackendSplash && hexOf(backendTone(served.ID()).GetForeground()) == lavender {
+			t.Errorf("the %q backend is drawn in Lavender too", served.ID())
+		}
+	}
+
+	frame, world, _ := testFrameOn(t, newTestHost(&fakeServers{}))
+	tree := testTree()
+	tree.Entries = append(tree.Entries, config.Entry{
+		ID: "qwen-splash", Path: tree.Root + "/models/qwen-splash.toml", Backend: config.BackendSplash,
+		Repo: "unsloth/Qwen3.8-27B-GGUF", Quant: "UD-Q4_K_XL", Port: 8080, Host: "0.0.0.0", Name: "qwen-splash",
+	})
+	world.tree = tree
+	frame = load(t, frame)
+	for range 3 {
+		frame, _ = press(t, frame, tea.KeyPressMsg{Code: tea.KeyTab})
+	}
+	if frame.prefs.Backend != config.BackendSplash {
+		t.Fatalf("three presses left the toggle on %q, want splash", frame.prefs.Backend)
+	}
+
+	if title := frame.serveTitle(); !strings.Contains(title, tone.Render("splash")) {
+		t.Errorf("the title does not spell splash in Lavender: %q", title)
+	}
+	detail := strings.Join(frame.detailLines(200, 30), "\n")
+	if !strings.Contains(plain(detail), "unsloth/Qwen3.8-27B-GGUF") {
+		t.Fatalf("the detail pane does not show the splash entry:\n%s", plain(detail))
+	}
+	if !strings.Contains(detail, tone.Render("splash")) {
+		t.Errorf("the detail pane does not spell the splash backend in Lavender:\n%s", detail)
 	}
 }
