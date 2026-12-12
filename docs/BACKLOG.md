@@ -68,6 +68,15 @@ Group entries under headings as themes emerge.
   program is `splash` — the child of a server cria may itself hold a record
   for. (noted 2026-12-12.) Revisit trigger: building the foreign-server
   surfacing (`docs/specs/TUI.md`, Open).
+- **Bench decode on code and on prose.** The bench's one decode task is a
+  seeded story (`docs/specs/SERVE.md`, a comparable floor), and a drafting
+  engine's rate depends on what is written: on the dev Mac the story gave
+  Splash 46 tok/s on Qwen3.8-27B and 137–152 on Qwen4-35B-A3B (llama's MTP
+  drafts accepted 40–45%), where code and prose prompts had given 80–87 and
+  173–220 two days before. A code task and a prose task, reported side by
+  side, would show the range a coding agent actually sees. (ruled 2026-12-13,
+  user: backlog.) Revisit trigger: comparing drafting engines or draft depths
+  from cria's numbers.
 - **Does llama-server with MTP stream several tokens per chunk?** The bench now
   counts tokens from `usage` (fixed 2026-09-24 for vLLM), so llama's numbers are
   right either way; what is unverified is whether earlier llama MTP benchmarks
