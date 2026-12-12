@@ -285,6 +285,61 @@ func TestPresenceOfASplashGGUFEntryIsItsVariant(t *testing.T) {
 	}
 }
 
+// Splash serves an MLX repo too, and such an entry names no variant: the repo is
+// its own quantization, so it is presence-checked as an mlx entry's is rather
+// than by a GGUF quant it can never hold.
+func TestPresenceOfASplashMLXEntryIsTheWholeRepo(t *testing.T) {
+	tree := newCacheTree(t)
+	tree.repo("models--mlx-community--Qwen3.8-27B-4bit").
+		snapshot("revision-one",
+			cachedFile{name: "config.json", text: mlxConfig},
+			cachedFile{name: "model-00001-of-00002.safetensors", size: 2000},
+			cachedFile{name: "model-00002-of-00002.safetensors", size: 2000}).
+		main("revision-one")
+	tree.repo("models--mlx-community--Qwen3.8-27B-8bit").
+		snapshot("revision-one",
+			cachedFile{name: "config.json", text: mlxConfig},
+			cachedFile{name: "model-00001-of-00003.safetensors", size: 2000}).
+		partial("dddd.incomplete", 700).
+		main("revision-one")
+
+	cache := read(t, tree.Root)
+
+	tests := []struct {
+		name       string
+		entry      config.Entry
+		wantCached bool
+		wantBytes  int64
+	}{
+		{
+			name:       "the whole repo is on disk",
+			entry:      config.Entry{Backend: config.BackendSplash, Repo: "mlx-community/Qwen3.8-27B-4bit"},
+			wantCached: true,
+			wantBytes:  repoOf(t, cache, "mlx-community/Qwen3.8-27B-4bit").Bytes,
+		},
+		{
+			name:      "one shard of three, and one still downloading",
+			entry:     config.Entry{Backend: config.BackendSplash, Repo: "mlx-community/Qwen3.8-27B-8bit"},
+			wantBytes: repoOf(t, cache, "mlx-community/Qwen3.8-27B-8bit").Bytes,
+		},
+		{
+			// A variant an MLX repo cannot hold is still judged as a variant:
+			// nothing of it is on disk, whatever else the repo holds.
+			name:  "a variant named on a repo that has none",
+			entry: config.Entry{Backend: config.BackendSplash, Repo: "mlx-community/Qwen3.8-27B-4bit", Quant: "UD-Q4_K_XL"},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := cache.Presence(test.entry)
+			if got.Cached != test.wantCached || got.Bytes != test.wantBytes {
+				t.Errorf("presence is %+v, want cached=%v with %d bytes", got, test.wantCached, test.wantBytes)
+			}
+		})
+	}
+}
+
 // An entry naming a repo nothing ever downloaded has nothing on disk.
 func TestPresenceOfAnUncachedMLXEntry(t *testing.T) {
 	cache := read(t, newCacheTree(t).Root)

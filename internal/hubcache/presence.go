@@ -33,12 +33,16 @@ func (c *Cache) Presence(entry config.Entry) Presence {
 		// refused where entries and records are read.
 		return Presence{}
 	}
-	if served.TakesQuant() {
+	// An engine whose reference takes a quantization may serve a repo that has
+	// none to pick as well: Splash takes an MLX repo, bare, beside a GGUF one.
+	// So the quant rule holds where there is a quant to judge — one the entry
+	// names, or the ones a GGUF repo holds.
+	if served.TakesQuant() && (entry.Quant != "" || repo.Kind == KindGGUF) {
 		return quantPresence(repo, entry.Quant)
 	}
-	// Where the reference takes no quantization the repo is the quantization
-	// (docs/cria.md, principle 2), so the repo being whole is the answer, and
-	// what it occupies is what the entry occupies.
+	// Otherwise the repo is the quantization (docs/cria.md, principle 2), so the
+	// repo being whole is the answer, and what it occupies is what the entry
+	// occupies.
 	return Presence{Cached: repo.Complete, Bytes: repo.Bytes}
 }
 

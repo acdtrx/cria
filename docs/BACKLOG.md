@@ -62,16 +62,6 @@ Group entries under headings as themes emerge.
   the surgery guard does not know a running server holds that repo. (noted
   2026-12-12.) Revisit trigger: a first start reported stuck while its draft
   downloads, or a draft deleted under a running server.
-- **A splash entry on an MLX repo reads as not cached.** Splash serves GGUF
-  repos, where `quant` names the variant, and MLX repos, which take none.
-  Presence asks the engine whether its reference takes a quantization; Splash's
-  answer is yes, so an entry without a `quant` is judged by "any complete GGUF
-  quant", which an MLX repo never holds. The entry's mark stays grey, the
-  detail pane says starting it downloads first, and a start reads as
-  `downloading` rather than `starting` until it answers. Nothing is refused:
-  the server starts from disk. Sketch: with no `quant` named and no GGUF quant
-  in the repo, the repo being whole is the answer. (found building the engine,
-  2026-12-12.) Revisit trigger: the first MLX repo served through Splash.
 - **The foreign scan and Splash's two processes.** The scan's rule (argv[0], or
   a path in argv[1], names a managed program) misses Splash's frontend, which
   runs as `python3 -m server.server`, and matches its engine child, whose
