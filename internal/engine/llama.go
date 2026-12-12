@@ -43,6 +43,8 @@ func (llama) RequestModel(launch config.Launch) string { return launch.Repo }
 
 func (llama) TakesQuant() bool { return true }
 
+func (llama) ReplacesCommandLine() bool { return false }
+
 func (llama) HealthPath() string { return llamaHealthPath }
 
 // LoadsLazily is false: llama-server answers 503 at /health until its model is

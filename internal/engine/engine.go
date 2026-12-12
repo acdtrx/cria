@@ -87,6 +87,14 @@ type Engine interface {
 	// never idleness derived from silence.
 	SlotsPath() (path string, published bool)
 
+	// ReplacesCommandLine reports whether this engine's server goes on to run a
+	// command line other than the one cria launched, in the same pid: a script
+	// that execs a launcher that execs the server under rewritten arguments. For
+	// such an engine the argument match that identifies every other server
+	// would read a healthy one as exited, so its record is matched on the shapes
+	// that command line takes instead (docs/specs/SERVE.md, Liveness).
+	ReplacesCommandLine() bool
+
 	// StartWithin is how long a server of this engine may take, from its spawn,
 	// to serve a model already in the cache — the budget a wait for green is
 	// bound by before it reports the start as stuck (docs/specs/SERVE.md). How

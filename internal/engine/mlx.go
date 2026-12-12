@@ -33,6 +33,8 @@ func (mlx) RequestModel(launch config.Launch) string { return launch.Repo }
 
 func (mlx) TakesQuant() bool { return false }
 
+func (mlx) ReplacesCommandLine() bool { return false }
+
 func (mlx) HealthPath() string { return mlxHealthPath }
 
 // LoadsLazily is true: mlx_lm.server lists its models the moment its HTTP

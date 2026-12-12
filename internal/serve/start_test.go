@@ -22,7 +22,7 @@ func TestLiveness(t *testing.T) {
 		Command:   "/opt/homebrew/bin/llama-server -hf unsloth/Qwen3-30B-A3B-GGUF:UD-Q4_K_XL --host 0.0.0.0 --port 8080",
 		StartedAt: "Tue Aug 18 14:57:30 2026",
 	}
-	record := Record{EntryID: "qwen", PID: 4242, Identity: recorded}
+	record := Record{EntryID: "qwen", Backend: config.BackendLlama, PID: 4242, Identity: recorded}
 
 	cases := []struct {
 		name string
@@ -65,6 +65,41 @@ func TestLiveness(t *testing.T) {
 			}
 			if live != test.want {
 				t.Errorf("live=%v, want %v", live, test.want)
+			}
+		})
+	}
+}
+
+// Every engine whose server keeps its own command line is matched on its
+// arguments, so a pid now running other arguments is not the server cria
+// launched, even at the recorded start time and under the recorded program — the
+// looser rule belongs only to an engine that says its server replaces its
+// command line (docs/specs/SERVE.md, Liveness).
+func TestARecordWhoseArgumentsChangedIsExitedForEveryOtherEngine(t *testing.T) {
+	cases := map[config.Backend]string{
+		config.BackendLlama: "/opt/homebrew/bin/llama-server -hf unsloth/Qwen3-30B-A3B-GGUF:UD-Q4_K_XL --host 0.0.0.0 --port 8080",
+		config.BackendMLX:   "/opt/homebrew/bin/mlx_lm.server --model mlx-community/Qwen3-30B-A3B-4bit --host 0.0.0.0 --port 8080",
+		config.BackendVLLM:  "/usr/local/bin/vllm serve --model Qwen/Qwen3-30B-A3B-FP8 --host 0.0.0.0 --port 8000",
+	}
+	for backend, command := range cases {
+		t.Run(string(backend), func(t *testing.T) {
+			program, _, _ := strings.Cut(command, " ")
+			record := Record{
+				EntryID: "qwen", Backend: backend, PID: 4242,
+				Identity: identityOf(command), Command: strings.Fields(command),
+			}
+			// The same program at the same moment, with its arguments rewritten
+			// and the engine's program named as a path among them: the shapes a
+			// replacing server is matched on, which these engines never are.
+			rewritten := identityOf(program + " --host=0.0.0.0 --binary " + program)
+			manager := newManager(t, &fakeHost{alive: map[int]procs.Identity{4242: rewritten}})
+
+			live, err := manager.Live(record)
+			if err != nil {
+				t.Fatalf("judging liveness: %v", err)
+			}
+			if live {
+				t.Errorf("a %s record reads as live under %q, whose arguments are not the ones launched", backend, rewritten.Command)
 			}
 		})
 	}

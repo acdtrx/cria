@@ -94,6 +94,8 @@ func (router) RequestModel(config.Launch) string { return "" }
 // answers, for the same files.
 func (router) TakesQuant() bool { return true }
 
+func (router) ReplacesCommandLine() bool { return false }
+
 func (router) HealthPath() string { return routerHealthPath }
 
 // LoadsLazily is false. The router holds no weights of its own: when it answers

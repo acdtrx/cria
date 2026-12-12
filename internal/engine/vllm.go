@@ -40,6 +40,8 @@ func (vllm) RequestModel(launch config.Launch) string { return launch.Repo }
 
 func (vllm) TakesQuant() bool { return false }
 
+func (vllm) ReplacesCommandLine() bool { return false }
+
 func (vllm) HealthPath() string { return vllmHealthPath }
 
 // LoadsLazily is false: vLLM binds its port only once the engine has loaded the

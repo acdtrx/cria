@@ -1,6 +1,14 @@
 package serve
 
-import "fmt"
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"cria/internal/engine"
+	"cria/internal/procs"
+	"cria/internal/tools"
+)
 
 // Live reports whether a record still names a running server. The rule is the
 // one docs/specs/SERVE.md settles: the pid exists *and* the process identity
@@ -11,7 +19,14 @@ import "fmt"
 // A record that fails either half is exited. Exited is a state, not an error:
 // it is the crash report, and the record is kept until the entry starts again or
 // the user dismisses it.
+//
+// Which identity rule applies is the engine's answer, read from the backend the
+// record carries, so a record still needs nothing but itself.
 func (m *Manager) Live(record Record) (bool, error) {
+	served, err := engine.For(record.Backend)
+	if err != nil {
+		return false, err
+	}
 	identity, found, err := m.host.Identify(record.PID)
 	if err != nil {
 		return false, fmt.Errorf("cannot tell whether %s is still running as pid %d: %w", record.EntryID, record.PID, err)
@@ -19,7 +34,66 @@ func (m *Manager) Live(record Record) (bool, error) {
 	if !found {
 		return false, nil
 	}
-	return record.Identity.SameProcess(identity), nil
+	return isLaunchedServer(served, record.Identity, record.Command, identity), nil
+}
+
+// isLaunchedServer is the identity half of liveness: whether what a pid runs now
+// is the server cria recorded under recorded, launched as the argv launched.
+//
+// Every engine keeps the start time exact, which is what stops a recycled pid
+// from impersonating a dead server. Most also keep the argument match
+// (procs.Identity.SameProcess). An engine whose server replaces its own command
+// line cannot: its pid runs a script, a launcher and then the server, and the
+// last of them rewrites the arguments. Its record is matched on the start time
+// and on the shapes those command lines take instead (runsLaunchedServer).
+func isLaunchedServer(served engine.Engine, recorded procs.Identity, launched []string, now procs.Identity) bool {
+	if !served.ReplacesCommandLine() {
+		return recorded.SameProcess(now)
+	}
+	if (recorded == procs.Identity{}) || recorded.StartedAt != now.StartedAt {
+		return false
+	}
+	return runsLaunchedServer(now.Command, launched, served.Program())
+}
+
+// runsLaunchedServer reports whether a command line, as `ps` prints it, is one
+// of the two shapes a server that replaces its command line takes
+// (docs/specs/SERVE.md, Liveness):
+//
+//   - it ends with the arguments cria launched it with — the script and its
+//     launcher both pass them on verbatim, behind programs of their own;
+//   - one of its words is a path whose last element is the engine's program —
+//     the server names the engine it runs (`--binary …/engine/splash`).
+//
+// `ps` joins argv with spaces, so the words are whitespace-separated, and the
+// path is told from a bare word by its separator, as the foreign scan tells a
+// script's path in argv[1] (internal/procs). A command that only has the
+// program's name somewhere inside a directory is neither shape: where a package
+// manager installs a program is not something the program says about itself.
+func runsLaunchedServer(command string, launched []string, program tools.Name) bool {
+	if len(launched) > 1 && strings.HasSuffix(command, " "+strings.Join(launched[1:], " ")) {
+		return true
+	}
+	for _, word := range strings.Fields(command) {
+		if strings.ContainsRune(word, filepath.Separator) && filepath.Base(word) == string(program) {
+			return true
+		}
+	}
+	return false
+}
+
+// launchedProgram is what the identity capture at a spawn waits for the new pid
+// to show: the program cria launched. For most engines that is the launched
+// path, contained in the command line — a script-installed server runs it under
+// its interpreter, in argv[1]. An engine whose server replaces its command line
+// is asked the liveness question instead, since of its command lines only the
+// first names that path, and only for some tens of milliseconds
+// (docs/specs/SERVE.md, Process model).
+func launchedProgram(served engine.Engine, command []string) func(string) bool {
+	if served.ReplacesCommandLine() {
+		return func(running string) bool { return runsLaunchedServer(running, command, served.Program()) }
+	}
+	return func(running string) bool { return strings.Contains(running, command[0]) }
 }
 
 // Running is whether an entry has a live server right now — the first question

@@ -334,5 +334,6 @@ func (programless) RequestModel(config.Launch) string    { return "" }
 func (programless) TakesQuant() bool                     { return false }
 func (programless) HealthPath() string                   { return "/health" }
 func (programless) LoadsLazily() bool                    { return false }
+func (programless) ReplacesCommandLine() bool            { return false }
 func (programless) SlotsPath() (string, bool)            { return "", false }
 func (programless) StartWithin() time.Duration           { return time.Minute }

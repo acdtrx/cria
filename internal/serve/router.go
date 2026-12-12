@@ -102,6 +102,10 @@ func (m *Manager) StartRouter(tree *config.Tree, report tools.Report) (Record, R
 	if err != nil {
 		return Record{}, RouterModels{}, fmt.Errorf("cannot start the router: %w", err)
 	}
+	served, err := engine.For(config.BackendRouter)
+	if err != nil {
+		return Record{}, RouterModels{}, fmt.Errorf("cannot start the router: %w", err)
+	}
 	if err := m.refuseIfRouterRunning(); err != nil {
 		return Record{}, RouterModels{}, err
 	}
@@ -132,7 +136,7 @@ func (m *Manager) StartRouter(tree *config.Tree, report tools.Report) (Record, R
 		return Record{}, RouterModels{}, fmt.Errorf("cannot start the router: %w", err)
 	}
 
-	identity, captureErr := m.captureIdentity(pid, command[0])
+	identity, captureErr := m.captureIdentity(pid, launchedProgram(served, command))
 	record := Record{
 		EntryID:    string(config.BackendRouter),
 		Backend:    config.BackendRouter,

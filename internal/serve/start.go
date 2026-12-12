@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"strings"
 	"syscall"
 	"time"
 
 	"cria/internal/config"
+	"cria/internal/engine"
 	"cria/internal/hubapi"
 	"cria/internal/procs"
 	"cria/internal/tools"
@@ -52,6 +52,13 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 	if err != nil {
 		return Record{}, fmt.Errorf("cannot start %s: %w", entry.ID, err)
 	}
+	// ComposedCommand has already refused a backend no engine claims; the engine
+	// is held here for the identity capture, which has to know before the spawn
+	// what the new pid will show.
+	served, err := engine.For(entry.Backend)
+	if err != nil {
+		return Record{}, fmt.Errorf("cannot start %s: %w", entry.ID, err)
+	}
 	if err := m.refuseIfRunning(entry.ID); err != nil {
 		return Record{}, err
 	}
@@ -85,7 +92,7 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 		return Record{}, fmt.Errorf("cannot start %s: %w", entry.ID, err)
 	}
 
-	identity, captureErr := m.captureIdentity(pid, command[0])
+	identity, captureErr := m.captureIdentity(pid, launchedProgram(served, command))
 	record := Record{
 		EntryID: entry.ID,
 		Backend: entry.Backend,
@@ -139,8 +146,9 @@ func (m *Manager) refuseIfRunning(entryID string) error {
 // captureIdentity reads back what the process table says the new pid is running,
 // so the record carries the identity that makes it verifiable later.
 //
-// The identity has to name the program cria just launched, and a fresh pid does
-// not always name it yet: a server installed as a shim re-execs itself within
+// The identity has to show the program cria just launched — launched says
+// whether a command line does (launchedProgram) — and a fresh pid does not
+// always show it yet: a server installed as a shim re-execs itself within
 // tens of milliseconds of the spawn, and the argv caught in between names
 // neither program. So the pid is asked again, at identityPoll, until it either
 // names the program or is gone — the settle window bounds the whole thing
@@ -153,11 +161,7 @@ func (m *Manager) refuseIfRunning(entryID string) error {
 // claiming to be live — or a spawn cria simply could not attribute. Neither is
 // the process cria launched: the record takes no identity, matches nothing, and
 // reads as exited with its log as the crash report.
-//
-// The check is containment rather than a prefix because a server installed as a
-// script runs under its interpreter, which puts its path in argv[1] — the shape
-// mlx-lm ships (internal/procs).
-func (m *Manager) captureIdentity(pid int, program string) (procs.Identity, error) {
+func (m *Manager) captureIdentity(pid int, launched func(command string) bool) (procs.Identity, error) {
 	deadline := time.Now().Add(m.settle)
 	for {
 		identity, found, err := m.host.Identify(pid)
@@ -167,7 +171,7 @@ func (m *Manager) captureIdentity(pid int, program string) (procs.Identity, erro
 		if !found {
 			return procs.Identity{}, nil
 		}
-		if strings.Contains(identity.Command, program) {
+		if launched(identity.Command) {
 			return identity, nil
 		}
 		if !time.Now().Before(deadline) {
