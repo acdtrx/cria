@@ -124,14 +124,6 @@ func (m *Manager) Warm(record Record) error {
 	return nil
 }
 
-// requestModel is the name a completion to one record's server carries: the
-// model the record launched, as its engine's API knows it (docs/specs/SERVE.md).
-// Every request cria sends a server names its model through here, so the warm,
-// the proof and the bench cannot disagree about what to call it.
-func requestModel(served engine.Engine, record Record) string {
-	return served.RequestModel(config.Launch{Repo: record.Repo, Quant: record.Quant})
-}
-
 // awaitAnswer holds the warm until the server is answering.
 //
 // A completion sent the moment a server was spawned is answered by nothing:
@@ -171,6 +163,14 @@ func (m *Manager) awaitAnswer(served engine.Engine, record Record) error {
 // — loopback for a wildcard bind, the bound address otherwise
 // (docs/specs/CONFIG.md) — at the completion endpoint.
 func completionURL(record Record) string { return serverURL(record, completionPath) }
+
+// requestModel is the name a completion to one record's server carries: the
+// model the record launched, as its engine's API knows it (docs/specs/SERVE.md).
+// Every request cria sends a server names its model through here, so the warm,
+// the proof and the bench cannot disagree about what to call it.
+func requestModel(served engine.Engine, record Record) string {
+	return served.RequestModel(config.Launch{Repo: record.Repo, Quant: record.Quant})
+}
 
 // newHTTPCompletion builds the real sender: one POST, no retry. A server that
 // will not answer this request is a fact to report, not a call to make again.
