@@ -372,6 +372,13 @@ var treeSchema = schema{
 				check:   checkAbsPath,
 			},
 			{
+				name:    "splash",
+				kind:    kindString,
+				rules:   "absolute path to splash",
+				example: `"/opt/homebrew/bin/splash"`,
+				check:   checkAbsPath,
+			},
+			{
 				name:    "hf",
 				kind:    kindString,
 				rules:   "absolute path to hf",

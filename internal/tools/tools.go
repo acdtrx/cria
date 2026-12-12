@@ -1,5 +1,5 @@
 // Package tools resolves the external programs cria drives — llama-server,
-// mlx_lm.server, vllm and hf — and reports what each one's state disables
+// mlx_lm.server, vllm, splash and hf — and reports what each one's state disables
 // (docs/specs/TOOLS.md). cria installs nothing: the host provides the tools, so a
 // missing or unfit one degrades a feature instead of failing cria.
 //
@@ -26,6 +26,7 @@ const (
 	LlamaServer Name = "llama-server"
 	MLXLMServer Name = "mlx_lm.server"
 	VLLM        Name = "vllm"
+	Splash      Name = "splash"
 	HF          Name = "hf"
 )
 
@@ -81,6 +82,7 @@ type Report struct {
 	LlamaServer Tool
 	MLXLMServer Tool
 	VLLM        Tool
+	Splash      Tool
 	HF          Tool
 }
 
@@ -90,7 +92,9 @@ type Report struct {
 // The router is not among them: it is llama-server in another mode, so it is one
 // program to install and one row to read, and its own verdict is derived from
 // that row rather than listed beside it (RouterMode).
-func (r Report) All() []Tool { return []Tool{r.LlamaServer, r.MLXLMServer, r.VLLM, r.HF} }
+func (r Report) All() []Tool {
+	return []Tool{r.LlamaServer, r.MLXLMServer, r.VLLM, r.Splash, r.HF}
+}
 
 // RouterMode is the llama-server finding read for the router's requirement: the
 // same binary, asked whether this build takes the router flags cria composes
@@ -125,6 +129,7 @@ func check(settings config.Settings, probe probeRunner) Report {
 		LlamaServer: checkLlamaServer(settings.Tools.LlamaServer, probe),
 		MLXLMServer: checkMLXLMServer(settings.Tools.MLXLMServer),
 		VLLM:        checkVLLM(settings.Tools.VLLM),
+		Splash:      checkSplash(settings.Tools.Splash),
 		HF:          checkHF(settings.Tools.HF),
 	}
 }
@@ -213,6 +218,21 @@ func checkVLLM(override string) Tool {
 		tool.Status = StatusMissing
 		tool.Disables = unstartable("vllm entries", "")
 		tool.Fix = found.fix("vllm", "install vLLM so vllm is on PATH (NVIDIA GPU hosts)", "vllm")
+	}
+	return tool
+}
+
+// checkSplash resolves splash. Presence is the whole contract, as for vllm:
+// nothing cria asks of Splash is tied to a version, and it releases every few
+// days, so a version gate would be chasing it — which is also why it is never
+// executed here. Absence is normal on any host that is not Apple silicon.
+func checkSplash(override string) Tool {
+	found := resolve(Splash, override)
+	tool := Tool{Name: Splash, Path: found.path, Override: found.override != ""}
+	if !found.ok() {
+		tool.Status = StatusMissing
+		tool.Disables = unstartable("splash entries", "")
+		tool.Fix = found.fix("splash", "install Splash so splash is on PATH (Apple silicon only)", "splash")
 	}
 	return tool
 }

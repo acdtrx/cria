@@ -58,7 +58,7 @@ func modernVersion(_, flag string) (string, error) {
 }
 
 func TestCheckResolvesEveryToolFromPath(t *testing.T) {
-	dir := pathWith(t, LlamaServer, MLXLMServer, VLLM, HF)
+	dir := pathWith(t, LlamaServer, MLXLMServer, VLLM, Splash, HF)
 
 	report := check(config.Settings{}, modernVersion)
 
@@ -88,7 +88,7 @@ func TestReportAllIsInSpecOrder(t *testing.T) {
 	for _, tool := range check(config.Settings{}, modernVersion).All() {
 		names = append(names, string(tool.Name))
 	}
-	if got, want := strings.Join(names, ","), "llama-server,mlx_lm.server,vllm,hf"; got != want {
+	if got, want := strings.Join(names, ","), "llama-server,mlx_lm.server,vllm,splash,hf"; got != want {
 		t.Errorf("All() lists %s, want %s", got, want)
 	}
 }
@@ -126,6 +126,9 @@ func TestCheckReportsMissingTools(t *testing.T) {
 	if !strings.Contains(report.VLLM.Disables, "vllm entries") {
 		t.Errorf("vllm disables %q, want it to name vllm entries", report.VLLM.Disables)
 	}
+	if !strings.Contains(report.Splash.Disables, "splash entries") {
+		t.Errorf("splash disables %q, want it to name splash entries", report.Splash.Disables)
+	}
 	if !strings.Contains(report.HF.Disables, "gated repos") {
 		t.Errorf("hf disables %q, want it to name gated repos", report.HF.Disables)
 	}
@@ -135,6 +138,7 @@ func TestCheckReportsMissingTools(t *testing.T) {
 		report.LlamaServer: "tools.llama_server",
 		report.MLXLMServer: "tools.mlx_lm_server",
 		report.VLLM:        "tools.vllm",
+		report.Splash:      "tools.splash",
 		report.HF:          "tools.hf",
 	} {
 		if !strings.Contains(tool.Fix, key) {
@@ -227,12 +231,13 @@ func TestAnUnusableLlamaServerIsTheRoutersAnswerToo(t *testing.T) {
 // The override exists to bypass PATH, so it wins even when PATH would have found
 // something.
 func TestCheckPrefersTheConfigOverride(t *testing.T) {
-	pathWith(t, LlamaServer, MLXLMServer, VLLM, HF)
+	pathWith(t, LlamaServer, MLXLMServer, VLLM, Splash, HF)
 	elsewhere := t.TempDir()
 	settings := config.Settings{Tools: config.Tools{
 		LlamaServer: fakeBin(t, elsewhere, LlamaServer, "#!/bin/sh\nexit 0\n"),
 		MLXLMServer: fakeBin(t, elsewhere, MLXLMServer, "#!/bin/sh\nexit 0\n"),
 		VLLM:        fakeBin(t, elsewhere, VLLM, "#!/bin/sh\nexit 0\n"),
+		Splash:      fakeBin(t, elsewhere, Splash, "#!/bin/sh\nexit 0\n"),
 		HF:          fakeBin(t, elsewhere, HF, "#!/bin/sh\nexit 0\n"),
 	}}
 
@@ -289,7 +294,7 @@ func TestCheckRefusesAnUnusableOverride(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			pathWith(t, LlamaServer, MLXLMServer, VLLM, HF)
+			pathWith(t, LlamaServer, MLXLMServer, VLLM, Splash, HF)
 			override := test.override(t, t.TempDir())
 			settings := config.Settings{Tools: config.Tools{LlamaServer: override}}
 
@@ -306,8 +311,9 @@ func TestCheckRefusesAnUnusableOverride(t *testing.T) {
 				t.Errorf("llama-server fix is %q, want it to name %q and %q", llama.Fix, override, test.wantReason)
 			}
 			// The bad override disables its own tool only.
-			if !report.MLXLMServer.Usable() || !report.VLLM.Usable() || !report.HF.Usable() {
-				t.Errorf("a bad llama_server override also disabled %s / %s / %s", report.MLXLMServer.Status, report.VLLM.Status, report.HF.Status)
+			if !report.MLXLMServer.Usable() || !report.VLLM.Usable() || !report.Splash.Usable() || !report.HF.Usable() {
+				t.Errorf("a bad llama_server override also disabled %s / %s / %s / %s",
+					report.MLXLMServer.Status, report.VLLM.Status, report.Splash.Status, report.HF.Status)
 			}
 		})
 	}
@@ -565,6 +571,48 @@ func TestVLLMIsFoundWithoutBeingRun(t *testing.T) {
 	}
 	if _, err := os.Stat(ran); err == nil {
 		t.Error("the tool check executed vllm; presence is its whole contract")
+	}
+}
+
+// splash's check is presence alone, like vllm's: nothing cria asks of Splash is
+// tied to a version, so the program is never executed to judge it
+// (docs/specs/TOOLS.md).
+func TestSplashIsFoundWithoutBeingRun(t *testing.T) {
+	dir := t.TempDir()
+	ran := filepath.Join(dir, "ran")
+	fakeBin(t, dir, Splash, "#!/bin/sh\ntouch '"+ran+"'\nexit 1\n")
+	t.Setenv("PATH", dir)
+
+	splash := Check(config.Settings{}).Splash
+
+	if !splash.Usable() {
+		t.Fatalf("splash is %s (%s), want found", splash.Status, splash.Disables)
+	}
+	if want := filepath.Join(dir, string(Splash)); splash.Path != want {
+		t.Errorf("splash resolved to %q, want %q", splash.Path, want)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("the tool check executed splash; presence is its whole contract")
+	}
+}
+
+// A missing splash leaves splash entries listed and unstartable, and its fix
+// says how to get it and links the recipe for it (docs/specs/TOOLS.md).
+func TestAMissingSplashSaysWhatItDisablesAndLinksItsRecipe(t *testing.T) {
+	pathWith(t)
+
+	splash := Check(config.Settings{}).Splash
+
+	if splash.Status != StatusMissing {
+		t.Fatalf("splash is %s, want missing", splash.Status)
+	}
+	if !strings.Contains(splash.Disables, "splash entries") || !strings.Contains(splash.Disables, "unstartable") {
+		t.Errorf("splash disables %q, want splash entries named unstartable", splash.Disables)
+	}
+	for _, want := range []string{"Apple silicon", "tools.splash", backendsGuide + "#splash"} {
+		if !strings.Contains(splash.Fix, want) {
+			t.Errorf("splash's fix is %q, want it to carry %q", splash.Fix, want)
+		}
 	}
 }
 

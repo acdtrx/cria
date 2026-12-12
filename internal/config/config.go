@@ -164,6 +164,7 @@ type Tools struct {
 	LlamaServer string
 	MLXLMServer string
 	VLLM        string
+	Splash      string
 	HF          string
 }
 

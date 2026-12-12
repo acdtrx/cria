@@ -106,6 +106,7 @@ func loadSettings(path string) (Settings, error) {
 			LlamaServer: optString(tools, "llama_server"),
 			MLXLMServer: optString(tools, "mlx_lm_server"),
 			VLLM:        optString(tools, "vllm"),
+			Splash:      optString(tools, "splash"),
 			HF:          optString(tools, "hf"),
 		}
 	}

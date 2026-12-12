@@ -299,6 +299,7 @@ func usableTools() tools.Report {
 			Path: "/opt/homebrew/bin/llama-server", Build: 7000, Router: true},
 		MLXLMServer: tools.Tool{Name: tools.MLXLMServer, Status: tools.StatusFound, Path: "/opt/homebrew/bin/mlx_lm.server"},
 		VLLM:        tools.Tool{Name: tools.VLLM, Status: tools.StatusFound, Path: "/usr/local/bin/vllm"},
+		Splash:      tools.Tool{Name: tools.Splash, Status: tools.StatusFound, Path: "/opt/homebrew/bin/splash"},
 		HF:          tools.Tool{Name: tools.HF, Status: tools.StatusFound, Path: "/opt/homebrew/bin/hf"},
 	}
 }

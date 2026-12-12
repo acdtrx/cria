@@ -48,6 +48,7 @@ func TestToolsPaneRendersTheReport(t *testing.T) {
 		"llama-server", "/opt/homebrew/bin/llama-server", "build 7000", "hub cache ok",
 		"mlx_lm.server", "/opt/homebrew/bin/mlx_lm.server",
 		"vllm", "/usr/local/bin/vllm",
+		"splash", "/opt/homebrew/bin/splash",
 		"hf", "/opt/homebrew/bin/hf",
 	} {
 		if !strings.Contains(drawn, fact) {

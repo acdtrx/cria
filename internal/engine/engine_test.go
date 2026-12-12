@@ -151,6 +151,7 @@ func TestEveryEngineAnswersEveryQuestion(t *testing.T) {
 		LlamaServer: tools.Tool{Name: tools.LlamaServer, Status: tools.StatusFound, Path: "/bin/llama-server"},
 		MLXLMServer: tools.Tool{Name: tools.MLXLMServer, Status: tools.StatusFound, Path: "/bin/mlx_lm.server"},
 		VLLM:        tools.Tool{Name: tools.VLLM, Status: tools.StatusFound, Path: "/bin/vllm"},
+		Splash:      tools.Tool{Name: tools.Splash, Status: tools.StatusFound, Path: "/bin/splash"},
 		HF:          tools.Tool{Name: tools.HF, Status: tools.StatusFound, Path: "/bin/hf"},
 	}
 
