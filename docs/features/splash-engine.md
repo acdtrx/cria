@@ -68,7 +68,7 @@ Acceptance:
   the server's, records an identity that then reads as live; a pid that is gone
   still records none.
 - Engine tests: a splash launch composes
-  `splash serve --model org/repo:QUANT --port N --host A` followed by the merged
+  `splash serve --model org/repo:QUANT --host A --port N` followed by the merged
   args, and `serve --model org/repo` without a quant; its health path is `/ready`,
   it is not warmed, it publishes no slots path, and its start window is 15
   minutes. The engine set and the schema's backend set are still one set.

@@ -277,6 +277,10 @@ Group entries under headings as themes emerge.
   than a module dependency. cria's lint is `gofmt` and `go vet`, as CI runs them, and
   adding a tool is the user's call. Revisit trigger: a bug staticcheck would have
   caught, or the next change to the lint.
+- **Stale comments in `procs`.** The package comment and `Host.Servers` in
+  `internal/procs/procs.go` say the scan looks for llama-server and mlx_lm.server;
+  it has looked for every engine's program since vLLM. (noted 2026-12-12.) Revisit
+  trigger: the next change that touches `internal/procs`.
 - **The embedded `agents.md` next to nested-rules readers.** `internal/config/agents.md`
   is the config root's `AGENTS.md`, kept lowercase so it doesn't read as rules for agents
   working on cria. On a case-insensitive filesystem (macOS) a tool that loads nested
