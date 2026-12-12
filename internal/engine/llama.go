@@ -37,6 +37,10 @@ func (llama) ModelArgs(launch config.Launch) []string {
 	return []string{"-hf", hubReference(launch)}
 }
 
+// RequestModel is the repo: llama-server serves the one model it was launched
+// with whatever a request names, and the repo is what cria has always sent it.
+func (llama) RequestModel(launch config.Launch) string { return launch.Repo }
+
 func (llama) TakesQuant() bool { return true }
 
 func (llama) HealthPath() string { return llamaHealthPath }

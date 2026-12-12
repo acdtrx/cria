@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"cria/internal/config"
 	"cria/internal/engine"
 )
 
@@ -117,10 +118,18 @@ func (m *Manager) Warm(record Record) error {
 	if err := m.awaitAnswer(served, record); err != nil {
 		return fmt.Errorf("%s did not load its weights: %w", record.EntryID, err)
 	}
-	if err := m.complete(completionURL(record), record.Repo, m.completionWithin); err != nil {
+	if err := m.complete(completionURL(record), requestModel(served, record), m.completionWithin); err != nil {
 		return fmt.Errorf("%s did not load its weights: %w", record.EntryID, err)
 	}
 	return nil
+}
+
+// requestModel is the name a completion to one record's server carries: the
+// model the record launched, as its engine's API knows it (docs/specs/SERVE.md).
+// Every request cria sends a server names its model through here, so the warm,
+// the proof and the bench cannot disagree about what to call it.
+func requestModel(served engine.Engine, record Record) string {
+	return served.RequestModel(config.Launch{Repo: record.Repo, Quant: record.Quant})
 }
 
 // awaitAnswer holds the warm until the server is answering.

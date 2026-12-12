@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"cria/internal/engine"
 )
 
 // Benchmarking is asking a server that is already running how fast it serves:
@@ -317,6 +319,18 @@ func (m *Manager) Bench(record Record, spec BenchSpec, report func(BenchStep)) B
 	result := BenchResult{Record: record, StartedAt: time.Now(), Spec: spec}
 	url := benchURL(record)
 
+	// A record whose backend no engine claims has no name to send its model
+	// by, so every size carries that reason rather than a request the server
+	// could only refuse.
+	served, err := engine.For(record.Backend)
+	if err != nil {
+		for _, size := range spec.Sizes {
+			result.Sizes = append(result.Sizes, BenchSize{Tokens: size, Err: err})
+		}
+		return result
+	}
+	model := requestModel(served, record)
+
 	// One unmeasured request first, so the first measured run is not the one
 	// paying for whatever a server does once — and so the sizes that follow are
 	// aimed with this model's own ratio rather than with a rule of thumb. Its
@@ -325,7 +339,7 @@ func (m *Manager) Bench(record Record, spec BenchSpec, report func(BenchStep)) B
 	// measuring.
 	benchReport(report, BenchStep{Warmup: true, Sizes: len(spec.Sizes), Runs: spec.Runs})
 	warmup := benchPrompt(benchCalibrationSize, benchCharsPerToken)
-	measured, _ := m.bench(url, record.Repo, warmup, benchWarmupTokens, m.benchWithin)
+	measured, _ := m.bench(url, model, warmup, benchWarmupTokens, m.benchWithin)
 	chars := benchCalibrate(warmup, measured.PromptTokens)
 
 	for i, size := range spec.Sizes {
@@ -339,7 +353,7 @@ func (m *Manager) Bench(record Record, spec BenchSpec, report func(BenchStep)) B
 			// there to measure and report a rate the model cannot do
 			// (verified live, 2026-08-19 — the second identical request came back
 			// with cached_tokens set).
-			one, err := m.bench(url, record.Repo, benchPrompt(size, chars), spec.GenTokens, m.benchWithin)
+			one, err := m.bench(url, model, benchPrompt(size, chars), spec.GenTokens, m.benchWithin)
 			if err != nil {
 				// The size stops here rather than asking again. What refused
 				// this run refuses the next one — a prompt longer than the

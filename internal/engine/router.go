@@ -84,6 +84,11 @@ func (router) Tool(report tools.Report) (tools.Tool, bool) { return report.Route
 // preset, passed under PresetArgs when the process itself is launched.
 func (router) ModelArgs(config.Launch) []string { return nil }
 
+// RequestModel names nothing, for the same reason: a request to the router
+// names one of the models it holds by that model's alias, which is the entry's
+// id rather than anything a launch of the router carries.
+func (router) RequestModel(config.Launch) string { return "" }
+
 // TakesQuant is true: the router serves GGUF repos, and which quantization of a
 // repo it is asked for is part of the reference — the same rule the llama engine
 // answers, for the same files.

@@ -28,6 +28,9 @@ func (mlx) ModelArgs(launch config.Launch) []string {
 	return []string{"--model", launch.Repo}
 }
 
+// RequestModel is the repo, which is what mlx_lm.server was launched with.
+func (mlx) RequestModel(launch config.Launch) string { return launch.Repo }
+
 func (mlx) TakesQuant() bool { return false }
 
 func (mlx) HealthPath() string { return mlxHealthPath }

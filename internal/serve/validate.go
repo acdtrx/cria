@@ -128,7 +128,11 @@ func (m *Manager) Restore(tree *config.Tree, held Record, report tools.Report) (
 // A failure carries the evidence a caller has to report: the server's own
 // refusal, quoted as it gave it, or the transport failure under it.
 func (m *Manager) Prove(record Record) error {
-	if err := m.complete(completionURL(record), record.Repo, m.completionWithin); err != nil {
+	served, err := engine.For(record.Backend)
+	if err != nil {
+		return err
+	}
+	if err := m.complete(completionURL(record), requestModel(served, record), m.completionWithin); err != nil {
 		return fmt.Errorf("%s did not answer a completion: %w", record.EntryID, err)
 	}
 	return nil

@@ -34,6 +34,10 @@ func (vllm) ModelArgs(launch config.Launch) []string {
 	return []string{"serve", "--model", launch.Repo}
 }
 
+// RequestModel is the repo: vLLM's served model name defaults to it, and an
+// entry that renames it with --served-model-name chooses that for itself.
+func (vllm) RequestModel(launch config.Launch) string { return launch.Repo }
+
 func (vllm) TakesQuant() bool { return false }
 
 func (vllm) HealthPath() string { return vllmHealthPath }

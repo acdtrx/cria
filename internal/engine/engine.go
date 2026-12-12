@@ -56,6 +56,13 @@ type Engine interface {
 	// from, under the flag the tree refuses all the same (router.go, PresetArgs).
 	ModelArgs(launch config.Launch) []string
 
+	// RequestModel is how a request to this engine's server names the model one
+	// launch serves: the name its API knows that model by, which is what every
+	// completion cria sends carries — the warm, validate's proof, a bench run
+	// (docs/specs/SERVE.md). An engine whose one server serves many models names
+	// none here, exactly as it names none on its command line (ModelArgs).
+	RequestModel(launch config.Launch) string
+
 	// TakesQuant reports whether a model reference under this engine is qualified
 	// by a quantization. Where it is false the repo is already the quantization,
 	// and a quant named alongside it is a mistake to refuse rather than a

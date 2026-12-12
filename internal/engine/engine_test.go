@@ -170,6 +170,14 @@ func TestEveryEngineAnswersEveryQuestion(t *testing.T) {
 				t.Errorf("the engine composes %v, which names a flag with no model after it", args)
 			}
 
+			// A request names the model exactly when the command line does: an
+			// engine serving one entry's model has a name for it, and one serving
+			// many names none.
+			if named, composed := engine.RequestModel(launch) != "", len(engine.ModelArgs(launch)) > 0; named != composed {
+				t.Errorf("the engine names its model %q in a request while composing %v on its command line",
+					engine.RequestModel(launch), engine.ModelArgs(launch))
+			}
+
 			// A program and a tool are two spellings of one fact: an engine that
 			// runs a program has a finding in the tool check, and that finding is
 			// its own program's.
@@ -185,6 +193,22 @@ func TestEveryEngineAnswersEveryQuestion(t *testing.T) {
 				t.Errorf("the slot endpoint is %q, want a path a server answers on", path)
 			}
 		})
+	}
+}
+
+// llama-server, mlx_lm.server and vLLM are sent the repo, whatever the launch's
+// quant: that is what each of them knows the model by, and what cria sent them
+// before any engine named it differently (docs/specs/SERVE.md).
+func TestTheRepoIsWhatLlamaMLXAndVLLMAreAskedFor(t *testing.T) {
+	launch := config.Launch{Repo: "org/repo", Quant: "Q4"}
+	for _, backend := range []config.Backend{config.BackendLlama, config.BackendMLX, config.BackendVLLM} {
+		engine, err := For(backend)
+		if err != nil {
+			t.Fatalf("looking up %q: %v", backend, err)
+		}
+		if got := engine.RequestModel(launch); got != "org/repo" {
+			t.Errorf("a %s request names the model %q, want the repo", backend, got)
+		}
 	}
 }
 
@@ -306,6 +330,7 @@ func (programless) ID() config.Backend                   { return "programless" 
 func (programless) Program() tools.Name                  { return "" }
 func (programless) Tool(tools.Report) (tools.Tool, bool) { return tools.Tool{}, false }
 func (programless) ModelArgs(config.Launch) []string     { return nil }
+func (programless) RequestModel(config.Launch) string    { return "" }
 func (programless) TakesQuant() bool                     { return false }
 func (programless) HealthPath() string                   { return "/health" }
 func (programless) LoadsLazily() bool                    { return false }
