@@ -108,7 +108,9 @@ tree the tools write.
   repo, one that is not is the whole repo.
 - **An engine knows, it never acts** (settled 2026-08-31, the boundary as three
   implementations left it). The interface is paths, predicates and composition —
-  id, program, tool, model args, quant rule, health path, lazy-load, slots path —
+  id, program, tool, model args, the name a request carries, quant rule, health
+  path, lazy-load, slots path, start window, and whether its server replaces its
+  own command line (which liveness rule `serve` applies, `docs/specs/SERVE.md`) —
   and every transport stays a `serve.Manager` field: spawn, probe, complete,
   slots, bench, and the router's two (one listing read, one load/unload sender).
   The router proved the boundary rather than bending it: it composes a preset file

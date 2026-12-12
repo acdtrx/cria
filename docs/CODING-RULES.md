@@ -85,8 +85,8 @@ source refer to them.
   around the fence.
 - Prefer native/API access over shelling out to CLI tools. Exec a binary only when there
   is no practical programmatic alternative, and confirm first.
-  Applied: driving the managed tools (`hf`, `llama-server`, `mlx_lm.server`, `vllm`) is
-  cria's job, so exec them without a case-by-case confirmation; `ps` and `lsof` are
+  Applied: driving the managed tools (`hf`, `llama-server`, `mlx_lm.server`, `vllm`,
+  `splash`) is cria's job, so exec them without a case-by-case confirmation; `ps` and `lsof` are
   confirmed (`docs/TECH-STACK.md`, External tools). Any other CLI still meets this bar.
 
 ## 8. Frontend
