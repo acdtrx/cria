@@ -18,13 +18,14 @@
 
 ## State
 
-cria writes to exactly two trees and reads a third it does not own:
+cria writes to exactly two trees and reads two it does not own:
 
 | tree | who writes it | what is in it |
 | --- | --- | --- |
 | `~/.config/cria/` | people and coding agents; cria creates the root, `models/` and `AGENTS.md` when missing | `config.toml`, one `models/<id>.toml` per launchable entry, one `engines/<engine>.toml` per engine |
 | `~/.local/state/cria/` | cria alone | `servers/<id>.json` state records, `logs/<id>-<stamp>.log` (newest `logs_kept` per entry, default 3), `choices.json` picks, `engines/<engine>/` for state that belongs to an engine rather than an entry, `ui.json` UI memory |
 | `~/.cache/huggingface/hub/` | `hf` and the servers; cria only through a delete plan | every model byte on the host — the single source of truth |
+| the folder `backup_dir` names | cria's backup jobs and the backup script it took over from; nothing reads it as a cache | one `models--<org>--<name>/` per repository: `manifest.json` (and the `.prev` it replaced), `files/<rev>/<path>`, `partial/` (`specs/BACKUP.md`) |
 
 - **Fixed paths, the same on macOS and Linux** (settled 2026-08-18): neither
   `~/.config/cria/` nor `~/.local/state/cria/` consults the XDG variables. Both trees are
@@ -143,9 +144,10 @@ tree the tools write.
 | `internal/picks` | what has been chosen: the option picked on each entry's axes, and which entries the router holds and under what (`specs/CONFIG.md`) | `Load`/`Save`, `LoadRouter`/`SaveRouter` | `config` |
 | `internal/hubcache` | the cache walk, true blob-deduped sizes, entry presence, and the delete plans — carried out by cria, or by `hf cache rm` where hf's shared blob store holds the bytes (`specs/CACHE.md`) | `Read(root)`, `Plan*`/`Execute` | `config`, `engine` |
 | `internal/hubapi` | what a model comes to when complete, and the HF token | `New()`, `Token()` | `config`, `engine`, `hubcache` |
+| `internal/backup` | the backup folder: whether it is usable, what its manifests say, which copies count, and how a copy matches a cached unit (`specs/BACKUP.md`) | `Read(dir, cacheRoot, disk)`, `Check` | `config`, `engine`, `format`, `hubcache` |
 | `internal/serve` | a managed server's life: compose, spawn detached, record, observe, stop (`specs/SERVE.md`) | `New(root, host)` | `config`, `tools`, `engine`, `procs`, `picks`, `hubcache`, `hubapi` |
-| `internal/cli` | parsing, ordering and output for the subcommands (`specs/CLI.md`) | `Dispatch(args, version, tui)` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `format` |
-| `internal/tui` | the program frame and its screens (`specs/TUI.md`) | `Run()` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `hubcache`, `format` |
+| `internal/cli` | parsing, ordering and output for the subcommands (`specs/CLI.md`) | `Dispatch(args, version, tui)` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `hubcache`, `backup`, `format` |
+| `internal/tui` | the program frame and its screens (`specs/TUI.md`) | `Run()` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `hubcache`, `backup`, `format` |
 
 `serve` never imports `hubcache`'s delete side and `hubcache` never imports
 `serve`: the surgery guard takes the running servers as a list its caller
@@ -161,6 +163,7 @@ graph BT
     picks[picks]
     hubcache[hubcache]
     hubapi[hubapi]
+    backup[backup]
     serve[serve]
     cli[cli]
     tui[tui]
@@ -176,6 +179,10 @@ graph BT
     hubapi --> engine
     hubapi --> hubcache
     picks --> config
+    backup --> config
+    backup --> engine
+    backup --> format
+    backup --> hubcache
 
     serve --> config
     serve --> tools
@@ -192,6 +199,8 @@ graph BT
     cli --> engine
     cli --> procs
     cli --> format
+    cli --> hubcache
+    cli --> backup
 
     tui --> serve
     tui --> picks
@@ -201,6 +210,7 @@ graph BT
     tui --> procs
     tui --> hubcache
     tui --> format
+    tui --> backup
 
     main --> cli
     main --> tui
@@ -209,7 +219,7 @@ graph BT
 
 ## Data flow
 
-Five sources of truth feed everything cria shows, and cria owns none of them.
+Six sources of truth feed everything cria shows, and cria owns none of them.
 
 **The config tree → entries → a launch.** `~/.config/cria/` is written by people
 and coding agents; `config.Load` reads it into resolved entries (port and host
@@ -229,6 +239,16 @@ only write, and it happens in two steps — a plan states exactly what would go,
 now stands. A delete whose files live in huggingface_hub's shared blob store is
 handed to `hf cache rm` when the tool check found hf: the store is hf's format,
 and cria measures what came back rather than reading hf's output.
+
+**The backup folder → what could be restored.** `backup.Read` checks the folder
+`backup_dir` names (it exists, and sits on another volume than the cache — an
+unmounted share leaves its mount point on the system disk), then reads one
+manifest per repository and checks each record's file against it. It is a network
+share, so neither face reads it on a timer: `cria backup` reads it once, and the
+TUI when it opens, when `backup_dir` changes and when the backup view opens, one
+read at a time, so a share that stops answering costs stale marks and nothing
+else. The cache side's marks are a join: same repository, label and revision, and
+every cached file recorded at its size (`specs/BACKUP.md`).
 
 **The Hub API → the denominator.** `hubapi` answers how big a model is when
 complete. It is optional by construction: an unreachable Hub costs the progress

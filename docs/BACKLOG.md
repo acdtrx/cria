@@ -155,6 +155,16 @@ Group entries under headings as themes emerge.
   Revisit trigger: MLX first-starts of large models become common and the
   running-but-actually-fetching window proves confusing in daily use.
 
+## Backup
+
+- **Starting a server while a restore writes into its repository.** A restore
+  writes the cache's files in place, and nothing stops `start` launching an entry
+  whose model it is putting back: the server could open a half-written file, or
+  read the model as missing and download over the restore. (ruled 2026-12-16: out
+  of the model-backup feature; restores are manual and rare, and the person who
+  started one is the one at the keyboard.) Revisit trigger: a server started
+  during a restore loads a truncated file or downloads what was being restored.
+
 ## Config
 
 - **Seed `cria new` from a URL (`--from <url>`).** Pull an entry TOML from a
