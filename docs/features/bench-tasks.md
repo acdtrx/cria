@@ -73,7 +73,9 @@ Acceptance:
   - `--json` has a `tasks` array beside `sizes`, with the keys
     `docs/specs/CLI.md` names for a kind and for a sample; with `--only` the
     part not run is an empty array;
-  - exit 1 when a kind has no rate, 0 when every kind and every size measured;
+  - exit 1 when a kind has no sample with a rate (every request failed, or
+    every answer was a single token), 0 when every kind and every size
+    measured;
   - `cria --help` lists `--only`; the usage line and the help show
     `--sizes 96,4096,16384` and name 96 as the smallest size.
 - Live, when the user clears it and on the machine they name, against one

@@ -541,7 +541,9 @@ across backends by construction:
     from the first to the last. An answer of a single token has no such time
     and so no rate. It is not counted in the median (it is not a zero), and the
     output says how many samples of the kind were left out for it.
-  - A kind with no sample at all is a hole, as a size is.
+  - A kind with no sample that has a rate is not measured — a hole, as a size
+    with no run is — whether its requests failed or every answer was a single
+    token: a task produces nothing but a rate.
   - A request that fails is not sent again in the second round — what refused
     it refuses it again — and the other prompts still run. A kind that lost
     samples and kept some has a rate and carries the reason.
