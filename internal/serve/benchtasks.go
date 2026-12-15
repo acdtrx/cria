@@ -77,22 +77,61 @@ type BenchSample struct {
 
 // Measured reports whether this kind has a rate at all. A task produces nothing
 // but a rate, so a kind whose requests all failed and a kind whose every answer
-// was a single token are the same hole (docs/specs/SERVE.md).
+// came back without one are the same hole (docs/specs/SERVE.md).
 func (t BenchTask) Measured() bool {
 	return slices.ContainsFunc(t.Samples, func(sample BenchSample) bool { return sample.Decoded() })
 }
 
-// LeftOut is how many samples came back with no rate — an answer of a single
-// token, which has no window to measure a rate over — and so are not in the
-// median. They are not zeros, and the output says how many there were.
+// LeftOut is how many samples came back with no rate, and so are not in the
+// median. They are not zeros, and the output says how many there were and why
+// (LeftOutWhy).
 func (t BenchTask) LeftOut() int {
-	left := 0
+	single, oneChunk := t.unrated()
+	return single + oneChunk
+}
+
+// LeftOutWhy is why the samples LeftOut counts have no rate, as a clause. A
+// rate is the tokens after the first over the time from the first to the last,
+// so there are two ways to have none: an answer of a single token, and an
+// answer of several that arrived in one chunk, which leaves no time between
+// them.
+func (t BenchTask) LeftOutWhy() string {
+	single, oneChunk := t.unrated()
+	switch {
+	case oneChunk == 0:
+		return "an answer of a single token has no rate"
+	case single == 0:
+		return "an answer that arrived in one chunk has no time between its tokens to measure a rate over"
+	}
+	return "an answer of a single token, or one that arrived in one chunk, has no time between tokens to measure a rate over"
+}
+
+// noRate is the reason of a kind whose every sample came back without a rate,
+// in the same two ways LeftOutWhy tells apart.
+func (t BenchTask) noRate() error {
+	single, oneChunk := t.unrated()
+	switch {
+	case oneChunk == 0:
+		return fmt.Errorf("%s: no answer was longer than a single token, and a single token has no rate", t.Kind)
+	case single == 0:
+		return fmt.Errorf("%s: every answer arrived in one chunk, so there is no time between its tokens to measure a rate over", t.Kind)
+	}
+	return fmt.Errorf("%s: every answer was a single token or arrived in one chunk, so there is no time between tokens to measure a rate over", t.Kind)
+}
+
+// unrated counts the samples with no rate, by why: a single token, or several
+// tokens that arrived in one chunk.
+func (t BenchTask) unrated() (single, oneChunk int) {
 	for _, sample := range t.Samples {
-		if !sample.Decoded() {
-			left++
+		switch {
+		case sample.Decoded():
+		case sample.GenTokens <= 1:
+			single++
+		default:
+			oneChunk++
 		}
 	}
-	return left
+	return single, oneChunk
 }
 
 // taskRequest is one task as the chat endpoint takes it: the model, the prompt
@@ -228,7 +267,7 @@ func benchTaskOf(kind string, samples []BenchSample, err error) BenchTask {
 	if len(rates) == 0 {
 		// Every answer came back, and none has a rate: the kind is a hole, and
 		// its reason is that rather than a failure.
-		task.Err = errors.Join(task.Err, fmt.Errorf("%s: no answer was longer than a single token, and a single token has no rate", kind))
+		task.Err = errors.Join(task.Err, task.noRate())
 		return task
 	}
 

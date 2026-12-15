@@ -515,3 +515,39 @@ func TestASampleWithNoRateIsLeftOut(t *testing.T) {
 		t.Error("a bench with a kind that has no rate reported itself as complete")
 	}
 }
+
+// An answer of several tokens that arrived in one chunk has no time between its
+// tokens, so it has no rate either — and it is said as that, not as a single
+// token. A kind with both kinds of unrated sample names both.
+func TestAnAnswerInOneChunkIsLeftOutAsThat(t *testing.T) {
+	oneChunk := BenchSample{Prompt: 4, Round: 1, BenchRun: BenchRun{GenTokens: 600}}
+
+	task := benchTaskOf(TaskProse, []BenchSample{sampleAt(2, 1, 80, 600), oneChunk}, nil)
+	if task.LeftOut() != 1 || task.Median != 80 {
+		t.Errorf("the kind left out %d samples with a median of %.1f, want the one-chunk answer out of a median of 80", task.LeftOut(), task.Median)
+	}
+	if want := "an answer that arrived in one chunk has no time between its tokens to measure a rate over"; task.LeftOutWhy() != want {
+		t.Errorf("the kind says %q, want %q", task.LeftOutWhy(), want)
+	}
+	if single := benchTaskOf(TaskProse, []BenchSample{sampleAt(2, 1, 80, 600), sampleAt(4, 1, 0, 1)}, nil); single.LeftOutWhy() != "an answer of a single token has no rate" {
+		t.Errorf("a one-token answer is explained as %q", single.LeftOutWhy())
+	}
+
+	for _, test := range []struct {
+		name    string
+		samples []BenchSample
+		want    string
+	}{
+		{name: "every answer in one chunk", samples: []BenchSample{oneChunk, oneChunk},
+			want: "prose: every answer arrived in one chunk, so there is no time between its tokens to measure a rate over"},
+		{name: "one chunk and one token", samples: []BenchSample{oneChunk, sampleAt(2, 1, 0, 1)},
+			want: "prose: every answer was a single token or arrived in one chunk, so there is no time between tokens to measure a rate over"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			hole := benchTaskOf(TaskProse, test.samples, nil)
+			if hole.Measured() || hole.Err == nil || hole.Err.Error() != test.want {
+				t.Errorf("the kind reports Measured=%v and %v, want a hole carrying %q", hole.Measured(), hole.Err, test.want)
+			}
+		})
+	}
+}

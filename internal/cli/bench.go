@@ -359,12 +359,12 @@ func (a *app) reportTasks(tasks []serve.BenchTask) {
 		}
 	}
 	for _, task := range tasks {
-		// A one-token answer has no window to time a rate over, and it is not a
-		// zero either: it stays out of the median, and the count says how much
-		// thinner the median is than the row suggests.
+		// A sample with no rate is not a zero either: it stays out of the
+		// median, and the count says how much thinner the median is than the row
+		// suggests.
 		if left := task.LeftOut(); left > 0 {
-			a.note("the %s task left %d of its %d samples out of its rate: an answer of a single token has none",
-				task.Kind, left, len(task.Samples))
+			a.note("the %s task left %d of its %d samples out of its rate: %s",
+				task.Kind, left, len(task.Samples), task.LeftOutWhy())
 		}
 	}
 }

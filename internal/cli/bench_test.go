@@ -691,11 +691,54 @@ func TestBenchSaysHowManySamplesWereLeftOut(t *testing.T) {
 	app, _, errOut := newTestApp(testTree(), fake)
 
 	app.bench([]string{"--only", "tasks"})
-	if want := "note: the prose task left 1 of its 4 samples out of its rate: an answer of a single token has none"; !strings.Contains(errOut.String(), want) {
+	if want := "note: the prose task left 1 of its 4 samples out of its rate: an answer of a single token has no rate"; !strings.Contains(errOut.String(), want) {
 		t.Errorf("cria said %q, want it to contain %q", errOut, want)
 	}
 	if strings.Contains(errOut.String(), "the code task left") {
 		t.Errorf("cria said %q, want nothing about a kind that left nothing out", errOut)
+	}
+
+	// An answer of several tokens that arrived in one chunk is said as that.
+	prose.Samples[3] = serve.BenchSample{Prompt: 4, Round: 2, BenchRun: serve.BenchRun{GenTokens: 600}}
+	fake.benchTasks = []serve.BenchTask{twoKinds()[0], prose}
+	app, _, errOut = newTestApp(testTree(), fake)
+	app.bench([]string{"--only", "tasks"})
+	if want := "note: the prose task left 1 of its 4 samples out of its rate: an answer that arrived in one chunk has no time between its tokens to measure a rate over"; !strings.Contains(errOut.String(), want) {
+		t.Errorf("cria said %q, want it to contain %q", errOut, want)
+	}
+}
+
+// Under --only tasks the document's spec still describes the sweep, at its
+// defaults, and the sizes it did not measure are an empty array
+// (docs/specs/CLI.md).
+func TestBenchJSONSpecDescribesTheSweepItDidNotRun(t *testing.T) {
+	fake := &fakeServers{
+		listing:    serve.Listing{Servers: []serve.Server{serverNamed("qwen", 4242, true)}},
+		benchTasks: twoKinds(),
+		benchSizes: []serve.BenchSize{measuredSize(96, 1200, 78.4)},
+	}
+	app, out, errOut := newTestApp(testTree(), fake)
+	if code := app.bench([]string{"--only", "tasks", "--json"}); code != exitOK {
+		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitOK, errOut)
+	}
+
+	var document struct {
+		Spec struct {
+			Sizes     []int `json:"sizes"`
+			Runs      int   `json:"runs"`
+			GenTokens int   `json:"gen_tokens"`
+		} `json:"spec"`
+		Sizes []any `json:"sizes"`
+	}
+	if err := json.Unmarshal([]byte(out.String()), &document); err != nil {
+		t.Fatalf("the document does not parse: %v\n%s", err, out)
+	}
+	defaults := serve.DefaultBenchSpec()
+	if !slices.Equal(document.Spec.Sizes, defaults.Sizes) || document.Spec.Runs != defaults.Runs || document.Spec.GenTokens != defaults.GenTokens {
+		t.Errorf("spec is %+v, want the sweep's defaults %+v", document.Spec, defaults)
+	}
+	if document.Sizes == nil || len(document.Sizes) != 0 {
+		t.Errorf("sizes is %#v, want an empty array", document.Sizes)
 	}
 }
 
