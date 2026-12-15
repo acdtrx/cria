@@ -79,8 +79,9 @@ Acceptance:
   - `cria --help` lists `--only`; the usage line and the help show
     `--sizes 96,4096,16384` and name 96 as the smallest size.
 - Live, when the user clears it and on the machine they name, against one
-  llama server, one Splash server and one mlx server: `cria bench <id> --only
-  tasks` prints a rate for both kinds, and `cria bench <id>` prints both tables.
+  llama server and one Splash server: `cria bench <id> --only tasks` prints a
+  rate for both kinds, and `cria bench <id>` prints both tables. An mlx server
+  is not part of it (ruled 2026-12-15, user; `docs/BACKLOG.md`, Serve).
   On a thinking model whose stream carries reasoning deltas, the task row
   shows a rate, and its tokens are 600 unless the model stopped by itself.
 

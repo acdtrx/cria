@@ -136,6 +136,16 @@ Group entries under headings as themes emerge.
   itself starts landing. (noted 2026-08-19 while fixing re-download
   detection.) Revisit trigger: a vision model's first start visibly sits in
   `starting` while gigabytes of projector download.
+- **Bench tasks on an mlx server, live.** The live acceptance of the bench's
+  code and prose tasks (`docs/specs/SERVE.md`, Decode by task) covers llama and
+  Splash only: mlx-lm was removed from the dev Mac and from chunky on
+  2026-12-15, and no MLX model was served. Unproven on a real `mlx_lm.server`:
+  that its chat stream carries reasoning in `delta.reasoning` (read in the
+  0.32.0 source, never observed) and that it accepts `seed`. (ruled 2026-12-15,
+  user: test it when an MLX model is next run; the user pings to validate it or
+  if something is wrong.) Revisit trigger: the next time an mlx entry is
+  started — run `cria bench <id> --only tasks`, then the full bench, and check
+  that both kinds report a rate.
 
 ## Cache view (orphans)
 
