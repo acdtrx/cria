@@ -82,8 +82,16 @@ func loadManifest(dir, name string) (*manifest, bool, error) {
 	return nil, false, fmt.Errorf("%s: %v; %s: %v", manifestName, unreadable(firstErr), manifestPrevName, unreadable(prevErr))
 }
 
-// readManifestFile reads and parses one of the two manifest files.
+// readManifestFile reads and parses one of the two manifest files. A manifest
+// that is a link is not one cria wrote, and is not followed.
 func readManifestFile(path, name string) (*manifest, error) {
+	info, err := os.Lstat(path)
+	switch {
+	case err != nil:
+		return nil, err
+	case !info.Mode().IsRegular():
+		return nil, errors.New("it is not a plain file")
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -109,13 +117,20 @@ func unreadable(err error) string {
 func checkRecords(dir string, found []record) ([]keptRecord, error) {
 	sizes := map[string]int64{}
 	present := map[string]bool{}
+	linked := map[string]bool{}
 	kept := make([]keptRecord, 0, len(found))
 	for at, r := range found {
 		if _, looked := present[r.location]; !looked && r.malformed == "" {
-			info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(r.location)))
+			path, err := underRepo(dir, r.location)
+			var info fs.FileInfo
+			if err == nil {
+				info, err = os.Lstat(path)
+			}
 			switch {
 			case err == nil && info.Mode().IsRegular():
 				present[r.location], sizes[r.location] = true, info.Size()
+			case errors.Is(err, errThroughLink):
+				present[r.location], linked[r.location] = false, true
 			case err == nil, errors.Is(err, fs.ErrNotExist):
 				present[r.location] = false
 			default:
@@ -128,7 +143,7 @@ func checkRecords(dir string, found []record) ([]keptRecord, error) {
 			SHA256:   r.sha256,
 			Location: r.location,
 			Verified: r.verified,
-			Problem:  problem(r, present[r.location], sizes[r.location]),
+			Problem:  problem(r, present[r.location], linked[r.location], sizes[r.location]),
 		}})
 	}
 	return kept, nil
@@ -146,12 +161,14 @@ type keptRecord struct {
 // file is not there, has another size, or was never read back — or the record
 // itself is not one a writer would produce, or says the bytes it holds were
 // already damaged when they were copied.
-func problem(r record, present bool, size int64) string {
+func problem(r record, present, linked bool, size int64) string {
 	switch {
 	case r.malformed != "":
 		return "its " + r.malformed + " is not one a backup writes"
 	case r.damaged:
 		return "damaged: the cache file it was copied from did not match its own hash"
+	case linked:
+		return "its file " + errThroughLink.Error()
 	case !present:
 		return "its file is missing"
 	case size != r.size:

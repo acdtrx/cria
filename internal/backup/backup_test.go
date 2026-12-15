@@ -391,3 +391,35 @@ func TestAClimbingLocationIsNeverKept(t *testing.T) {
 		}
 	}
 }
+
+// Nothing under a repository folder is followed through a link: a folder of
+// finished copies that is a link reads as no copy, and a manifest that is a link
+// is not read.
+func TestLinksInARepositoryFolderAreNeverFollowed(t *testing.T) {
+	tree := newFolderTree(t)
+	elsewhere := filepath.Join(filepath.Dir(tree.Dir), "elsewhere")
+	data := content("Linked-Q4_K_M.gguf", 1000)
+	write(t, filepath.Join(elsewhere, "Linked-Q4_K_M.gguf"), data)
+
+	linked := tree.repo("models--org--Linked-GGUF", criaFormat).main(revMain)
+	linked.record(revMain, "Linked-Q4_K_M.gguf", data, filesDir+"/"+revMain+"/Linked-Q4_K_M.gguf", verifiedLate)
+	linked.save()
+	mkdir(t, filepath.Join(linked.dir, filesDir))
+	if err := os.Symlink(elsewhere, filepath.Join(linked.dir, filesDir, revMain)); err != nil {
+		t.Fatal(err)
+	}
+
+	pointed := tree.repo("models--org--Pointed-GGUF", criaFormat)
+	if err := os.Symlink(filepath.Join(linked.dir, manifestName), filepath.Join(pointed.dir, manifestName)); err != nil {
+		t.Fatal(err)
+	}
+
+	folder := readFolder(t, tree)
+	r := itemIn(t, repoIn(t, folder, "org/Linked-GGUF"), "Q4_K_M").Current.Records[0]
+	if r.Counts() || !strings.Contains(r.Problem, "link") {
+		t.Errorf("a copy reached through a linked folder reads problem %q, want it to count as no copy", r.Problem)
+	}
+	if read := repoIn(t, folder, "org/Pointed-GGUF"); read.Err == nil || len(read.Items) != 0 {
+		t.Errorf("a manifest that is a link was read: err=%v items=%d", read.Err, len(read.Items))
+	}
+}
