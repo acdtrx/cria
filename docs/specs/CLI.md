@@ -84,12 +84,12 @@ its subsystem.
   unknown id, or a non-zero editor exit refuse with exit 1.
 - `cria --help` / `-h` / `help` — one page: the subcommands, the flags, the
   exit-code rule, and the pointers agents need (`cria docs`, `cria validate`).
-- `cria bench [<id>] [--only tasks|sweep] [--sizes 16,4096,16384] [--runs N] [--gen N] [--json]`
+- `cria bench [<id>] [--only tasks|sweep] [--sizes 96,4096,16384] [--runs N] [--gen N] [--json]`
   (settled 2026-08-19) — measures a running server's decode rate on code and
   prose tasks, and its prefill and decode rates per prompt size
   (`docs/specs/SERVE.md` owns the measurement contract). No id
   follows stop's convention (one live server measures it, several refuse naming
-  them). The smallest size is 16 tokens; `--sizes 0` clamps to it with a note.
+  them). The smallest size is 96 tokens; `--sizes 0` clamps to it with a note.
   Exit 0 when every size and every task kind measured; 1 when any had nothing
   to measure — partial results still print.
   - `--only tasks` or `--only sweep` (settled 2026-12-15) runs one part: the
@@ -98,7 +98,11 @@ its subsystem.
     (the tasks' length and rounds are fixed, so their numbers stay comparable),
     and with `--only tasks` they are a command line cria cannot route (exit 2).
   - The tasks print first, as their own table: one row per kind. `--json`
-    carries them as a `tasks` array beside `sizes`, each kind with its samples.
+    carries them as a `tasks` array beside `sizes`, in the sweep's key style:
+    a kind has `kind`, `error`, `gen_tokens`, `decode_tokens_per_second` (the
+    median), `lowest_decode_tokens_per_second`,
+    `highest_decode_tokens_per_second` and `samples`; a sample has `prompt`
+    (1–4), `round`, `gen_tokens` and `decode_tokens_per_second`.
 - `cria wired-limit <MB>` (settled 2026-08-18, user-designed) — generates the
   launchd plist that pins `iogpu.wired_limit_mb` at boot (Apple-silicon Macs
   reset it, and big models need the headroom): the plist to **stdout** so a

@@ -21,7 +21,8 @@ not `cache_prompt`, not llama's `timings`, not its prefill filler.
   - The seed is the only sampling field sent.
   - The sweep's decode is shown as decode at depth.
 - `docs/specs/CLI.md` — `--only tasks|sweep`; the sizing flags belong to the
-  sweep; the exit code and `--json` cover the tasks.
+  sweep; the exit code and `--json` cover the tasks; the smallest size reads 96,
+  as the code and `docs/specs/SERVE.md` already have it.
 - `docs/specs/TUI.md` — the bench pane's log carries the per-task table.
 - `docs/BACKLOG.md` — "Bench decode on code and on prose" is resolved by
   milestone 1 and removed with it.
@@ -69,11 +70,12 @@ Acceptance:
     sweep` sends no task request and prints no task table;
   - `--only tasks` with `--sizes`, `--runs` or `--gen`, and `--only` with any
     other value, exit 2 and name the flag;
-  - `--json` has a `tasks` array (kind, median, lowest, highest, and each
-    sample's prompt, round, tokens and rate) beside `sizes`; with `--only` the
+  - `--json` has a `tasks` array beside `sizes`, with the keys
+    `docs/specs/CLI.md` names for a kind and for a sample; with `--only` the
     part not run is an empty array;
   - exit 1 when a kind has no rate, 0 when every kind and every size measured;
-  - `cria --help` lists `--only`.
+  - `cria --help` lists `--only`; the usage line and the help show
+    `--sizes 96,4096,16384` and name 96 as the smallest size.
 - Live, when the user clears it and on the machine they name, against one
   llama server, one Splash server and one mlx server: `cria bench <id> --only
   tasks` prints a rate for both kinds, and `cria bench <id>` prints both tables.

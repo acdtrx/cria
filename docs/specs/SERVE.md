@@ -536,9 +536,12 @@ across backends by construction:
     on Qwen3.8-27B where these prompts had given 80–87 (2026-12-11 and -13).
   - Per kind, the result is the **median** of its samples' decode rates with
     the lowest and highest beside it, and the tokens written (the mean of its
-    samples' `completion_tokens`). A sample with no
-    decode window is left out and said so; a kind with no sample at all is a
-    hole, as a size is.
+    samples' `completion_tokens`).
+  - A rate needs two tokens: it is the tokens after the first, over the time
+    from the first to the last. An answer of a single token has no such time
+    and so no rate. It is not counted in the median (it is not a zero), and the
+    output says how many samples of the kind were left out for it.
+  - A kind with no sample at all is a hole, as a size is.
   - A request that fails is not sent again in the second round — what refused
     it refuses it again — and the other prompts still run. A kind that lost
     samples and kept some has a rate and carries the reason.
