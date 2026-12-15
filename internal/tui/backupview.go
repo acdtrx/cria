@@ -66,7 +66,7 @@ type folderRead struct {
 	dir     string         // the backup_dir the frame last asked about; empty while it is not set
 	folder  *backup.Folder // the last answer for dir; nil before one came back or after one failed
 	err     error          // why the last read for dir failed
-	reading bool           // a read is out
+	reading bool           // a read of dir is out
 	again   bool           // another was asked for while it was
 }
 
@@ -79,9 +79,11 @@ func (m model) askFolder() (model, tea.Cmd) {
 		dir = m.tree.Settings.BackupDir
 	}
 	if dir != m.backupFolder.dir {
-		m.backupFolder.folder, m.backupFolder.err = nil, nil
+		// Another folder: what was read of the old one answers nothing, and a
+		// read of it still out — hung on a share that stopped answering — must
+		// not hold this one back. Its answer is dropped when it lands.
+		m.backupFolder = folderRead{dir: dir}
 	}
-	m.backupFolder.dir = dir
 	if dir == "" {
 		return m, nil
 	}
@@ -111,12 +113,13 @@ func (m model) askFolderIfMoved() (model, tea.Cmd) {
 // has since moved away from is dropped; a read asked for while it was out goes
 // out now.
 func (m model) folderAnswered(msg folderMsg) (model, tea.Cmd) {
-	m.backupFolder.reading = false
-	if msg.dir == m.backupFolder.dir {
-		m.backupFolder.folder, m.backupFolder.err = msg.folder, msg.err
+	if msg.dir != m.backupFolder.dir {
+		return m, nil
 	}
+	m.backupFolder.reading = false
+	m.backupFolder.folder, m.backupFolder.err = msg.folder, msg.err
 	m = m.reselect(m.cursor())
-	if m.backupFolder.again || msg.dir != m.backupFolder.dir {
+	if m.backupFolder.again {
 		m.backupFolder.again = false
 		return m.askFolder()
 	}

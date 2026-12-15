@@ -463,3 +463,28 @@ func TestTheBackupViewListsARepositoryWithNoFinishedCopy(t *testing.T) {
 		t.Errorf("its details read:\n%s", details)
 	}
 }
+
+// A read of one folder that hangs does not hold back a read of the folder
+// backup_dir was changed to; the hung read's answer is dropped when it lands.
+func TestAHungReadDoesNotPinAMovedBackupDir(t *testing.T) {
+	world := backupWorld()
+	world.gate = make(chan struct{})
+	t.Cleanup(func() { close(world.gate) })
+	frame, _, _ := testFrameOn(t, world)
+	frame, ask := step(t, frame, frame.readEntries())
+	if ask == nil {
+		t.Fatal("cria opening did not ask for the folder")
+	}
+	go ask() // hangs on the share
+
+	world.tree.Settings.BackupDir = "/Volumes/elsewhere"
+	frame, ask = step(t, frame, frame.readEntries())
+	if ask == nil {
+		t.Fatal("a moved backup_dir waited for the hung read of the old one")
+	}
+	frame, _ = step(t, frame, folderMsg{dir: "/Volumes/elsewhere", folder: &backup.Folder{Dir: "/Volumes/elsewhere"}})
+	frame, again := step(t, frame, folderMsg{dir: shareDir, folder: backedFolder()})
+	if again != nil || frame.folder() == nil || frame.folder().Dir != "/Volumes/elsewhere" {
+		t.Errorf("the old folder's late answer replaced the new one's, or asked again")
+	}
+}
