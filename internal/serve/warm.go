@@ -36,6 +36,12 @@ const (
 	// can refuse a request whose only job is to make the weights load.
 	completionPath = "/v1/completions"
 
+	// chatPath is the documented OpenAI-shaped chat endpoint: the one clients
+	// send their requests to, chat template and all. Nothing cria needs a server
+	// to load or prove goes here; the bench's tasks do (benchtasks.go), because
+	// the rate a client sees is the rate of this endpoint.
+	chatPath = "/v1/chat/completions"
+
 	// completionPrompt is the prompt that load costs. One short word: the
 	// request has to reach the model, and nothing more is asked of it. Never
 	// empty — mlx_lm.server takes an empty prompt and never answers, wedging the

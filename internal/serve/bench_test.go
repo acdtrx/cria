@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,26 +36,31 @@ type benchScript struct {
 	noUsage   bool          // no usage at all: the mlx shape when nobody asks for it
 	status    int           // the status to answer with instead of a stream
 	refusal   string        // the body that comes with it
+	chat      bool          // answer in the chat shape: set by the listener from the path
 }
 
 // benchListener is an httptest server speaking one script, holding on to every
-// request it was sent.
+// request it was sent: the body as the sweep's request reads it, the body as it
+// came, and the path it went to. A completion is answered in the completion
+// shape and a chat completion in the chat shape, so one listener serves a whole
+// bench.
 type benchListener struct {
 	*httptest.Server
-	sent []benchRequest
+	mu         sync.Mutex
+	sent       []benchRequest
+	bodies     []map[string]any
+	paths      []string
+	inFlight   atomic.Int32
+	overlapped atomic.Bool // two requests were in flight at once
 }
 
-// newBenchListener stands up that server. The requests arrive one at a time —
-// a sweep never has two in flight — so nothing here is guarded.
+// newBenchListener stands up that server.
 func newBenchListener(t *testing.T, script benchScript) *benchListener {
 	t.Helper()
 	listener := &benchListener{}
 	listener.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var sent benchRequest
-		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
-			t.Errorf("the measurement sent a body the endpoint cannot read: %v", err)
-		}
-		listener.sent = append(listener.sent, sent)
+		sent, _ := listener.take(t, r)
+		defer listener.inFlight.Add(-1)
 
 		if script.status != 0 {
 			w.WriteHeader(script.status)
@@ -64,10 +71,39 @@ func newBenchListener(t *testing.T, script benchScript) *benchListener {
 		if script.tokenizer > 0 {
 			answer.prompt = len(sent.Prompt) / script.tokenizer
 		}
+		answer.chat = r.URL.Path == chatPath
 		answer.stream(w)
 	}))
 	t.Cleanup(listener.Close)
 	return listener
+}
+
+// take records one request as it arrives, and notes whether another was still
+// in flight. The caller owes the in-flight count its decrement.
+func (l *benchListener) take(t *testing.T, r *http.Request) (benchRequest, map[string]any) {
+	t.Helper()
+	if l.inFlight.Add(1) > 1 {
+		l.overlapped.Store(true)
+	}
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		t.Errorf("the request body could not be read: %v", err)
+	}
+	var sent benchRequest
+	var body map[string]any
+	if err := json.Unmarshal(raw, &sent); err != nil {
+		t.Errorf("the measurement sent a body the endpoint cannot read: %v", err)
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Errorf("the measurement sent a body the endpoint cannot read: %v", err)
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sent = append(l.sent, sent)
+	l.bodies = append(l.bodies, body)
+	l.paths = append(l.paths, r.URL.Path)
+	return sent, body
 }
 
 // stream writes the script out as server-sent events, flushing each one so the
@@ -81,13 +117,22 @@ func (s benchScript) stream(w http.ResponseWriter) {
 		fmt.Fprintf(w, ": keepalive %d/6\n\n", i+1)
 		flush.Flush()
 	}
+	// A chat stream opens with the role and no text, as both servers send it.
+	if s.chat {
+		io.WriteString(w, `data: {"choices":[{"index":0,"delta":{"role":"assistant","content":null},"finish_reason":null}]}`+"\n\n")
+		flush.Flush()
+	}
 	time.Sleep(s.prefill)
 
+	token, final := `{"text":" token","index":0,"finish_reason":null}`, `{"text":"","index":0,"finish_reason":"length"}`
+	if s.chat {
+		token, final = `{"index":0,"delta":{"content":" token"},"finish_reason":null}`, `{"index":0,"delta":{},"finish_reason":"length"}`
+	}
 	for i := range s.tokens {
 		if i > 0 {
 			time.Sleep(s.interval)
 		}
-		io.WriteString(w, `data: {"choices":[{"text":" token","index":0,"finish_reason":null}]}`+"\n\n")
+		fmt.Fprintf(w, "data: {\"choices\":[%s]}\n\n", token)
 		flush.Flush()
 	}
 
@@ -99,12 +144,12 @@ func (s benchScript) stream(w http.ResponseWriter) {
 		s.prompt, completed, s.cached)
 	switch {
 	case s.noUsage:
-		io.WriteString(w, `data: {"choices":[{"text":"","index":0,"finish_reason":"length"}]}`+"\n\n")
+		fmt.Fprintf(w, "data: {\"choices\":[%s]}\n\n", final)
 	case s.separate:
-		io.WriteString(w, `data: {"choices":[{"text":"","index":0,"finish_reason":"length"}]}`+"\n\n")
+		fmt.Fprintf(w, "data: {\"choices\":[%s]}\n\n", final)
 		fmt.Fprintf(w, "data: {\"choices\":[],%s}\n\n", usage)
 	default:
-		fmt.Fprintf(w, "data: {\"choices\":[{\"text\":\"\",\"index\":0,\"finish_reason\":\"length\"}],%s}\n\n", usage)
+		fmt.Fprintf(w, "data: {\"choices\":[%s],%s}\n\n", final, usage)
 	}
 	flush.Flush()
 	io.WriteString(w, "data: [DONE]\n\n")
@@ -120,10 +165,10 @@ func benchManager(t *testing.T, listener *benchListener, entry config.Entry) (*M
 	return manager, recordAt(t, entry, listener.URL)
 }
 
-// oneSize is a sweep of a single size, so a test about one measurement waits
-// for one measurement.
+// oneSize is a sweep of a single size and nothing else, so a test about one
+// measurement waits for one measurement.
 func oneSize(size, runs int) BenchSpec {
-	return BenchSpec{Sizes: []int{size}, Runs: runs, GenTokens: 32}
+	return BenchSpec{Parts: BenchSweep, Sizes: []int{size}, Runs: runs, GenTokens: 32}
 }
 
 // Where a measurement is sent: the same address rule the probe and the warm
@@ -262,7 +307,7 @@ func TestBenchCountsTokensFromUsageNotChunks(t *testing.T) {
 	})
 	manager, record := benchManager(t, listener, llamaEntry())
 
-	result := manager.Bench(record, BenchSpec{Sizes: []int{300}, Runs: 1, GenTokens: 19}, nil)
+	result := manager.Bench(record, BenchSpec{Parts: BenchSweep, Sizes: []int{300}, Runs: 1, GenTokens: 19}, nil)
 	if result.Failed() {
 		t.Fatalf("the sweep reported %v, want a measurement", result.Sizes[0].Err)
 	}
@@ -313,7 +358,7 @@ func TestEveryRunSendsItsOwnPrompt(t *testing.T) {
 	listener := newBenchListener(t, benchScript{tokens: 3, prompt: 42, interval: time.Millisecond})
 	manager, record := benchManager(t, listener, llamaEntry())
 
-	manager.Bench(record, BenchSpec{Sizes: []int{BenchMinSize, 256}, Runs: 3, GenTokens: 8}, nil)
+	manager.Bench(record, BenchSpec{Parts: BenchSweep, Sizes: []int{BenchMinSize, 256}, Runs: 3, GenTokens: 8}, nil)
 
 	seen := map[string]bool{}
 	for i, sent := range listener.sent {
@@ -372,7 +417,7 @@ func TestTheWarmupIsSentButNotCounted(t *testing.T) {
 	listener := newBenchListener(t, benchScript{tokens: 2, prompt: 30})
 	manager, record := benchManager(t, listener, llamaEntry())
 
-	spec := BenchSpec{Sizes: []int{128, 256}, Runs: 2, GenTokens: 16}
+	spec := BenchSpec{Parts: BenchSweep, Sizes: []int{128, 256}, Runs: 2, GenTokens: 16}
 	result := manager.Bench(record, spec, nil)
 
 	if want := 1 + len(spec.Sizes)*spec.Runs; len(listener.sent) != want {
@@ -398,7 +443,7 @@ func TestASweepReportsWhereItHasGot(t *testing.T) {
 	manager, record := benchManager(t, listener, llamaEntry())
 
 	var steps []BenchStep
-	manager.Bench(record, BenchSpec{Sizes: []int{128, 256}, Runs: 2, GenTokens: 16},
+	manager.Bench(record, BenchSpec{Parts: BenchSweep, Sizes: []int{128, 256}, Runs: 2, GenTokens: 16},
 		func(step BenchStep) { steps = append(steps, step) })
 
 	if len(steps) != 5 {
@@ -444,7 +489,7 @@ func TestASizeTheServerRefusesDoesNotEndTheSweep(t *testing.T) {
 	t.Cleanup(listener.Close)
 
 	manager, record := benchManager(t, listener, llamaEntry())
-	result := manager.Bench(record, BenchSpec{Sizes: []int{256, tooLong, 512}, Runs: 2, GenTokens: 16}, nil)
+	result := manager.Bench(record, BenchSpec{Parts: BenchSweep, Sizes: []int{256, tooLong, 512}, Runs: 2, GenTokens: 16}, nil)
 
 	if len(result.Sizes) != 3 {
 		t.Fatalf("the sweep reported %d sizes, want all three", len(result.Sizes))

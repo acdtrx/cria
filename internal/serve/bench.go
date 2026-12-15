@@ -34,9 +34,13 @@ import (
 // the stream. The server is the tokenizer — cria never counts a prompt itself,
 // it reads usage.prompt_tokens back — so a size in this file is what cria aimed
 // for and the measurement carries what the server actually read.
+//
+// A bench has two parts behind one warmup: the tasks, decode on what a client
+// asks for (benchtasks.go), then the size sweep in this file, prefill per prompt
+// size with the story's decode at that depth.
 
 const (
-	// benchPath is where a measurement is sent: the same documented completion
+	// benchPath is where the warmup and the sweep are sent: the same documented completion
 	// endpoint the minimal completion uses (warm.go). It takes a raw prompt, so
 	// no chat template stands between the request and the model, and a prompt of
 	// an exact size stays a prompt of that size.
@@ -118,15 +122,31 @@ const (
 // linear in prompt length, and a single size hides that.
 var benchSizes = []int{BenchMinSize, 4096, 16384}
 
-// BenchSpec is what one sweep asks for: which prompt sizes, how many runs of
-// each, and how much answer every run asks the server to generate.
+// BenchSpec is what one bench asks for: which of its parts run, and for the
+// sweep, which prompt sizes, how many runs of each, and how much answer every
+// run asks the server to generate. The tasks take nothing here: their length
+// and rounds are fixed, so their numbers stay comparable (docs/specs/CLI.md).
 type BenchSpec struct {
+	Parts     BenchParts
 	Sizes     []int // prompt sizes in tokens, measured in the order given
 	Runs      int   // measured runs per size
 	GenTokens int   // max_tokens each run asks for
 }
 
-// DefaultBenchSpec is the sweep cria runs when nobody names one — what the TUI
+// BenchParts is which parts of a bench run. The zero value is both, so a spec
+// nobody narrowed is the whole bench.
+type BenchParts int
+
+const (
+	BenchAll   BenchParts = iota // the tasks, then the sweep
+	BenchTasks                   // the tasks alone
+	BenchSweep                   // the sweep alone
+)
+
+func (s BenchSpec) runsTasks() bool { return s.Parts != BenchSweep }
+func (s BenchSpec) runsSweep() bool { return s.Parts != BenchTasks }
+
+// DefaultBenchSpec is the bench cria runs when nobody names one — what the TUI
 // always runs, and what `cria bench` runs with no flags.
 func DefaultBenchSpec() BenchSpec {
 	return BenchSpec{Sizes: append([]int(nil), benchSizes...), Runs: benchRuns, GenTokens: benchGenTokens}
@@ -158,28 +178,34 @@ func (s BenchSpec) normalized() BenchSpec {
 	return s
 }
 
-// BenchResult is one sweep: the server it was taken against, when it started,
-// the spec as it actually ran, and one entry per size.
+// BenchResult is one bench: the server it was taken against, when it started,
+// the spec as it actually ran, one entry per task kind and one per size. A part
+// the spec did not run has no entries.
 //
 // It carries the record for the same reason a Status does — a result is read
-// long after the sweep, and the entry, backend and model it was taken against
+// long after the bench, and the entry, backend and model it was taken against
 // are part of the measurement rather than context the reader has to keep.
 type BenchResult struct {
 	Record
 	StartedAt time.Time
 	Spec      BenchSpec
+	Tasks     []BenchTask
 	Sizes     []BenchSize
 }
 
-// Failed reports whether any size of the sweep went unmeasured. It is the
-// question a caller asks to decide an exit code: a size with no measurement at
-// all is not the answer that was asked for, however much of the sweep around it
-// answered.
+// Failed reports whether any task kind or any size went unmeasured. It is the
+// question a caller asks to decide an exit code: a hole is not the answer that
+// was asked for, however much of the bench around it answered.
 //
-// A size that lost one of its runs is not failed. It has a rate, taken fewer
-// times than asked for, and its reason travels with it (Err) so that thinness
-// is visible rather than inferred.
+// A kind or a size that lost some of its requests is not failed. It has a rate,
+// taken fewer times than asked for, and its reason travels with it (Err) so that
+// thinness is visible rather than inferred.
 func (r BenchResult) Failed() bool {
+	for _, task := range r.Tasks {
+		if !task.Measured() {
+			return true
+		}
+	}
 	for _, size := range r.Sizes {
 		if !size.Measured() {
 			return true
@@ -284,64 +310,100 @@ func (s BenchSize) EndedEarly(asked int) bool {
 	return s.Mean.GenTokens < float64(asked)*benchWholeAnswer
 }
 
-// BenchStep is where a sweep has got to, handed to the caller as each request
-// is about to be sent. A sweep is minutes of waiting, and this is what lets the
+// BenchStep is where a bench has got to, handed to the caller as each request
+// is about to be sent. A bench is minutes of waiting, and this is what lets the
 // waiting be legible — a progress line on stderr, a line in a pane — without
-// anything outside this file knowing how a sweep is ordered.
+// anything outside this package knowing how a bench is ordered.
+//
+// A step is one of three: the warmup, a task (Task names its kind), or a size
+// of the sweep.
 type BenchStep struct {
-	Warmup bool // the unmeasured request before the sweep
-	Size   int  // the prompt size this step measures
-	Nth    int  // its place among the sweep's sizes, counted from one
-	Sizes  int  // how many sizes the sweep has
-	Run    int  // the run within this size, counted from one
-	Runs   int  // how many runs each size gets
+	Warmup bool // the unmeasured request before both parts
+
+	Task    string // the kind of the task this step sends; empty outside the tasks
+	Prompt  int    // the task's prompt, counted from one
+	Prompts int    // how many prompts the tasks have
+	Round   int    // the round, counted from one
+	Rounds  int    // how many rounds the tasks run
+
+	Size  int // the prompt size this step measures
+	Nth   int // its place among the sweep's sizes, counted from one
+	Sizes int // how many sizes the sweep has
+	Run   int // the run within this size, counted from one
+	Runs  int // how many runs each size gets
 }
 
-// bencher sends one completion to a server and reports what came back and how
-// long each part of it took. It is the seam the component tests replace — the
-// same shape as the probe, the spawner and the warm — so the sweep's own rules
-// run with no server and no port.
-type bencher func(url, model, prompt string, tokens int, within time.Duration) (BenchRun, error)
+// bencher sends one streamed request to a server and reports what came back and
+// how long each part of it took. It is the seam the component tests replace —
+// the same shape as the probe, the spawner and the warm — so the bench's own
+// rules run with no server and no port.
+type bencher func(url string, request benchBody, within time.Duration) (BenchRun, error)
 
-// Bench measures one running server: every size of the spec, every run of every
-// size, one request at a time.
+// benchBody is one request a bench sends, as its endpoint takes it. It knows
+// where that endpoint's stream puts the text it writes: a completion streams
+// `text`, a chat completion streams a `delta`.
+type benchBody interface {
+	carriesText(choice benchChoice) bool
+}
+
+// Bench measures one running server: the warmup, then every task of every
+// round, then every size of the spec and every run of every size, one request
+// at a time — leaving out the part the spec does not run.
 //
 // Sequential by construction. Two requests in flight would queue inside the
 // server and each would time the other's work as its own, which is the one
 // mistake that makes every number here meaningless.
 //
-// There is no error return: everything that can go wrong belongs to a size —
-// the server refused this prompt, the stream stopped, nothing came back within
-// the budget — and each one is reported on the size it happened to while the
-// sweep goes on. report may be nil for a caller with nowhere to show progress.
+// There is no error return: everything that can go wrong belongs to a task kind
+// or a size — the server refused this prompt, the stream stopped, nothing came
+// back within the budget — and each one is reported where it happened while the
+// bench goes on. report may be nil for a caller with nowhere to show progress.
 func (m *Manager) Bench(record Record, spec BenchSpec, report func(BenchStep)) BenchResult {
 	spec = spec.normalized()
 	result := BenchResult{Record: record, StartedAt: time.Now(), Spec: spec}
 	url := benchURL(record)
 
 	// A record whose backend no engine claims has no name to send its model
-	// by, so every size carries that reason rather than a request the server
-	// could only refuse.
+	// by, so every kind and every size carries that reason rather than a
+	// request the server could only refuse.
 	served, err := engine.For(record.Backend)
 	if err != nil {
-		for _, size := range spec.Sizes {
-			result.Sizes = append(result.Sizes, BenchSize{Tokens: size, Err: err})
+		if spec.runsTasks() {
+			result.Tasks = unmeasuredTasks(err)
+		}
+		if spec.runsSweep() {
+			for _, size := range spec.Sizes {
+				result.Sizes = append(result.Sizes, BenchSize{Tokens: size, Err: err})
+			}
 		}
 		return result
 	}
 	model := requestModel(served, record)
 
-	// One unmeasured request first, so the first measured run is not the one
-	// paying for whatever a server does once — and so the sizes that follow are
-	// aimed with this model's own ratio rather than with a rule of thumb. Its
-	// failure is not reported here: whatever refuses this refuses the first
-	// measured run too, and that is where it belongs — on the size it was
-	// measuring.
+	// One unmeasured request first, so the first measured request is not the
+	// one paying for whatever a server does once — loading its weights, on an
+	// mlx server — and so the sizes that follow are aimed with this model's own
+	// ratio rather than with a rule of thumb. It is the same request whichever
+	// parts run. Its failure is not reported here: whatever refuses this
+	// refuses the first measured request too, and that is where it belongs.
 	benchReport(report, BenchStep{Warmup: true, Sizes: len(spec.Sizes), Runs: spec.Runs})
 	warmup := benchPrompt(benchCalibrationSize, benchCharsPerToken)
-	measured, _ := m.bench(url, model, warmup, benchWarmupTokens, m.benchWithin)
+	measured, _ := m.bench(url, completionBody(model, warmup, benchWarmupTokens), m.benchWithin)
 	chars := benchCalibrate(warmup, measured.PromptTokens)
 
+	if spec.runsTasks() {
+		result.Tasks = m.benchTasks(serverURL(record, chatPath), model, report)
+	}
+	if spec.runsSweep() {
+		result.Sizes = m.benchSweep(url, model, chars, spec, report)
+	}
+	return result
+}
+
+// benchSweep measures every size of the spec, every run of every size, with
+// prompts aimed at chars characters per token.
+func (m *Manager) benchSweep(url, model string, chars float64, spec BenchSpec, report func(BenchStep)) []BenchSize {
+	sizes := make([]BenchSize, 0, len(spec.Sizes))
 	for i, size := range spec.Sizes {
 		measured := BenchSize{Tokens: size}
 		for run := 1; run <= spec.Runs; run++ {
@@ -353,7 +415,7 @@ func (m *Manager) Bench(record Record, spec BenchSpec, report func(BenchStep)) B
 			// there to measure and report a rate the model cannot do
 			// (verified live, 2026-08-19 — the second identical request came back
 			// with cached_tokens set).
-			one, err := m.bench(url, model, benchPrompt(size, chars), spec.GenTokens, m.benchWithin)
+			one, err := m.bench(url, completionBody(model, benchPrompt(size, chars), spec.GenTokens), m.benchWithin)
 			if err != nil {
 				// The size stops here rather than asking again. What refused
 				// this run refuses the next one — a prompt longer than the
@@ -365,9 +427,9 @@ func (m *Manager) Bench(record Record, spec BenchSpec, report func(BenchStep)) B
 			measured.Runs = append(measured.Runs, one)
 		}
 		measured.Mean = benchMean(measured.Runs)
-		result.Sizes = append(result.Sizes, measured)
+		sizes = append(sizes, measured)
 	}
-	return result
+	return sizes
 }
 
 // benchReport hands one step to a caller that wanted them.
@@ -546,21 +608,46 @@ type streamOption struct {
 	IncludeUsage bool `json:"include_usage"`
 }
 
+// completionBody is one streamed completion of a prompt, asking for tokens of
+// answer.
+func completionBody(model, prompt string, tokens int) benchRequest {
+	return benchRequest{
+		Model:         model,
+		Prompt:        prompt,
+		MaxTokens:     tokens,
+		Stream:        true,
+		StreamOptions: streamOption{IncludeUsage: true},
+	}
+}
+
+// A completion streams what it writes as each choice's text.
+func (benchRequest) carriesText(choice benchChoice) bool { return choice.Text != "" }
+
 // benchChunk is the part of one streamed chunk cria reads. Unknown fields are
 // left alone rather than refused: these are other people's payloads, they carry
 // far more than this, and llama-server's own timings object is among the things
 // deliberately not read here.
 type benchChunk struct {
-	Choices []struct {
-		Text string `json:"text"`
-	} `json:"choices"`
-	Usage *struct {
+	Choices []benchChoice `json:"choices"`
+	Usage   *struct {
 		PromptTokens     int `json:"prompt_tokens"`
 		CompletionTokens int `json:"completion_tokens"`
 		Details          struct {
 			CachedTokens int `json:"cached_tokens"`
 		} `json:"prompt_tokens_details"`
 	} `json:"usage"`
+}
+
+// benchChoice is one choice of a streamed chunk, in either endpoint's shape: a
+// completion's `text`, or a chat completion's `delta`. Which of them a stream
+// carries is its request's to say (benchBody), never guessed from the chunk.
+type benchChoice struct {
+	Text  string `json:"text"`
+	Delta struct {
+		Content          string `json:"content"`
+		ReasoningContent string `json:"reasoning_content"`
+		Reasoning        string `json:"reasoning"`
+	} `json:"delta"`
 }
 
 // The shape of the stream both servers speak: server-sent events, one JSON
@@ -585,16 +672,10 @@ func newHTTPBench() bencher {
 	// timeout would also cap the stream a measurement is read from.
 	client := &http.Client{}
 
-	return func(url, model, prompt string, tokens int, within time.Duration) (BenchRun, error) {
-		body, err := json.Marshal(benchRequest{
-			Model:         model,
-			Prompt:        prompt,
-			MaxTokens:     tokens,
-			Stream:        true,
-			StreamOptions: streamOption{IncludeUsage: true},
-		})
+	return func(url string, asked benchBody, within time.Duration) (BenchRun, error) {
+		body, err := json.Marshal(asked)
 		if err != nil {
-			return BenchRun{}, fmt.Errorf("cannot compose the completion %s takes: %w", url, err)
+			return BenchRun{}, fmt.Errorf("cannot compose the request %s takes: %w", url, err)
 		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), within)
@@ -619,7 +700,7 @@ func newHTTPBench() bencher {
 			return BenchRun{}, fmt.Errorf("%s answered %s%s", url, response.Status, refusal(response.Body))
 		}
 
-		run, err := readBenchStream(response.Body, sent)
+		run, err := readBenchStream(response.Body, sent, asked)
 		if err != nil {
 			return BenchRun{}, fmt.Errorf("%s: %s", url, requestFailure(err, within))
 		}
@@ -631,8 +712,11 @@ func newHTTPBench() bencher {
 // the last one did, and what the server said it read and wrote.
 //
 // Every timestamp is taken the moment the line is off the socket, before the
-// chunk is parsed — the parse is cria's cost, not the server's.
-func readBenchStream(body io.Reader, sent time.Time) (BenchRun, error) {
+// chunk is parsed — the parse is cria's cost, not the server's. A content chunk
+// is one whose first choice carries text where asked's endpoint puts it; a chunk
+// with none — a chat stream's opening role, a final empty choice — times
+// nothing.
+func readBenchStream(body io.Reader, sent time.Time, asked benchBody) (BenchRun, error) {
 	var (
 		run          BenchRun
 		first, last  time.Time
@@ -659,7 +743,7 @@ func readBenchStream(body io.Reader, sent time.Time) (BenchRun, error) {
 		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
 			return BenchRun{}, fmt.Errorf("streamed a chunk cria cannot read: %w", err)
 		}
-		if len(chunk.Choices) > 0 && chunk.Choices[0].Text != "" {
+		if len(chunk.Choices) > 0 && asked.carriesText(chunk.Choices[0]) {
 			if chunks == 0 {
 				first = at
 			}
