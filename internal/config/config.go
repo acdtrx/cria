@@ -147,7 +147,8 @@ type ChoiceOption struct {
 type Settings struct {
 	DefaultPort int // 0 when config.toml sets none
 	DefaultHost string
-	LogsKept    int // 0 when config.toml sets none
+	LogsKept    int    // 0 when config.toml sets none
+	BackupDir   string // the folder models are backed up to; empty turns the backup off (docs/specs/BACKUP.md)
 	Tools       Tools
 }
 

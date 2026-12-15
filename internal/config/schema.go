@@ -369,6 +369,13 @@ var treeSchema = schema{
 		check:   checkLogsKept,
 	},
 	{
+		name:    "backup_dir",
+		kind:    kindString,
+		rules:   "absolute path to the folder models are backed up to, on another disk than the model cache — a mounted NAS share above all; cria mounts nothing, and the backup is off when absent",
+		example: `"/Volumes/models"`,
+		check:   checkAbsPath,
+	},
+	{
 		name:  "tools",
 		kind:  kindTable,
 		rules: "absolute paths to the managed tools, each overriding PATH lookup",

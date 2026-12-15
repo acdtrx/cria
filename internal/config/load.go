@@ -101,6 +101,7 @@ func loadSettings(path string) (Settings, error) {
 	settings.DefaultPort = optInt(table, "default_port")
 	settings.DefaultHost = optString(table, "default_host")
 	settings.LogsKept = optInt(table, "logs_kept")
+	settings.BackupDir = optString(table, "backup_dir")
 	if tools, ok := table["tools"].(map[string]any); ok {
 		settings.Tools = Tools{
 			LlamaServer: optString(tools, "llama_server"),

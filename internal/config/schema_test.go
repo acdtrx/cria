@@ -748,6 +748,11 @@ func TestSettingsAccept(t *testing.T) {
 			want:     Settings{LogsKept: 10},
 		},
 		{
+			name:     "a backup folder",
+			settings: "backup_dir = \"/Volumes/models\"\n",
+			want:     Settings{BackupDir: "/Volumes/models"},
+		},
+		{
 			name:     "a partial tools table leaves the rest on PATH",
 			settings: "[tools]\nhf = \"/opt/homebrew/bin/hf\"\n",
 			want:     Settings{Tools: Tools{HF: "/opt/homebrew/bin/hf"}},
@@ -811,6 +816,21 @@ func TestSettingsReject(t *testing.T) {
 			name:     "logs_kept may not be negative",
 			settings: "logs_kept = -2\n",
 			wantKey:  "logs_kept",
+		},
+		{
+			name:     "backup_dir must be an absolute path",
+			settings: "backup_dir = \"models-backup\"\n",
+			wantKey:  "backup_dir",
+		},
+		{
+			name:     "backup_dir is not expanded from a home-relative spelling",
+			settings: "backup_dir = \"~/models\"\n",
+			wantKey:  "backup_dir",
+		},
+		{
+			name:     "backup_dir must be a string",
+			settings: "backup_dir = true\n",
+			wantKey:  "backup_dir",
 		},
 		{
 			name:     "tools must be a table",
