@@ -379,7 +379,7 @@ func TestExecuteNamesEachNamespaceToHF(t *testing.T) {
 			tree.repo(dir).
 				stored("revision-one", cachedFile{name: "data.bin", size: 2000}).
 				main("revision-one")
-			repoType, id, _ := parseRepoDir(dir)
+			repoType, id, _ := ParseRepoDir(dir)
 			repo := repoOf(t, read(t, tree.Root), id)
 			if repo.Type != repoType {
 				t.Fatalf("the walk read %s as a %s, want a %s", dir, repo.Type, repoType)

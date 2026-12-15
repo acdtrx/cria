@@ -34,11 +34,11 @@ var quantToken = regexp.MustCompile(`(?i)^(?:[IT]?Q\d[0-9A-Z_]*|B?F(?:16|32)|MXF
 // provider chose (docs/specs/CACHE.md).
 const udPrefix = "UD"
 
-// parseRepoDir reads a cache directory name — models--org--name — into the Hub
+// ParseRepoDir reads a cache directory name — models--org--name — into the Hub
 // namespace and the repo id it stands for. The separator is the same "--" the Hub
 // folder convention substitutes for "/", so a repo id that itself contains "--"
 // is ambiguous; that is the convention's limit, not a choice cria makes.
-func parseRepoDir(name string) (RepoType, string, bool) {
+func ParseRepoDir(name string) (RepoType, string, bool) {
 	prefix, rest, ok := strings.Cut(name, "--")
 	if !ok || rest == "" {
 		return "", "", false
@@ -157,11 +157,11 @@ func isDraftHead(name string) bool {
 	return strings.HasPrefix(strings.ToLower(filepath.Base(name)), "mtp-")
 }
 
-// seriesComplete reports whether every shard the given file names declare is
+// SeriesComplete reports whether every shard the given file names declare is
 // present. A shard names its series' size (-00002-of-00005), so an interrupted
 // multi-file download is visible from the file names alone, with nothing asked of
 // the Hub. Names that declare no shards impose no requirement.
-func seriesComplete(names []string) bool {
+func SeriesComplete(names []string) bool {
 	type series struct {
 		count int
 		seen  map[int]bool

@@ -275,8 +275,8 @@ func TestSeriesCompleteReadsTheShardCountOffTheNames(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := seriesComplete(test.names); got != test.want {
-				t.Errorf("seriesComplete(%v) is %v, want %v", test.names, got, test.want)
+			if got := SeriesComplete(test.names); got != test.want {
+				t.Errorf("SeriesComplete(%v) is %v, want %v", test.names, got, test.want)
 			}
 		})
 	}
@@ -302,7 +302,7 @@ func TestParseRepoDir(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.dir, func(t *testing.T) {
-			repoType, id, ok := parseRepoDir(test.dir)
+			repoType, id, ok := ParseRepoDir(test.dir)
 			if ok != test.ok {
 				t.Fatalf("%q parsed=%v, want %v", test.dir, ok, test.ok)
 			}

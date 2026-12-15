@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -73,8 +74,12 @@ type Repo struct {
 	Kind     Kind     // what cria can do with it
 	Dir      string   // the repository directory
 	Revision string   // the snapshot refs/main names; empty when the repo has no main ref
-	Items    []Item   // the quants of a KindGGUF repo, ordered by label; empty otherwise, where the repo itself is the unit (docs/specs/CACHE.md)
-	Files    []File   // the files the repo's names resolve to today, ordered by name
+	// Revisions is every snapshot the repo holds, in authority order: the one
+	// refs/main names first when the cache holds it, then the rest newest first.
+	// It is the order the current copy of a file is chosen in (docs/specs/CACHE.md).
+	Revisions []string
+	Items     []Item // the quants of a KindGGUF repo, ordered by label; empty otherwise, where the repo itself is the unit (docs/specs/CACHE.md)
+	Files     []File // the files the repo's names resolve to today, ordered by name
 
 	// Superseded is what an upstream re-upload left behind: copies of files
 	// whose names now resolve to other bytes. They are on disk, they are
@@ -113,11 +118,14 @@ type Item struct {
 // name makes it — so bytes are summed per item, and only the walk's totals count
 // each blob once (docs/specs/CACHE.md).
 type File struct {
-	Name     string    // the name the snapshots give it
-	Blob     string    // the file holding the bytes: a blob, or the snapshot entry itself where the cache stores copies instead of symlinks
-	Links    []string  // the snapshot entries pointing at Blob, ordered; a delete has to remove every one of them (docs/specs/CACHE.md)
-	Bytes    int64     // the blob's size
-	Modified time.Time // when the blob landed
+	Name  string   // the name the snapshots give it
+	Blob  string   // the file holding the bytes: a blob, or the snapshot entry itself where the cache stores copies instead of symlinks
+	Links []string // the snapshot entries pointing at Blob, ordered; a delete has to remove every one of them (docs/specs/CACHE.md)
+	// Revisions is every snapshot that gives Blob this very name, in the repo's
+	// authority order: the first is the revision this copy is current in.
+	Revisions []string
+	Bytes     int64     // the blob's size
+	Modified  time.Time // when the blob landed
 }
 
 // Partial is an unfinished download: bytes sitting in blobs/ that no snapshot can
@@ -158,6 +166,23 @@ func Root() (string, error) {
 		cache = filepath.Join(home, ".cache")
 	}
 	return filepath.Join(cache, "huggingface", "hub"), nil
+}
+
+// CurrentRevision is the revision a unit's files are current in, by the cache's
+// own rule — the first revision in authority order that names any of them,
+// which is refs/main when it holds the unit, else the newest snapshot that does
+// — and whether that one revision names every one of them. A unit whose files
+// are current in different revisions is whole in none of them: what an upgrade
+// interrupted half-way leaves behind (docs/specs/BACKUP.md).
+func (r *Repo) CurrentRevision(files []File) (string, bool) {
+	for _, revision := range r.Revisions {
+		if !slices.ContainsFunc(files, func(file File) bool { return slices.Contains(file.Revisions, revision) }) {
+			continue
+		}
+		whole := !slices.ContainsFunc(files, func(file File) bool { return !slices.Contains(file.Revisions, revision) })
+		return revision, whole
+	}
+	return "", false
 }
 
 // Repo finds a repository by its Hub id. The match is exact: the cache directory

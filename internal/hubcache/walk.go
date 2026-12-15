@@ -44,7 +44,7 @@ func Read(root string) (*Cache, error) {
 		if !entry.IsDir() {
 			continue
 		}
-		repoType, id, ok := parseRepoDir(entry.Name())
+		repoType, id, ok := ParseRepoDir(entry.Name())
 		if !ok {
 			continue
 		}
@@ -96,7 +96,7 @@ func readRepo(dir string, repoType RepoType, id string) (Repo, error) {
 
 	repo.Revision = readRef(filepath.Join(dir, "refs", "main"))
 
-	repo.Files, repo.Superseded, err = readFiles(filepath.Join(dir, "snapshots"), repo.Revision)
+	repo.Files, repo.Superseded, repo.Revisions, err = readFiles(filepath.Join(dir, "snapshots"), repo.Revision)
 	if err != nil {
 		return Repo{}, err
 	}
@@ -121,7 +121,7 @@ func readRepo(dir string, repoType RepoType, id string) (Repo, error) {
 	if repo.Kind == KindGGUF {
 		repo.Items = ggufItems(repo.Files, repo.Superseded)
 	}
-	repo.Complete = len(repo.Files) > 0 && len(repo.Partials) == 0 && seriesComplete(names(repo.Files))
+	repo.Complete = len(repo.Files) > 0 && len(repo.Partials) == 0 && SeriesComplete(names(repo.Files))
 	return repo, nil
 }
 
@@ -311,15 +311,15 @@ func readRef(path string) string {
 // it: two quants publishing a byte-identical shard each hold that shard. A name
 // an older revision gives a blob a newer one already names is a rename, and
 // folds into the newer file — the name the repo goes by today.
-func readFiles(snapshots, ref string) (files, superseded []File, err error) {
-	entries, current, err := repoEntries(snapshots, ref)
+func readFiles(snapshots, ref string) (files, superseded []File, order []string, err error) {
+	entries, current, order, err := repoEntries(snapshots, ref)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	type key struct{ name, blob string }
 	byKey := map[key]*File{}
-	var order []key
+	var keys []key
 	// The revision that first named each blob, and the file it named it as.
 	type naming struct {
 		revision int
@@ -336,15 +336,18 @@ func readFiles(snapshots, ref string) (files, superseded []File, err error) {
 			}
 			file = &File{Name: entry.name, Blob: entry.blob, Bytes: entry.bytes, Modified: entry.modified}
 			byKey[at] = file
-			order = append(order, at)
+			keys = append(keys, at)
 			if _, seen := named[entry.blob]; !seen {
 				named[entry.blob] = naming{revision: entry.revision, file: file}
 			}
 		}
 		file.Links = append(file.Links, entry.link)
+		if !slices.Contains(file.Revisions, entry.snapshot) {
+			file.Revisions = append(file.Revisions, entry.snapshot)
+		}
 	}
 
-	for _, at := range order {
+	for _, at := range keys {
 		file := *byKey[at]
 		if current[at.blob] {
 			files = append(files, file)
@@ -354,7 +357,7 @@ func readFiles(snapshots, ref string) (files, superseded []File, err error) {
 	}
 	byName(files)
 	byName(superseded)
-	return files, superseded, nil
+	return files, superseded, order, nil
 }
 
 // byName orders a file set the way the view reads it. Two copies of one name are
@@ -370,7 +373,8 @@ func byName(files []File) {
 }
 
 // repoEntries reads every snapshot a repository holds: the entries each revision
-// names, and the set of blobs its file names resolve to today.
+// names, the set of blobs its file names resolve to today, and the revisions
+// themselves in authority order.
 //
 // The current copy of a name is the one the repo's current revision names, and —
 // for a name that revision does not hold, which is most of them, since a
@@ -382,10 +386,10 @@ func byName(files []File) {
 // A name that resolves to one blob is that blob, whatever the order; supersession
 // only exists where a name resolves to several, which is what an upstream
 // re-upload leaves behind.
-func repoEntries(snapshots, ref string) (entries []snapshotEntry, current map[string]bool, err error) {
+func repoEntries(snapshots, ref string) (entries []snapshotEntry, current map[string]bool, order []string, err error) {
 	revisions, err := snapshotRevisions(snapshots, ref)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	store, _ := sharedStore(filepath.Dir(filepath.Dir(snapshots)))
@@ -393,11 +397,13 @@ func repoEntries(snapshots, ref string) (entries []snapshotEntry, current map[st
 	for i, revision := range revisions {
 		found, err := readSnapshot(filepath.Join(snapshots, revision.name), store)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		for j := range found {
 			found[j].revision = i
+			found[j].snapshot = revision.name
 		}
+		order = append(order, revision.name)
 		for _, entry := range found {
 			if _, named := resolves[entry.name]; !named {
 				resolves[entry.name] = entry.blob
@@ -410,7 +416,7 @@ func repoEntries(snapshots, ref string) (entries []snapshotEntry, current map[st
 	for _, blob := range resolves {
 		current[blob] = true
 	}
-	return entries, current, nil
+	return entries, current, order, nil
 }
 
 // revision is one snapshot directory: what identifies it, and when it was last
@@ -479,7 +485,8 @@ type snapshotEntry struct {
 	held     int64 // what unlinking blob returns: bytes, or nothing where blob is a link into huggingface_hub's shared store or lies in it
 	stored   bool  // blob lies in the shared store itself, which is hf's to collect and never a cria delete's
 	modified time.Time
-	revision int // the snapshot's place in authority order
+	revision int    // the snapshot's place in authority order
+	snapshot string // the snapshot's own name: the revision it is
 }
 
 // readSnapshot lists one revision's entries. A snapshot can nest directories, so
@@ -561,16 +568,28 @@ func resolve(path string, entry fs.DirEntry) (string, os.FileInfo, bool) {
 // the items do: a quant an older revision still names is on disk and listed, so
 // tagging the repo from the current revision alone could contradict its own rows.
 func repoKind(files []File) Kind {
-	safetensors := false
 	config := ""
 	for _, file := range files {
-		switch {
-		case hasExt(file.Name, ".gguf"):
-			return KindGGUF
-		case hasExt(file.Name, ".safetensors"):
-			safetensors = true
-		case file.Name == "config.json":
+		if file.Name == "config.json" {
 			config = file.Blob
+		}
+	}
+	return KindOf(names(files), config)
+}
+
+// KindOf is that judgement over a set of file names and the file holding their
+// config.json, wherever it is ("" when there is none): the one rule for what a
+// repository is, asked of the cache's snapshots by the walk and of a backup's
+// manifest by internal/backup, so the two places call one repository the same
+// kind (docs/specs/BACKUP.md).
+func KindOf(names []string, config string) Kind {
+	safetensors := false
+	for _, name := range names {
+		switch {
+		case hasExt(name, ".gguf"):
+			return KindGGUF
+		case hasExt(name, ".safetensors"):
+			safetensors = true
 		}
 	}
 	if safetensors && config != "" && mlxQuantized(config) {
@@ -657,7 +676,7 @@ func ggufItems(files, superseded []File) []Item {
 	items := make([]Item, 0, len(order))
 	for _, label := range order {
 		item := *byLabel[label]
-		item.Complete = seriesComplete(names(item.Files))
+		item.Complete = SeriesComplete(names(item.Files))
 		items = append(items, item)
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Label < items[j].Label })

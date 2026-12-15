@@ -728,7 +728,8 @@ func emptiedDirs(root string, removed, keep map[string]bool) ([]string, error) {
 // whose blob is gone resolve to nothing and are left out — they reference no
 // bytes, so they neither hold a blob back nor return any.
 func repoLinks(repo *Repo) ([]snapshotEntry, map[string]bool, error) {
-	return repoEntries(filepath.Join(repo.Dir, "snapshots"), repo.Revision)
+	entries, current, _, err := repoEntries(filepath.Join(repo.Dir, "snapshots"), repo.Revision)
+	return entries, current, err
 }
 
 // splitByItem sorts a repository's snapshot entries into the ones that make up
