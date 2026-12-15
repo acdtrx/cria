@@ -19,30 +19,36 @@ import (
 // manifest records are there, and what that makes each of its items. kept is
 // false for a folder that holds nothing of a backup — no manifest and no
 // finished copies — which is not a repository cria has anything to say about.
-func readRepo(dir, name string, repoType hubcache.RepoType, id string) (Repo, bool, error) {
+//
+// Whatever goes wrong inside the folder — a manifest that cannot be read, a
+// subfolder that cannot be listed, a file the share will not stat — is the
+// repository's Err: one bad folder costs only itself (docs/specs/BACKUP.md).
+func readRepo(dir, name string, repoType hubcache.RepoType, id string) (Repo, bool) {
 	repo := Repo{Dir: dir, ID: id, Type: repoType, Kind: hubcache.KindOther}
 
 	m, fromPrev, err := loadManifest(dir, name)
 	if errors.Is(err, errNoManifest) {
-		return Repo{}, false, nil
+		return Repo{}, false
 	}
 	bytes, sizeErr := diskBytes(dir)
-	if sizeErr != nil {
-		return Repo{}, false, sizeErr
-	}
 	repo.Bytes = bytes
-	if err != nil {
+	switch {
+	case err != nil:
 		repo.Err = err
-		return repo, true, nil
+		return repo, true
+	case sizeErr != nil:
+		repo.Err = sizeErr
+		return repo, true
 	}
 	repo.FromPrev = fromPrev
 
 	records, err := checkRecords(dir, m.records)
 	if err != nil {
-		return Repo{}, false, err
+		repo.Err = err
+		return repo, true
 	}
 	repo.Items, repo.Kind = items(dir, m.main(), records)
-	return repo, true, nil
+	return repo, true
 }
 
 // errNoManifest is a folder with neither a manifest nor finished copies.
@@ -64,8 +70,12 @@ func loadManifest(dir, name string) (*manifest, bool, error) {
 
 	missing := errors.Is(firstErr, fs.ErrNotExist) && errors.Is(prevErr, fs.ErrNotExist)
 	if missing {
-		if _, err := os.Stat(filepath.Join(dir, filesDir)); err == nil {
+		_, err := os.Lstat(filepath.Join(dir, filesDir))
+		switch {
+		case err == nil:
 			return nil, false, fmt.Errorf("it holds %s/ and no %s", filesDir, manifestName)
+		case !errors.Is(err, fs.ErrNotExist):
+			return nil, false, fmt.Errorf("cannot look at %s/: %w", filesDir, err)
 		}
 		return nil, false, errNoManifest
 	}

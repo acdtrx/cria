@@ -42,8 +42,9 @@ type Repo struct {
 	Kind hubcache.Kind     // what cria can do with it, by the cache's own rule
 
 	// Err is why the repository could not be read: neither manifest.json nor
-	// manifest.json.prev answered. Nothing else about it is known, and nothing
-	// is done to it — the manifest is the only record of what the files are.
+	// manifest.json.prev answered, or something inside the folder could not be
+	// listed or looked at. Nothing else about it is known, and nothing is done to
+	// it — the manifest is the only record of what the files are.
 	Err error
 	// FromPrev says manifest.json could not be read and its second copy was.
 	FromPrev bool
@@ -205,10 +206,7 @@ func Read(dir, cacheRoot string, disk Disk) (*Folder, error) {
 		if !ok {
 			continue
 		}
-		repo, kept, err := readRepo(filepath.Join(dir, entry.Name()), entry.Name(), repoType, id)
-		if err != nil {
-			return nil, err
-		}
+		repo, kept := readRepo(filepath.Join(dir, entry.Name()), entry.Name(), repoType, id)
 		if !kept {
 			continue
 		}

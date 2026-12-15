@@ -314,3 +314,31 @@ func TestReadingTheFolderWritesNothing(t *testing.T) {
 		t.Errorf("reading the folder changed it:\nbefore %v\nafter  %v", before, after)
 	}
 }
+
+// A folder inside one repository that cannot be listed costs that repository
+// alone: it is listed as unreadable, and the others still are. Only the backup
+// folder itself, and its free space, fail the whole read.
+func TestAnUnreadableSubfolderCostsOnlyItsRepository(t *testing.T) {
+	tree := newFolderTree(t)
+	locked := tree.repo("models--org--Locked-GGUF", criaFormat).main(revMain)
+	locked.kept(revMain, "Locked-Q4_K_M.gguf", 1000, verifiedLate)
+	locked.save()
+	partial := filepath.Join(locked.dir, partialDir, revMain)
+	write(t, filepath.Join(partial, "Locked-Q8_0.gguf"), content("partial", 10))
+	if err := os.Chmod(partial, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(partial, 0o755) })
+
+	sound := tree.repo("models--org--Sound-GGUF", criaFormat).main(revMain)
+	sound.kept(revMain, "Sound-Q4_K_M.gguf", 1000, verifiedLate)
+	sound.save()
+
+	folder := readFolder(t, tree)
+	if read := repoIn(t, folder, "org/Locked-GGUF"); read.Err == nil || len(read.Items) != 0 {
+		t.Errorf("a repository with a folder that cannot be listed reads err=%v with %d items, want it unreadable", read.Err, len(read.Items))
+	}
+	if read := repoIn(t, folder, "org/Sound-GGUF"); read.Err != nil || !itemIn(t, read, "Q4_K_M").Current.Complete {
+		t.Errorf("the sound repository beside it did not read whole: %v", read.Err)
+	}
+}
