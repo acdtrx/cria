@@ -110,7 +110,7 @@ func checkRecords(dir string, found []record) ([]keptRecord, error) {
 	sizes := map[string]int64{}
 	present := map[string]bool{}
 	kept := make([]keptRecord, 0, len(found))
-	for _, r := range found {
+	for at, r := range found {
 		if _, looked := present[r.location]; !looked && r.malformed == "" {
 			info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(r.location)))
 			switch {
@@ -122,7 +122,7 @@ func checkRecords(dir string, found []record) ([]keptRecord, error) {
 				return nil, fmt.Errorf("cannot look at %s: %w", filepath.Join(dir, r.location), err)
 			}
 		}
-		kept = append(kept, keptRecord{rev: r.rev, Record: Record{
+		kept = append(kept, keptRecord{rev: r.rev, at: at, Record: Record{
 			Path:     r.path,
 			Size:     r.size,
 			SHA256:   r.sha256,
@@ -134,9 +134,11 @@ func checkRecords(dir string, found []record) ([]keptRecord, error) {
 	return kept, nil
 }
 
-// keptRecord is a record and the revision it belongs to.
+// keptRecord is a record, the revision it belongs to, and where it stands in
+// the manifest's files list.
 type keptRecord struct {
 	rev string
+	at  int
 	Record
 }
 
@@ -216,10 +218,17 @@ func wholeKind(dir string, current Copy) hubcache.Kind {
 // current one picked by the spec's rule: the revision the manifest's refs/main
 // names when it holds the item, else the most recently verified revision that
 // does (docs/specs/BACKUP.md, What a row is). The rest are older copies.
+//
+// Two revisions verified at the same second are normal, not rare: a record
+// whose content was already in the folder takes the stamp of the record it
+// points at. The tie goes to the revision written later in the manifest's files
+// list — both writers append, so later is newer.
 func item(label, main string, records []keptRecord) Item {
 	byRev := map[string][]Record{}
+	written := map[string]int{}
 	for _, r := range records {
 		byRev[r.rev] = append(byRev[r.rev], r.Record)
+		written[r.rev] = max(written[r.rev], r.at)
 	}
 	copies := make([]Copy, 0, len(byRev))
 	for rev, held := range byRev {
@@ -233,7 +242,7 @@ func item(label, main string, records []keptRecord) Item {
 		if !newestI.Equal(newestJ) {
 			return newestI.After(newestJ)
 		}
-		return copies[i].Revision < copies[j].Revision
+		return written[copies[i].Revision] > written[copies[j].Revision]
 	})
 	return Item{Label: label, Current: copies[0], Older: copies[1:]}
 }

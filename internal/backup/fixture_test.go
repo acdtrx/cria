@@ -112,13 +112,16 @@ func (r *repoFolder) kept(rev, path string, size int, verified string) map[strin
 }
 
 // alias records a file whose content is already in the folder under another
-// revision: the record points at that file and nothing is copied.
-func (r *repoFolder) alias(rev, path string, of map[string]any, verified string) map[string]any {
+// revision: the record points at that file, nothing is copied, and it takes the
+// verification stamp of the record it points at, as the script gives it
+// (chunky-model-nas.py, verified=g["verified"]).
+func (r *repoFolder) alias(rev, path string, of map[string]any) map[string]any {
 	r.t.Helper()
 	data, err := os.ReadFile(filepath.Join(r.dir, filepath.FromSlash(of["nas_rel"].(string))))
 	if err != nil {
 		r.t.Fatalf("cannot alias %s: %v", path, err)
 	}
+	verified, _ := of["verified"].(string)
 	return r.record(rev, path, data, of["nas_rel"].(string), verified)
 }
 

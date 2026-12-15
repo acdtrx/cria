@@ -79,7 +79,7 @@ func TestReadListsAScriptManifest(t *testing.T) {
 	repo := tree.repo("models--unsloth--Fake-GGUF", scriptFormat).main(revNew)
 	shard1 := repo.kept(revOld, "UD-Q2_K_XL/Fake-UD-Q2_K_XL-00001-of-00002.gguf", 3000, verifiedEarly)
 	repo.kept(revOld, "UD-Q2_K_XL/Fake-UD-Q2_K_XL-00002-of-00002.gguf", 2000, verifiedEarly)
-	repo.alias(revNew, "UD-Q2_K_XL/Fake-UD-Q2_K_XL-00001-of-00002.gguf", shard1, verifiedLate)
+	repo.alias(revNew, "UD-Q2_K_XL/Fake-UD-Q2_K_XL-00001-of-00002.gguf", shard1)
 	repo.kept(revNew, "UD-Q2_K_XL/Fake-UD-Q2_K_XL-00002-of-00002.gguf", 2100, verifiedLate)
 	repo.kept(revNew, "Fake-Q8_0.gguf", 5000, verifiedLate)
 	repo.kept(revNew, "README.md", 100, verifiedLate)
@@ -107,7 +107,9 @@ func TestReadListsAScriptManifest(t *testing.T) {
 		t.Errorf("UD-Q2_K_XL's current copy is %s complete=%v %d bytes, want %s complete 5100 bytes",
 			q2.Current.Revision, q2.Current.Complete, q2.Current.Bytes, revNew)
 	}
-	if want, _ := time.Parse(time.RFC3339, verifiedLate); !q2.Current.Verified.Equal(want) {
+	// Its first shard's record took the stamp of the copy it points at, so the
+	// copy as a whole was last verified then.
+	if want, _ := time.Parse(time.RFC3339, verifiedEarly); !q2.Current.Verified.Equal(want) {
 		t.Errorf("UD-Q2_K_XL was verified %v, want %v", q2.Current.Verified, want)
 	}
 	if len(q2.Older) != 1 || q2.Older[0].Revision != revOld || !q2.Older[0].Complete || q2.Older[0].Bytes != 5000 {
@@ -172,6 +174,14 @@ func TestTheCurrentCopyFollowsTheSpecsRule(t *testing.T) {
 	moved.kept(revOld, "Moved-Q4_K_M.gguf", 1000, verifiedEarly)
 	moved.kept(revNew, "Moved-Q4_K_M.gguf", 1100, verifiedLate)
 	moved.save()
+	// Two revisions verified at the same second — the second's record points at
+	// the first's file and took its stamp: the one the manifest lists later wins,
+	// whatever the revisions' names.
+	tied := tree.repo("models--org--Tied-GGUF", criaFormat).main(revMain)
+	tied.kept(revMain, "Tied-Q8_0.gguf", 2000, verifiedLate)
+	first := tied.kept(revOld, "Tied-Q4_K_M.gguf", 1000, verifiedLate)
+	tied.alias(revNew, "Tied-Q4_K_M.gguf", first)
+	tied.save()
 
 	folder := readFolder(t, tree)
 	for _, test := range []struct {
@@ -179,6 +189,7 @@ func TestTheCurrentCopyFollowsTheSpecsRule(t *testing.T) {
 	}{
 		{"org/Pinned-GGUF", "Q4_K_M", revOld, revNew},
 		{"org/Moved-GGUF", "Q4_K_M", revNew, revOld},
+		{"org/Tied-GGUF", "Q4_K_M", revNew, revOld},
 	} {
 		unit := itemIn(t, repoIn(t, folder, test.repo), test.label)
 		if unit.Current.Revision != test.current {
