@@ -25,9 +25,11 @@ import (
 // exactly the comparison the numbers do not support. What the pane is for is
 // comparing two servers on one afternoon, which is a session.
 //
-// Nothing here decides how a server is measured: the sweep, its sizes and every
-// number in the table are serve's (internal/serve/bench.go). What is here is
-// which server a keypress means, and how the answer is drawn.
+// Nothing here decides how a server is measured: the tasks, the sweep, its
+// sizes and every number in the tables are serve's (internal/serve/bench.go),
+// and the words the tables are written in are shared with `cria bench`
+// (internal/format). What is here is which server a keypress means, and how
+// the answer is drawn.
 
 // The messages a bench answers with.
 type (
@@ -162,9 +164,9 @@ func (m model) benched(msg benchedMsg) (model, tea.Cmd) {
 		return m, nil
 	}
 
-	if failed := failedSizes(msg.result); failed > 0 {
+	if holes := benchHoles(msg.result); len(holes) > 0 {
 		m.alert = alert{
-			text: fmt.Sprintf("benchmarked %s: %d size(s) could not be measured; b shows why", msg.result.EntryID, failed),
+			text: fmt.Sprintf("benchmarked %s: %s could not be measured; b shows why", msg.result.EntryID, strings.Join(holes, ", ")),
 			bad:  true,
 		}
 		return m.syncEscScope(), nil
@@ -173,16 +175,22 @@ func (m model) benched(msg benchedMsg) (model, tea.Cmd) {
 	return m.syncEscScope(), nil
 }
 
-// failedSizes counts the sizes of one sweep that came back with no measurement
-// at all — the holes in it, rather than the rows that lost a run.
-func failedSizes(result serve.BenchResult) int {
-	failed := 0
-	for _, size := range result.Sizes {
-		if !size.Measured() {
-			failed++
+// benchHoles names what one bench came back with no measurement for — the task
+// kinds with no rate and the sizes with no run, in the order they were
+// measured — rather than the rows that only lost some of theirs.
+func benchHoles(result serve.BenchResult) []string {
+	var holes []string
+	for _, task := range result.Tasks {
+		if !task.Measured() {
+			holes = append(holes, task.Kind)
 		}
 	}
-	return failed
+	for _, size := range result.Sizes {
+		if !size.Measured() {
+			holes = append(holes, fmt.Sprintf("%d tokens", size.Tokens))
+		}
+	}
+	return holes
 }
 
 // benchPanel draws the pane: every finished sweep in the order they were taken,
@@ -217,7 +225,9 @@ func (m model) benchPanel(width, rows int) string {
 	return pane(paneTitle(benchScope), width, sizeLines(lines, rows-2))
 }
 
-// benchLines is one finished sweep: what was measured, when, and the table.
+// benchLines is one finished bench: what was measured, when, and its tables —
+// the tasks above the sizes, as they ran — each with what its cells cannot say
+// under it.
 func benchLines(result serve.BenchResult, inner int) []string {
 	head := strings.Join([]string{
 		factStyle.Render(result.EntryID),
@@ -227,7 +237,51 @@ func benchLines(result serve.BenchResult, inner int) []string {
 	}, factSeparator)
 
 	lines := []string{head}
-	lines = append(lines, benchTable(result)...)
+	if len(result.Tasks) > 0 {
+		lines = append(lines, taskLines(result.Tasks, inner)...)
+	}
+	if len(result.Sizes) > 0 {
+		lines = append(lines, sweepLines(result, inner)...)
+	}
+	return lines
+}
+
+// taskLines is the task table, and under it why a kind has no rate or lost
+// requests, and how many of its samples had no rate.
+func taskLines(tasks []serve.BenchTask, inner int) []string {
+	rows := [][]string{format.BenchTaskHeader()}
+	for _, task := range tasks {
+		rows = append(rows, []string{
+			task.Kind,
+			format.BenchTaskRate(task.Median, task.Lowest, task.Highest, len(task.Samples)-task.LeftOut()),
+			format.BenchTaskTokens(task.GenTokens, len(task.Samples)),
+		})
+	}
+
+	lines := benchGrid(rows)
+	for _, task := range tasks {
+		// A kind with no rate is a hole in the bench; one that lost a prompt
+		// still answers, and its reason is why the row is thinner.
+		if task.Err != nil {
+			style := noticeStyle
+			if !task.Measured() {
+				style = alarmStyle
+			}
+			lines = append(lines, wrapped(task.Err.Error(), inner, style)...)
+		}
+		// A sample with no rate is not a zero: it stays out of the median, and
+		// the count says how much thinner the median is than the row suggests.
+		if left := task.LeftOut(); left > 0 {
+			lines = append(lines, wrapped(format.BenchLeftOut(task.Kind, left, len(task.Samples), task.LeftOutWhy()), inner, noticeStyle)...)
+		}
+	}
+	return lines
+}
+
+// sweepLines is the size table, and under it the reason a size has fewer runs
+// than asked for and what makes a rate beside it doubtful.
+func sweepLines(result serve.BenchResult, inner int) []string {
+	lines := benchTable(result)
 	for _, size := range result.Sizes {
 		// A size with no measurement at all is a hole in the sweep; one that
 		// lost a run still answers, and its reason is why the row is thin.
@@ -262,13 +316,14 @@ func benchLines(result serve.BenchResult, inner int) []string {
 // that was not measured keeps its row with the numbers left out — the reason is
 // its own line under the table, where there is room for a sentence.
 func benchTable(result serve.BenchResult) []string {
-	rows := [][]string{{"size", "tokens", "prefill t/s", "ttft", "decode t/s"}}
+	rows := [][]string{format.BenchSizeHeader()}
 	for _, size := range result.Sizes {
 		if !size.Measured() {
-			rows = append(rows, []string{strconv.Itoa(size.Tokens), benchMissing, benchMissing, benchMissing, benchMissing})
+			missing := format.BenchMissing
+			rows = append(rows, []string{strconv.Itoa(size.Tokens), missing, missing, missing, missing})
 			continue
 		}
-		decode := benchMissing
+		decode := format.BenchMissing
 		if size.Mean.DecodeRate > 0 {
 			decode = fmt.Sprintf("%.1f", size.Mean.DecodeRate)
 		}
@@ -280,7 +335,12 @@ func benchTable(result serve.BenchResult) []string {
 			decode,
 		})
 	}
+	return benchGrid(rows)
+}
 
+// benchGrid draws one table: the header quiet, the rows as facts, every column
+// as wide as its widest cell.
+func benchGrid(rows [][]string) []string {
 	widths := benchColumns(rows)
 	lines := make([]string, 0, len(rows))
 	for i, row := range rows {
@@ -323,16 +383,15 @@ func benchRunningLines(running benchRun) []string {
 	case !running.stepped:
 		return append(lines, benchIndent+quietStyle.Render("starting"))
 	case running.step.Warmup:
-		return append(lines, benchIndent+quietStyle.Render("warming up (unmeasured)"))
+		return append(lines, benchIndent+quietStyle.Render(format.BenchWarmup))
+	case running.step.Task != "":
+		step := running.step
+		return append(lines, benchIndent+quietStyle.Render(format.BenchTaskStep(step.Task, step.Prompt, step.Prompts, step.Round, step.Rounds)))
 	}
-	return append(lines, benchIndent+quietStyle.Render(fmt.Sprintf("%d tokens (size %d/%d), run %d/%d",
-		running.step.Size, running.step.Nth, running.step.Sizes, running.step.Run, running.step.Runs)))
+	step := running.step
+	return append(lines, benchIndent+quietStyle.Render(format.BenchSizeStep(step.Size, step.Nth, step.Sizes, step.Run, step.Runs)))
 }
 
-// benchIndent is how far a sweep's own lines sit under the server they belong
-// to, and benchMissing is what a size that was not measured shows in the
-// columns the others hold numbers in.
-const (
-	benchIndent  = "  "
-	benchMissing = "—"
-)
+// benchIndent is how far a bench's own lines sit under the server they belong
+// to.
+const benchIndent = "  "

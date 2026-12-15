@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,7 +119,7 @@ func TestBenchPaneDrawsAResult(t *testing.T) {
 	drawn := plain(frame.View().Content)
 	for _, want := range []string{
 		"qwen  llama  unsloth/Qwen3-30B-A3B-GGUF:UD-Q4_K_XL  09:30:15",
-		"size  tokens  prefill t/s  ttft   decode t/s",
+		"size  tokens  prefill t/s  ttft   decode at depth t/s",
 		"16    17      1200         120ms  78.4",
 		"4096  4097    3800         120ms  72.1",
 	} {
@@ -204,10 +205,12 @@ func TestBenchPaneRunsTheSweepAndDrawsItsProgress(t *testing.T) {
 	if len(fake.benched) != 1 || fake.benched[0] != "qwen" {
 		t.Fatalf("cria measured %v, want the running server once", fake.benched)
 	}
-	// The pane always runs the default sweep: choosing sizes is what the CLI's
-	// flags are for.
-	if got := fake.specs[0]; len(got.Sizes) != len(serve.DefaultBenchSpec().Sizes) || got.Runs != serve.DefaultBenchSpec().Runs {
-		t.Errorf("the pane ran %+v, want the default sweep", got)
+	// The pane always runs both parts with the default sweep: choosing sizes,
+	// or one part alone, is what the CLI's flags are for.
+	want := serve.DefaultBenchSpec()
+	if got := fake.specs[0]; got.Parts != serve.BenchAll || !slices.Equal(got.Sizes, want.Sizes) ||
+		got.Runs != want.Runs || got.GenTokens != want.GenTokens {
+		t.Errorf("the pane ran %+v, want both parts with the default sweep %+v", got, want)
 	}
 
 	drawn := plain(frame.View().Content)
@@ -379,7 +382,7 @@ func TestASweepThatCouldNotMeasureEverythingSaysSo(t *testing.T) {
 	sweep, _ := benchCommands(t, cmd)
 	frame, _ = took(t, frame, sweep())
 
-	if !strings.Contains(frame.alert.text, "1 size(s) could not be measured") || !frame.alert.bad {
+	if !strings.Contains(frame.alert.text, "benchmarked qwen: 16384 tokens could not be measured; b shows why") || !frame.alert.bad {
 		t.Errorf("the line under the box reads %q, want the partial answer reported as one", frame.alert.text)
 	}
 }
@@ -443,5 +446,135 @@ func TestATickWithTheBenchPaneUpDoesNotWalkTheCache(t *testing.T) {
 	frame, _ := benchPane(t, serverNamed("qwen", 8080, serve.PhaseRunning))
 	if frame.walksTheCache() {
 		t.Error("a refresh tick walked the cache with the bench pane up")
+	}
+}
+
+// measuredTask is one kind a scripted bench came back with: four samples at
+// these rates, with the median, lowest and highest they come to.
+func measuredTask(kind string, median, lowest, highest float64, rates ...float64) serve.BenchTask {
+	task := serve.BenchTask{Kind: kind, Asked: 4, Median: median, Lowest: lowest, Highest: highest, GenTokens: 600}
+	for i, rate := range rates {
+		task.Samples = append(task.Samples, serve.BenchSample{
+			Prompt:   1 + i%2*2,
+			Round:    1 + i/2,
+			BenchRun: serve.BenchRun{GenTokens: 600, Decode: 7 * time.Second, DecodeRate: rate},
+		})
+	}
+	return task
+}
+
+// refusedTask is a kind whose every request was refused.
+func refusedTask(kind string) serve.BenchTask {
+	return serve.BenchTask{
+		Kind:  kind,
+		Asked: 4,
+		Err:   errors.New(kind + ", prompt 1, round 1: http://127.0.0.1:8080/v1/chat/completions answered 500 Internal Server Error: the sampler blew up"),
+	}
+}
+
+// A finished bench draws the task table above the size table: one row per
+// kind, its median with the range beside it and the tokens written.
+func TestBenchPaneDrawsTheTasksAboveTheSizes(t *testing.T) {
+	frame, _ := benchPane(t, serverNamed("qwen", 8080, serve.PhaseRunning))
+	result := benchedResult("qwen", time.Date(2026, 12, 15, 21, 4, 9, 0, time.UTC),
+		measuredSize(96, 1200, 78.4), measuredSize(4096, 3800, 72.1))
+	result.Tasks = []serve.BenchTask{
+		measuredTask("code", 84.1, 80.2, 87.0, 80.2, 87.0, 83.9, 84.3),
+		measuredTask("prose", 61.5, 60.1, 63.0, 60.1, 63.0, 61.2, 61.8),
+	}
+	frame.benchLog = []serve.BenchResult{result}
+
+	drawn := plain(frame.View().Content)
+	for _, want := range []string{
+		"qwen  llama  unsloth/Qwen3-30B-A3B-GGUF:UD-Q4_K_XL  21:04:09",
+		"task   decode t/s        tokens",
+		"code   84.1 (80.2–87.0)  600",
+		"prose  61.5 (60.1–63.0)  600",
+		"size  tokens  prefill t/s  ttft   decode at depth t/s",
+		"96    97      1200         120ms  78.4",
+	} {
+		if !strings.Contains(drawn, want) {
+			t.Errorf("the pane does not carry %q:\n%s", want, drawn)
+		}
+	}
+	if tasks, sizes := strings.Index(drawn, "task   decode"), strings.Index(drawn, "size  tokens"); tasks < 0 || sizes < tasks {
+		t.Errorf("the task table is not above the size table:\n%s", drawn)
+	}
+}
+
+// A kind that was not measured keeps its row with the rate left out and its
+// reason under the table; a kind that kept a rate says how many samples are
+// not in it, and why.
+func TestBenchPaneCarriesTheReasonAKindWasNotMeasured(t *testing.T) {
+	frame, _ := benchPane(t, serverNamed("qwen", 8080, serve.PhaseRunning))
+	prose := measuredTask("prose", 61.5, 60.1, 63.0, 60.1, 63.0, 61.2)
+	prose.Samples = append(prose.Samples, serve.BenchSample{Prompt: 4, Round: 2, BenchRun: serve.BenchRun{GenTokens: 1}})
+	result := benchedResult("qwen", time.Now(), measuredSize(96, 1200, 78.4))
+	result.Tasks = []serve.BenchTask{refusedTask("code"), prose}
+	frame.benchLog = []serve.BenchResult{result}
+
+	drawn := plain(frame.View().Content)
+	for _, want := range []string{
+		"code   —",
+		"code, prompt 1, round 1:",
+		"the sampler blew up",
+		"the prose task left 1 of its 4 samples out of its rate: an answer of a single token has no rate",
+	} {
+		if !strings.Contains(drawn, want) {
+			t.Errorf("the pane does not carry %q:\n%s", want, drawn)
+		}
+	}
+}
+
+// While the tasks run, the progress line names the task and the round.
+func TestBenchPaneDrawsTheTaskItIsOn(t *testing.T) {
+	frame, fake := benchPane(t, serverNamed("qwen", 8080, serve.PhaseRunning))
+	fake.benchSteps = []serve.BenchStep{{Task: "code", Prompt: 3, Prompts: 4, Round: 2, Rounds: 2}}
+
+	frame, cmd := press(t, frame, enter)
+	sweep, reader := benchCommands(t, cmd)
+	sweep() // the steps wait in the channel's buffer, as they would mid-bench
+	frame, _ = took(t, frame, reader())
+
+	if drawn := plain(frame.View().Content); !strings.Contains(drawn, "code, prompt 3/4, round 2/2") {
+		t.Errorf("the pane does not draw the task in flight:\n%s", drawn)
+	}
+}
+
+// A bench that finished off screen names what it could not measure — a task
+// kind as much as a size — and says it as a failure.
+func TestABenchNamesTheKindsAndSizesItCouldNotMeasure(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		tasks []serve.BenchTask
+		sizes []serve.BenchSize
+		want  string
+	}{
+		{
+			name:  "only a task kind",
+			tasks: []serve.BenchTask{refusedTask("code"), measuredTask("prose", 61.5, 60.1, 63.0, 60.1, 63.0)},
+			sizes: []serve.BenchSize{measuredSize(96, 1200, 78.4)},
+			want:  "benchmarked qwen: code could not be measured; b shows why",
+		},
+		{
+			name:  "a kind and a size",
+			tasks: []serve.BenchTask{refusedTask("code"), measuredTask("prose", 61.5, 60.1, 63.0, 60.1, 63.0)},
+			sizes: []serve.BenchSize{measuredSize(96, 1200, 78.4), refusedSize(16384)},
+			want:  "benchmarked qwen: code, 16384 tokens could not be measured; b shows why",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			frame, fake := benchPane(t, serverNamed("qwen", 8080, serve.PhaseRunning))
+			fake.benchTasks, fake.benchSizes = test.tasks, test.sizes
+
+			frame, cmd := press(t, frame, enter)
+			frame, _ = press(t, frame, escape)
+			sweep, _ := benchCommands(t, cmd)
+			frame, _ = took(t, frame, sweep())
+
+			if frame.alert.text != test.want || !frame.alert.bad {
+				t.Errorf("the line under the box reads %q (bad=%v), want %q as a failure", frame.alert.text, frame.alert.bad, test.want)
+			}
+		})
 	}
 }
