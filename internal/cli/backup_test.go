@@ -308,3 +308,34 @@ func TestBackupListsARepositoryWithNoFinishedCopy(t *testing.T) {
 		t.Errorf("the line reads %q", lines[1])
 	}
 }
+
+// "both" is the one rule the views use too: the cache holds the unit complete at
+// the revision the folder holds verified. An incomplete cached unit is two
+// lines, one per place.
+func TestBackupSaysBothOnlyForACompleteCachedUnit(t *testing.T) {
+	cached := listedCache()
+	cached.Repos[0].Items[1].Complete = false
+	world := newBackupWorld(t, cached)
+	script := "models--unsloth--Fake-GGUF"
+	q2 := world.keep(t, script, "files/"+listRevOld+"/Fake-UD-Q2_K_XL.gguf", 3000)
+	q8 := world.keep(t, script, "files/"+listRevNew+"/Fake-Q8_0.gguf", 5000)
+	world.manifest(t, script, scriptManifest, map[string]string{"@SHA_Q2@": q2, "@SHA_Q8@": q8})
+
+	if code := world.app.run([]string{"backup"}, "dev"); code != exitOK {
+		t.Fatalf("cria backup exited %d; stderr %q", code, world.err.String())
+	}
+	var q2Lines []string
+	for _, line := range strings.Split(world.out.String(), "\n") {
+		if strings.HasPrefix(line, "unsloth/Fake-GGUF:UD-Q2_K_XL ") {
+			q2Lines = append(q2Lines, strings.Join(strings.Fields(line), " "))
+		}
+	}
+	want := []string{
+		"unsloth/Fake-GGUF:UD-Q2_K_XL 2.9 KiB cache incomplete in the cache",
+		"unsloth/Fake-GGUF:UD-Q2_K_XL 2.9 KiB backup verified 2026-12-15",
+		"unsloth/Fake-GGUF:UD-Q2_K_XL 2.9 KiB backup older copy 11111111, verified 2026-12-14",
+	}
+	if !reflect.DeepEqual(q2Lines, want) {
+		t.Errorf("the UD-Q2_K_XL lines read\n%q\nwant\n%q", q2Lines, want)
+	}
+}

@@ -168,6 +168,25 @@ func Root() (string, error) {
 	return filepath.Join(cache, "huggingface", "hub"), nil
 }
 
+// Unit is one of the repository's selectable units (docs/specs/CACHE.md): the
+// GGUF quant with that label, or, with an empty label, a repository that is one
+// unit whole. found is false for a label it does not hold, and for the empty
+// label on a GGUF repository, whose units are its quants.
+func (r *Repo) Unit(label string) (files []File, complete, found bool) {
+	if label == "" {
+		if r.Kind == KindGGUF || len(r.Files) == 0 {
+			return nil, false, false
+		}
+		return r.Files, r.Complete, true
+	}
+	for i := range r.Items {
+		if r.Items[i].Label == label {
+			return r.Items[i].Files, r.Items[i].Complete, true
+		}
+	}
+	return nil, false, false
+}
+
 // CurrentRevision is the revision a unit's files are current in, by the cache's
 // own rule — the first revision in authority order that names any of them,
 // which is refs/main when it holds the unit, else the newest snapshot that does

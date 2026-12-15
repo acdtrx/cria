@@ -345,25 +345,11 @@ func (m model) cacheHolds(repo *backup.Repo, label string) (string, bool) {
 	if !found || cached.Type != repo.Type {
 		return "", false
 	}
-	files, complete := unitFiles(cached, label)
-	if !complete {
+	files, complete, found := cached.Unit(label)
+	if !found || !complete {
 		return "", false
 	}
 	return cached.CurrentRevision(files)
-}
-
-// unitFiles is a cached unit's files and whether the walk calls it complete: a
-// quant of a GGUF repository, or the repository whole.
-func unitFiles(repo *hubcache.Repo, label string) ([]hubcache.File, bool) {
-	if label == "" {
-		return repo.Files, repo.Complete && len(repo.Files) > 0
-	}
-	for i := range repo.Items {
-		if repo.Items[i].Label == label {
-			return repo.Items[i].Files, repo.Items[i].Complete
-		}
-	}
-	return nil, false
 }
 
 // backupDetailLines is the highlighted row in full: the revision, the files
@@ -469,17 +455,17 @@ func (m model) backedCopy(listed cacheRow) (backup.Copy, bool) {
 	case folder == nil:
 		return backup.Copy{}, false
 	case listed.kind == itemRow:
-		return folder.CopyOf(listed.repo, listed.item.Label, listed.item.Files)
+		return folder.CopyOf(listed.repo, listed.item.Label)
 	case listed.kind != repoRow:
 		return backup.Copy{}, false
 	case listed.repo.Kind != hubcache.KindGGUF:
-		return folder.CopyOf(listed.repo, "", listed.repo.Files)
+		return folder.CopyOf(listed.repo, "")
 	}
 	if len(listed.repo.Items) == 0 {
 		return backup.Copy{}, false
 	}
 	for i := range listed.repo.Items {
-		if _, backed := folder.CopyOf(listed.repo, listed.repo.Items[i].Label, listed.repo.Items[i].Files); !backed {
+		if _, backed := folder.CopyOf(listed.repo, listed.repo.Items[i].Label); !backed {
 			return backup.Copy{}, false
 		}
 	}

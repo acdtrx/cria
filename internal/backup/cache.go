@@ -12,14 +12,20 @@ import (
 // its size: a path's content at a revision is fixed by the revision, so nothing
 // has to be hashed to know two copies hold the same bytes.
 
-// CopyOf is the folder's complete, verified copy of one cached unit — a quant's
-// files, or a repository's whole — at the revision the cache holds it current
-// in. It is what marks a cache row backed up, and what says a delete in the
-// cache leaves a copy behind (docs/specs/CACHE.md). A unit whose files are
-// current in different revisions has no such copy: the cache does not hold it
-// whole at any one of them.
-func (f *Folder) CopyOf(repo *hubcache.Repo, label string, files []hubcache.File) (Copy, bool) {
-	if f == nil || len(files) == 0 {
+// CopyOf is the folder's complete, verified copy of one cached unit — a quant,
+// or a repository that is one unit — at the revision the cache holds it current
+// in. It is what marks a cache row backed up, what makes a listing say "both",
+// and what says a delete in the cache leaves a copy behind (docs/specs/CACHE.md):
+// one rule for all of them. The cache must hold the unit complete, as only a
+// complete item is backed up (docs/specs/BACKUP.md); a unit whose files are
+// current in different revisions has no such copy either, as the cache does not
+// hold it whole at any one of them.
+func (f *Folder) CopyOf(repo *hubcache.Repo, label string) (Copy, bool) {
+	if f == nil {
+		return Copy{}, false
+	}
+	files, complete, found := repo.Unit(label)
+	if !found || !complete || len(files) == 0 {
 		return Copy{}, false
 	}
 	revision, whole := repo.CurrentRevision(files)

@@ -7,10 +7,14 @@ import (
 	"cria/internal/hubcache"
 )
 
-// cachedUnit is a quant as the cache walk reports it: its files current in the
-// given revisions, refs/main first.
-func cachedUnit(revisions []string, files ...hubcache.File) (*hubcache.Repo, []hubcache.File) {
-	return &hubcache.Repo{ID: "org/Flash-GGUF", Type: hubcache.RepoModel, Kind: hubcache.KindGGUF, Revisions: revisions}, files
+// cachedUnit is a repository holding one quant as the cache walk reports it:
+// its files current in the given revisions, refs/main first.
+func cachedUnit(revisions []string, label string, complete bool, files ...hubcache.File) *hubcache.Repo {
+	return &hubcache.Repo{
+		ID: "org/Flash-GGUF", Type: hubcache.RepoModel, Kind: hubcache.KindGGUF, Revisions: revisions,
+		Items: []hubcache.Item{{Label: label, Files: files, Complete: complete}},
+		Files: files,
+	}
 }
 
 func cachedFile(name string, size int64, revisions ...string) hubcache.File {
@@ -30,11 +34,12 @@ func TestCopyOfMatchesACachedUnitByRevisionPathAndSize(t *testing.T) {
 	folder := readFolder(t, tree)
 
 	for _, test := range []struct {
-		name   string
-		label  string
-		repo   []string
-		files  []hubcache.File
-		backed bool
+		name       string
+		label      string
+		repo       []string
+		files      []hubcache.File
+		incomplete bool // the cache does not hold the unit whole
+		backed     bool
 	}{
 		{
 			name: "the same revision, every file at its size", label: "Q8_0", repo: []string{revNew, revOld},
@@ -71,18 +76,24 @@ func TestCopyOfMatchesACachedUnitByRevisionPathAndSize(t *testing.T) {
 			name: "a copy that was never verified", label: "Q2_K", repo: []string{revNew},
 			files: []hubcache.File{cachedFile("Flash-Q2_K.gguf", 1000, revNew)},
 		},
+		{
+			// One shard of two in the cache: the folder's whole copy is no copy
+			// of what the cache holds. One rule for every caller: complete.
+			name: "a unit the cache holds incomplete", label: "Q8_0", repo: []string{revNew}, incomplete: true,
+			files: []hubcache.File{cachedFile("Flash-Q8_0-00001-of-00002.gguf", 3000, revNew)},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			cached, files := cachedUnit(test.repo, test.files...)
-			if _, backed := folder.CopyOf(cached, test.label, files); backed != test.backed {
+			cached := cachedUnit(test.repo, test.label, !test.incomplete, test.files...)
+			if _, backed := folder.CopyOf(cached, test.label); backed != test.backed {
 				t.Errorf("CopyOf answered %v, want %v", backed, test.backed)
 			}
 		})
 	}
 
 	var none *Folder
-	cached, files := cachedUnit([]string{revNew}, cachedFile("Flash-Q2_K.gguf", 1000, revNew))
-	if _, backed := none.CopyOf(cached, "Q2_K", files); backed {
+	cached := cachedUnit([]string{revNew}, "Q2_K", true, cachedFile("Flash-Q2_K.gguf", 1000, revNew))
+	if _, backed := none.CopyOf(cached, "Q2_K"); backed {
 		t.Error("a folder that was never read answered that it holds a copy")
 	}
 }

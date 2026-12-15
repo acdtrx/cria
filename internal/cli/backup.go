@@ -163,7 +163,7 @@ func repoRows(folder *backup.Folder, cached *hubcache.Repo, kept *backup.Repo) [
 
 		matched := ""
 		if inCache {
-			if held, backed := folder.CopyOf(cached, label, unit.files); backed {
+			if held, backed := folder.CopyOf(cached, label); backed {
 				matched = held.Revision
 				rows = append(rows, []string{unitRef(cached.ID, cached.Type, label), format.Bytes(unit.bytes), "both", verifiedWords(held)})
 			} else {
