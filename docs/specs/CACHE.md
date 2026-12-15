@@ -57,6 +57,9 @@ ideas wait in `docs/BACKLOG.md`.
     every item in it;
   - a delete's confirmation says whether a verified copy of what it removes is in
     the backup, so "delete to make room" reads as safe or not before the keypress.
+    It reads that repository's record in the folder again as it opens, and says it
+    is checking until the folder answers: a claim from hours ago is not one to
+    delete on.
   Backing up and deleting stay two keys: there is no combined move.
 
 ## Sizes
@@ -82,6 +85,9 @@ ideas wait in `docs/BACKLOG.md`.
 - The model currently being served cannot be deleted — the refusal names the
   running server; stop first. (The server maps the files; deleting under it frees
   no space and invites confusion.)
+- A repository the running backup job is working on cannot be deleted from (settled
+  2026-12-16, user) — the refusal names the job: a backup is reading those files, a
+  restore is writing them.
 - Guard by repo where a quant can't say: refuse to remove a repo's unfinished
   downloads while any server runs from that repo, since a running fetch can't be told
   from a leftover; and let a server whose reference names no quant guard its whole

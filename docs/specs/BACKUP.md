@@ -80,7 +80,10 @@ One folder per repository, named as the cache names it:
   folder that holds `files/` and no readable manifest.
 - **A record counts as a copy only while its file is there, with the recorded size,
   and it is verified.** Anything less is reported as incomplete and is never restored
-  from, never offered as a reason a cached file is safe to delete.
+  from, never offered as a reason a cached file is safe to delete. A record the
+  script marked as copied from a damaged file (its `note`) never counts either: its
+  recorded hash is not the file's own name, and restoring it would put a damaged
+  file back.
 
 ## What a row is
 
@@ -99,6 +102,11 @@ One folder per repository, named as the cache names it:
 
 - **Only a complete item is backed up**: every file present in the cache's current
   revision. Superseded cache copies are never backed up.
+- **A repository target with an incomplete item refuses whole**, naming the items
+  (settled 2026-12-16, user): the user waits for the download or removes the
+  unfinished one, and then backs up a repository that is what it looks like.
+  Rejected: backing up the complete items and naming the skipped ones — a repository
+  row that reads as backed up while one of its quants is not.
 - Per file: when a verified copy of the same content is already in the repository's
   folder, a record is added and nothing is copied. Otherwise the file is copied into
   `partial/`, read back, compared, moved into `files/` and recorded as verified.
@@ -106,7 +114,8 @@ One folder per repository, named as the cache names it:
   files sit in the cache under their SHA-256, the hash they were downloaded against. A
   cached file whose content does not match its own name fails the backup, naming the
   file: it is damaged, and a backup of it would be too.
-- A backup refuses, before copying, when the folder has no room for what it would copy.
+- A backup refuses, before copying, when the folder has no room for what it would copy
+  with 1 GiB to spare (settled 2026-12-16, user; the script's reserve).
 - An interrupted copy is continued by the next backup of the same item, and is always
   read back whole.
 - **A backup deletes nothing**, in the cache or in the folder. After an update the
@@ -119,6 +128,9 @@ One folder per repository, named as the cache names it:
 - A restore brings back an item's current copy, and refuses, naming the files, when
   any of its records does not count as a copy.
 - A file the cache already holds at that revision is left as it is and not read.
+- **A restore refuses when the cache holds the item at another revision** (settled
+  2026-12-16, user), naming that revision: the restored files would land as superseded
+  copies no server reads. Deleting the cached one first is the way to the older one.
 - **What it writes is the layout `llama-server` itself writes** (settled 2026-12-15):
   the content as a real file in the repository's own `blobs/`, under the blob name the
   manifest recorded (its SHA-256 when it recorded none), and a relative link at
@@ -145,7 +157,9 @@ One folder per repository, named as the cache names it:
   fetches a newer one is the server's business, as with any cached model.
 - A restore refuses while a server runs from that repository: a server started on a
   missing model is fetching the same files.
-- A restore refuses, before copying, when the cache's disk has no room.
+- A restore refuses, before copying, when the cache's disk has no room for it with
+  20 GiB to spare (settled 2026-12-16, user): that disk is usually the system's, and
+  one filled to the last byte hurts the whole machine.
 - The backup copy stays after a restore.
 
 ## Delete
@@ -165,6 +179,12 @@ One folder per repository, named as the cache names it:
   its own, as a server is (`docs/cria.md`, principle 3). Closing the TUI stops
   nothing; the next cria finds the job through its record.
 - **One job at a time per host.** A second request refuses, naming the running one.
+- **A request refuses on what cria can tell without the share**: a job already
+  running, an unknown target, an unusable folder, an incomplete item, and for a
+  restore a server running from that repository. Everything that needs the share —
+  room, a manifest that cannot be read, a record that does not count — fails its
+  target inside the job, before it copies anything. A key in the TUI therefore never
+  waits on the share.
 - A job takes one or more targets and works through them in order. A target that fails
   is recorded with its reason and the job goes on to the next; the job's outcome is
   failure when any target failed.

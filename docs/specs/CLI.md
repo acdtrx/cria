@@ -126,6 +126,8 @@ its subsystem.
   - `stop` ends the running job and reports whether there was one.
   - Deleting from the backup is the TUI's alone, like deleting from the cache: both
     confirm, and nothing here speaks confirmation.
+  - `cria backup job` is the job's own command line: internal, absent from help, and
+    of no use typed. It exists so the job is a process `ps` can name.
 - `cria wired-limit <MB>` (settled 2026-08-18, user-designed) — generates the
   launchd plist that pins `iogpu.wired_limit_mb` at boot (Apple-silicon Macs
   reset it, and big models need the headroom): the plist to **stdout** so a
