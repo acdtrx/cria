@@ -84,13 +84,21 @@ its subsystem.
   unknown id, or a non-zero editor exit refuse with exit 1.
 - `cria --help` / `-h` / `help` — one page: the subcommands, the flags, the
   exit-code rule, and the pointers agents need (`cria docs`, `cria validate`).
-- `cria bench [<id>] [--sizes 16,4096,16384] [--runs N] [--gen N] [--json]`
-  (settled 2026-08-19) — measures a running server's prefill and decode rates
-  per prompt size (`docs/specs/SERVE.md` owns the measurement contract). No id
+- `cria bench [<id>] [--only tasks|sweep] [--sizes 16,4096,16384] [--runs N] [--gen N] [--json]`
+  (settled 2026-08-19) — measures a running server's decode rate on code and
+  prose tasks, and its prefill and decode rates per prompt size
+  (`docs/specs/SERVE.md` owns the measurement contract). No id
   follows stop's convention (one live server measures it, several refuse naming
   them). The smallest size is 16 tokens; `--sizes 0` clamps to it with a note.
-  Exit 0 when every size measured; 1 when any size had nothing to measure —
-  partial results still print.
+  Exit 0 when every size and every task kind measured; 1 when any had nothing
+  to measure — partial results still print.
+  - `--only tasks` or `--only sweep` (settled 2026-12-15) runs one part: the
+    tasks alone are what comparing draft depths needs, without the minutes a
+    long prefill costs. `--sizes`, `--runs` and `--gen` shape the sweep only
+    (the tasks' length and rounds are fixed, so their numbers stay comparable),
+    and with `--only tasks` they are a command line cria cannot route (exit 2).
+  - The tasks print first, as their own table: one row per kind. `--json`
+    carries them as a `tasks` array beside `sizes`, each kind with its samples.
 - `cria wired-limit <MB>` (settled 2026-08-18, user-designed) — generates the
   launchd plist that pins `iogpu.wired_limit_mb` at boot (Apple-silicon Macs
   reset it, and big models need the headroom): the plist to **stdout** so a
@@ -113,7 +121,7 @@ Nothing else: no cache operations from the CLI (`docs/BACKLOG.md`).
 
 Flags: `--wait` on start, `--json` on status and bench, `--ignore-busy` on
 validate and `router unload`, `--paths` on list, `--llama`/`--mlx`/`--vllm`/`--splash` on new,
-`--sizes`/`--runs`/`--gen` on bench, `--version` and `--help` on the bare binary — nothing else takes options,
+`--only`/`--sizes`/`--runs`/`--gen` on bench, `--version` and `--help` on the bare binary — nothing else takes options,
 and nothing outside `--json` speaks machine. `cria new` takes one flag per backend
 an *entry* may declare (settled 2026-08-31): `--router` scaffolds nothing, and is
 answered with why rather than "unknown flag" — the models the router serves are

@@ -514,8 +514,43 @@ its place only if it ever grows some.
 ## Benchmarking (settled 2026-08-19)
 
 `cria bench` measures a running server's prefill and decode rates per prompt
-size, through its OpenAI HTTP endpoint — a deliberate user action against a
-documented interface, uniform across backends by construction:
+size, and its decode rate on code and on prose tasks, through its OpenAI HTTP
+endpoints — a deliberate user action against a documented interface, uniform
+across backends by construction:
+
+- **Two parts** (settled 2026-12-15): the **tasks** — decode on what a client
+  asks for, the headline decode numbers — then the **size sweep** — prefill per
+  prompt size, with the story's decode at that depth. One unmeasured warmup
+  precedes both. Either part can be run alone (`docs/specs/CLI.md`).
+- **Decode by task** (settled 2026-12-15): four fixed prompts, two code (an
+  ISO-8601 parser in Python, a small Go HTTP server) and two prose (a heat pump
+  explained to a teenager, an essay on the printing press), verbatim the smoke
+  prompts the benches and qwen4-metal projects have measured with, so cria's
+  numbers continue that history.
+  - Each is one user message to `/v1/chat/completions`, streamed, with
+    `stream_options.include_usage`, `max_tokens` 600 and `seed` 1234; every
+    prompt is sent twice (two rounds), one request at a time.
+  - The chat endpoint is the one clients use, and the rate differs from a raw
+    completion's under drafting: on the dev Mac the story gave Splash 46 tok/s
+    on Qwen3.8-27B where these prompts had given 80–87 (2026-12-11 and -13).
+  - Per kind, the result is the **median** of its samples' decode rates with
+    the lowest and highest beside it, and the tokens written. A sample with no
+    decode window is left out and said so; a kind with no sample at all is a
+    hole, as a size is.
+  - **Reasoning is output.** A thinking model streams its reasoning before its
+    answer, in a delta field of its server's own (`reasoning_content` on
+    llama-server, `reasoning` on mlx_lm.server). A chunk with text in `content`,
+    `reasoning_content` or `reasoning` is a content chunk; the token count is
+    still `usage.completion_tokens`, which holds both. The rate covers
+    reasoning and answer together: it is what a client waits through.
+  - **The seed is the only sampling field cria sends.** Temperature, top-p and
+    the rest are the entry's, set in the config tree. The seed makes one server
+    write the same text for a prompt every time, so two draft depths or two
+    builds are compared on the same tokens; under it the two rounds repeat one
+    text and their spread is timing noise. Rejected: no seed, which samples a
+    new text every round and puts a few percent of content noise on a
+    comparison of that size.
+  - Draft acceptance is not reported: it lives in llama-server's `timings`.
 
 - **Client-side measurement only.** Prefill = the server's own
   `usage.prompt_tokens` over time-to-first-token; decode = the server's own
@@ -558,15 +593,18 @@ documented interface, uniform across backends by construction:
   monotone-decreasing with prompt size on dense, MTP and mlx models under this
   prompt. The smallest size is 96 tokens — the nonce+instruction alone
   tokenizes to ~66, and no prompt is ever empty (it wedges mlx_lm.server).
-- **The decode number is a comparable floor, not a ceiling** (settled
+- **The sweep's decode number is a comparable floor, not a ceiling** (settled
   2026-08-19, measured server-side on an MTP model: 77 t/s on the bench's
-  workload, 91 raw-and-free, 123 in chat mode — all the same server). Under
+  workload, 91 raw-and-free, 123 in chat mode — all the same server). Since
+  2026-12-15 it is shown as decode at depth — how the rate falls as the prompt
+  grows — and the tasks carry the rate a client sees. Under
   speculative decoding, speed depends on how predictable the output is, so
   chat-mode use runs meaningfully faster than the bench's fixed raw workload;
   models without speculation are content-blind and match their bench numbers
   in use. The fixed workload is deliberate: comparison across models and
   backends needs everyone measured on the same text, and letting each model
   pick its happiest regime would make the numbers incomparable.
-- A size that fails carries its reason and the sweep continues; one bench runs
-  at a time. The TUI's bench pane (`docs/specs/TUI.md`) always runs the default
-  sweep; sizing flags are CLI-only.
+- A size or a task that fails carries its reason and the bench continues; one
+  bench runs at a time. The TUI's bench pane (`docs/specs/TUI.md`) always runs
+  both parts with the default sweep; sizing flags and running one part alone
+  are CLI-only.
