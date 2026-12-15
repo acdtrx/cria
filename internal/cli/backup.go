@@ -151,6 +151,11 @@ func repoRows(folder *backup.Folder, cached *hubcache.Repo, kept *backup.Repo) [
 	sort.Strings(ordered)
 
 	var rows [][]string
+	if kept != nil && len(kept.Items) == 0 {
+		// A first backup that has not finished a file yet: a manifest with no
+		// records, and what partial/ holds on disk.
+		rows = append(rows, []string{unitRef(kept.ID, kept.Type, ""), format.Bytes(kept.Bytes), "backup", "no finished copies"})
+	}
 	for _, label := range ordered {
 		unit, inCache := cachedUnits[label]
 		item, inBackup := keptItems[label]

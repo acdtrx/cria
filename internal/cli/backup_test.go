@@ -288,3 +288,23 @@ func folderState(t *testing.T, root string) map[string]string {
 	}
 	return state
 }
+
+// A repository whose first backup has not finished a file yet is a line of its
+// own, with what it occupies, so the header's total and the lines agree.
+func TestBackupListsARepositoryWithNoFinishedCopy(t *testing.T) {
+	world := newBackupWorld(t, &hubcache.Cache{})
+	started := "models--org--Started-GGUF"
+	world.keep(t, started, "partial/"+listRevNew+"/Started-Q4_K_M.gguf", 2048)
+	world.manifest(t, started, `{"format": 1, "repo": "models--org--Started-GGUF", "files": [], "refs": {}}`, nil)
+
+	if code := world.app.run([]string{"backup"}, "dev"); code != exitOK {
+		t.Fatalf("cria backup exited %d, want 0; stderr %q", code, world.err.String())
+	}
+	lines := strings.Split(strings.TrimRight(world.out.String(), "\n"), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], "2.0 KiB held") {
+		t.Fatalf("the listing reads %q, want the header and one line", lines)
+	}
+	if got := strings.Fields(lines[1]); !reflect.DeepEqual(got, []string{"org/Started-GGUF", "2.0", "KiB", "backup", "no", "finished", "copies"}) {
+		t.Errorf("the line reads %q", lines[1])
+	}
+}

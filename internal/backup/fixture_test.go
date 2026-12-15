@@ -165,7 +165,8 @@ func (r *repoFolder) main(rev string) *repoFolder {
 // save writes the manifest.
 func (r *repoFolder) save() *repoFolder {
 	r.t.Helper()
-	doc := map[string]any{"format": r.format, "repo": r.name, "files": r.records, "refs": r.refs, "updated": verifiedLate}
+	files := append([]map[string]any{}, r.records...) // a list, empty or not, as both writers write it
+	doc := map[string]any{"format": r.format, "repo": r.name, "files": files, "refs": r.refs, "updated": verifiedLate}
 	if r.format == scriptFormat {
 		doc["trees"] = map[string]string{revOld + ".json": `{"tree": []}`}
 		doc["modes"] = map[string]int{"refs/main": 0o644}

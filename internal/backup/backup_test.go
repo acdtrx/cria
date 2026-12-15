@@ -353,3 +353,23 @@ func TestAnUnreadableSubfolderCostsOnlyItsRepository(t *testing.T) {
 		t.Errorf("the sound repository beside it did not read whole: %v", read.Err)
 	}
 }
+
+// The script saves the manifest before the first finished copy, so an
+// interrupted first backup leaves a manifest with no records and bytes in
+// partial/. It is a repository of the folder all the same: listed, with what it
+// occupies, and no item.
+func TestAFirstBackupWithNoFinishedCopyIsListed(t *testing.T) {
+	tree := newFolderTree(t)
+	started := tree.repo("models--org--Started-GGUF", scriptFormat).main(revMain)
+	started.save()
+	write(t, filepath.Join(started.dir, partialDir, revMain, "Started-Q4_K_M.gguf"), content("partial", 700))
+
+	folder := readFolder(t, tree)
+	read := repoIn(t, folder, "org/Started-GGUF")
+	if read.Err != nil || len(read.Items) != 0 || read.Bytes != 700 {
+		t.Errorf("the started repository reads err=%v items=%d bytes=%d, want no item and its 700 bytes", read.Err, len(read.Items), read.Bytes)
+	}
+	if folder.Bytes != 700 {
+		t.Errorf("the folder holds %d bytes, want the partial copy's 700", folder.Bytes)
+	}
+}

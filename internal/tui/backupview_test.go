@@ -445,3 +445,21 @@ func TestAMovedBackupDirIsReadAgain(t *testing.T) {
 		t.Error("an answer for the old backup_dir was taken for the new one")
 	}
 }
+
+// A repository whose first backup has not finished a file yet has a row, so the
+// header's total and the list agree, and its details say what it is.
+func TestTheBackupViewListsARepositoryWithNoFinishedCopy(t *testing.T) {
+	world := backupWorld()
+	world.folder = &backup.Folder{Dir: shareDir, Bytes: 3 << 30, Free: 1 << 40, Repos: []backup.Repo{{
+		ID: "org/Started-GGUF", Type: hubcache.RepoModel, Kind: hubcache.KindOther,
+		Dir: shareDir + "/models--org--Started-GGUF", Bytes: 3 << 30,
+	}}}
+	frame := opened(t, world)
+	frame, _ = press(t, frame, typed('n'))
+	if row := rowWith(backupList(frame), "org/Started-GGUF"); !holdsAll(row, []string{noFinishedWords, "3.0 GiB"}) {
+		t.Errorf("the started repository reads %q, want %q and its size", row, noFinishedWords)
+	}
+	if details := backupDetails(frame); !strings.Contains(details, noFinishedWords) || strings.Contains(details, "other") {
+		t.Errorf("its details read:\n%s", details)
+	}
+}

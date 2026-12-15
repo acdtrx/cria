@@ -32,6 +32,9 @@ const (
 	unreadableWords = partialMark + " unreadable"
 )
 
+// noFinishedWords is a repository folder holding no finished copy yet.
+const noFinishedWords = "no finished copies"
+
 // backedMark is the cache view's and the entry list's sign that the folder holds
 // a complete, verified copy: of the row, in the cache view; of the model an
 // entry would serve, on the entry list, where it reads "restore first"
@@ -167,7 +170,10 @@ func (m model) backupRows() []backupRow {
 	var rows []backupRow
 	for i := range folder.Repos {
 		repo := &folder.Repos[i]
-		if repo.Err != nil || repo.Kind == hubcache.KindGGUF {
+		// A repository with no item still has a row: an unreadable one, and one
+		// whose first backup has not finished a file yet — a manifest with no
+		// records and bytes in partial/, which the header already counts.
+		if repo.Err != nil || repo.Kind == hubcache.KindGGUF || len(repo.Items) == 0 {
 			rows = append(rows, backupRow{kind: keptRepoRow, repo: repo})
 			for j := range repo.Items {
 				rows = append(rows, backupRow{kind: keptItemRow, repo: repo, item: &repo.Items[j]})
@@ -292,6 +298,9 @@ func (m model) backupRowFacts(listed backupRow, paint rowPaint) string {
 			// Nothing was read, so nothing says what kind it is.
 			return paint.join(append(facts, paint.notice().Render(unreadableWords))...)
 		}
+		if len(listed.repo.Items) == 0 {
+			return paint.join(append(facts, paint.quiet().Render(noFinishedWords))...)
+		}
 		facts = append(facts, paint.quiet().Render(keptKindWords(listed.repo)))
 	}
 
@@ -373,10 +382,16 @@ func (m model) backupDetailLines(inner, capacity int) []string {
 		detail.add("dir", repo.Dir, factStyle)
 		return sizeLines(detail.lines, capacity)
 	}
-	detail.add("kind", keptKindWords(repo), factStyle)
 	if repo.FromPrev {
 		detail.add("manifest", "manifest.json could not be read; this is manifest.json.prev", noticeStyle)
 	}
+	if len(repo.Items) == 0 {
+		detail.add("state", noFinishedWords+" — a backup that has not finished a file yet", noticeStyle)
+		detail.add("size", format.Bytes(repo.Bytes)+" on disk", sizeStyle)
+		detail.add("dir", repo.Dir, factStyle)
+		return sizeLines(detail.lines, capacity)
+	}
+	detail.add("kind", keptKindWords(repo), factStyle)
 
 	held, isCopy := selected.copyOf()
 	if !isCopy {
