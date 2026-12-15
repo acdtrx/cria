@@ -267,7 +267,9 @@ func taskLines(tasks []serve.BenchTask, inner int) []string {
 			if !task.Measured() {
 				style = alarmStyle
 			}
-			lines = append(lines, wrapped(task.Err.Error(), inner, style)...)
+			for _, reason := range reasons(task.Err) {
+				lines = append(lines, wrapped(reason.Error(), inner, style)...)
+			}
 		}
 		// A sample with no rate is not a zero: it stays out of the median, and
 		// the count says how much thinner the median is than the row suggests.
@@ -276,6 +278,22 @@ func taskLines(tasks []serve.BenchTask, inner int) []string {
 		}
 	}
 	return lines
+}
+
+// reasons is each reason a kind carries, one per failed prompt and one for a
+// kind with no rate. A kind's reasons are joined (internal/serve), and wrapping
+// the joined text as one would run them into a paragraph: each is drawn on
+// lines of its own, as the CLI prints them.
+func reasons(err error) []error {
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return []error{err}
+	}
+	var each []error
+	for _, one := range joined.Unwrap() {
+		each = append(each, reasons(one)...)
+	}
+	return each
 }
 
 // sweepLines is the size table, and under it the reason a size has fewer runs

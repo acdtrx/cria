@@ -578,3 +578,31 @@ func TestABenchNamesTheKindsAndSizesItCouldNotMeasure(t *testing.T) {
 		})
 	}
 }
+
+// A kind carries one reason per prompt it lost, and each is drawn on lines of
+// its own rather than run into the next.
+func TestBenchPaneDrawsEachReasonOfAKindOnItsOwn(t *testing.T) {
+	frame, _ := benchPane(t, serverNamed("qwen", 8080, serve.PhaseRunning))
+	code := serve.BenchTask{Kind: "code", Asked: 4, Err: errors.Join(
+		errors.New("code, prompt 1, round 1: answered 500 Internal Server Error"),
+		errors.New("code, prompt 3, round 1: answered 500 Internal Server Error"),
+	)}
+	result := benchedResult("qwen", time.Now(), measuredSize(96, 1200, 78.4))
+	result.Tasks = []serve.BenchTask{code, measuredTask("prose", 61.5, 60.1, 63.0, 60.1, 63.0)}
+	frame.benchLog = []serve.BenchResult{result}
+
+	var starts []string
+	for _, line := range strings.Split(plain(frame.View().Content), "\n") {
+		text := strings.TrimSpace(strings.Trim(strings.TrimSpace(line), "│"))
+		if strings.HasPrefix(text, "code, prompt") {
+			starts = append(starts, text)
+		}
+	}
+	want := []string{
+		"code, prompt 1, round 1: answered 500 Internal Server Error",
+		"code, prompt 3, round 1: answered 500 Internal Server Error",
+	}
+	if !slices.Equal(starts, want) {
+		t.Errorf("the pane drew the reasons as %q, want each on a line of its own: %q", starts, want)
+	}
+}
