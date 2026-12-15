@@ -13,12 +13,21 @@ import (
 )
 
 // benchUsage is the one line every refusal of this command ends with.
-const benchUsage = "usage: cria bench [<id>] [--sizes 16,4096,16384] [--runs N] [--gen N] [--json]"
+const benchUsage = "usage: cria bench [<id>] [--only tasks|sweep] [--sizes 96,4096,16384] [--runs N] [--gen N] [--json]"
 
-// benchMissing is what a table shows for a size that was not measured. The numbers
-// live in the same columns whether or not a size answered, so the row is read
-// down with the others and the reason follows under the table.
+// benchMissing is what a table shows for a kind or a size that was not
+// measured. The numbers live in the same columns whether or not a row answered,
+// so the row is read down with the others and the reason follows under the
+// table.
 const benchMissing = "—"
+
+// The two tables' headers. The sweep's decode is the story's at that prompt
+// size — how the rate falls with depth — and the tasks' is the rate a client
+// sees (docs/specs/SERVE.md), so the two decode columns are named apart.
+var (
+	taskHeader = []string{"task", "decode t/s", "tokens"}
+	sizeHeader = []string{"size", "tokens", "prefill t/s", "ttft", "decode at depth t/s"}
+)
 
 // bench runs `cria bench [<id>] [flags]`: how fast a server that is already
 // running actually serves (docs/specs/SERVE.md).
@@ -66,8 +75,9 @@ func (a *app) bench(args []string) int {
 		a.reportBench(result)
 	}
 
-	// Partial results are still printed, and a sweep that could not measure
-	// every size is still not the answer that was asked for (docs/specs/CLI.md).
+	// Partial results are still printed, and a bench that could not measure
+	// every kind and every size is still not the answer that was asked for
+	// (docs/specs/CLI.md).
 	if result.Failed() {
 		return exitFailure
 	}
@@ -88,16 +98,26 @@ type benchOptions struct {
 // carry a value, so they accept both spellings a caller reaches for —
 // `--runs 5` and `--runs=5` are the same invocation (docs/specs/CLI.md).
 const (
+	onlyFlag  = "--only"
 	sizesFlag = "--sizes"
 	runsFlag  = "--runs"
 	genFlag   = "--gen"
+)
+
+// The parts `--only` names.
+const (
+	onlyTasks = "tasks"
+	onlySweep = "sweep"
 )
 
 // parseBench reads the command line. Every refusal names the flag and what it
 // takes; nothing here decides anything about a server.
 func parseBench(args []string) (benchOptions, error) {
 	options := benchOptions{spec: serve.DefaultBenchSpec()}
-	var ids []string
+	var (
+		ids    []string
+		sizing []string // the sweep's flags, as they were given
+	)
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -114,7 +134,7 @@ func parseBench(args []string) (benchOptions, error) {
 			options.asJSON = true
 			continue
 		}
-		if name != sizesFlag && name != runsFlag && name != genFlag {
+		if name != onlyFlag && name != sizesFlag && name != runsFlag && name != genFlag {
 			return options, fmt.Errorf("unknown flag %s", name)
 		}
 		if !attached {
@@ -127,6 +147,9 @@ func parseBench(args []string) (benchOptions, error) {
 
 		var err error
 		switch name {
+		case onlyFlag:
+			// The last --only stands, as the last of any flag does.
+			options.spec.Parts, err = parseOnly(value)
 		case sizesFlag:
 			options.spec.Sizes, options.notes, err = parseSizes(value)
 		case runsFlag:
@@ -140,6 +163,17 @@ func parseBench(args []string) (benchOptions, error) {
 		if err != nil {
 			return options, err
 		}
+		if name != onlyFlag {
+			sizing = append(sizing, name)
+		}
+	}
+
+	// The sizing flags shape the sweep and nothing else: the tasks' length and
+	// rounds are fixed so their numbers stay comparable. Asking to size a sweep
+	// that will not run is a command line with no meaning, wherever on it the
+	// two were written.
+	if options.spec.Parts == serve.BenchTasks && len(sizing) > 0 {
+		return options, fmt.Errorf("%s shapes the sweep, and %s %s runs none", sizing[0], onlyFlag, onlyTasks)
 	}
 
 	if len(ids) > 1 {
@@ -149,6 +183,17 @@ func parseBench(args []string) (benchOptions, error) {
 		options.id = ids[0]
 	}
 	return options, nil
+}
+
+// parseOnly reads which part of the bench runs alone.
+func parseOnly(value string) (serve.BenchParts, error) {
+	switch strings.TrimSpace(value) {
+	case onlyTasks:
+		return serve.BenchTasks, nil
+	case onlySweep:
+		return serve.BenchSweep, nil
+	}
+	return serve.BenchAll, fmt.Errorf("%s takes %s or %s, not %q", onlyFlag, onlyTasks, onlySweep, value)
 }
 
 // parseSizes reads the sweep. A size too small to measure is raised to the
@@ -242,15 +287,23 @@ func benchTarget(listing serve.Listing, id string) (serve.Record, string) {
 	}
 }
 
-// describe is the sweep in one phrase, for the line that says what the caller
-// is now waiting on.
+// describe is the bench in one line, for the line that says what the caller is
+// now waiting on and for the head of the answer: the parts that run, in the
+// order they run.
 func describe(spec serve.BenchSpec) string {
-	sizes := make([]string, 0, len(spec.Sizes))
-	for _, size := range spec.Sizes {
-		sizes = append(sizes, strconv.Itoa(size))
+	var parts []string
+	if spec.Parts != serve.BenchSweep {
+		parts = append(parts, fmt.Sprintf("code and prose tasks, %d rounds of %d tokens", serve.TaskRounds, serve.TaskTokens))
 	}
-	return fmt.Sprintf("%s tokens of prompt, %d runs each, %d tokens generated per run",
-		strings.Join(sizes, "/"), spec.Runs, spec.GenTokens)
+	if spec.Parts != serve.BenchTasks {
+		sizes := make([]string, 0, len(spec.Sizes))
+		for _, size := range spec.Sizes {
+			sizes = append(sizes, strconv.Itoa(size))
+		}
+		parts = append(parts, fmt.Sprintf("%s tokens of prompt, %d runs each, %d tokens generated per run",
+			strings.Join(sizes, "/"), spec.Runs, spec.GenTokens))
+	}
+	return strings.Join(parts, "; then ")
 }
 
 // benchProgress is where a sweep has got to, one line per request. It is not an
@@ -262,17 +315,82 @@ func (a *app) benchProgress(step serve.BenchStep) {
 		a.waiting("  warming up (unmeasured)…")
 		return
 	}
+	if step.Task != "" {
+		a.waiting("  %s, prompt %d/%d, round %d/%d…", step.Task, step.Prompt, step.Prompts, step.Round, step.Rounds)
+		return
+	}
 	a.waiting("  %d tokens (size %d/%d), run %d/%d…", step.Size, step.Nth, step.Sizes, step.Run, step.Runs)
 }
 
-// reportBench writes the human answer: what was measured, the table, and the
-// reason under any size that has none.
+// reportBench writes the human answer: what was measured, then each part's
+// table — the tasks first, as they ran — with the reason under any row that has
+// none.
 func (a *app) reportBench(result serve.BenchResult) {
 	a.printf("%s  %s  %s  pid %d on %s\n", result.EntryID, result.Backend,
 		format.HubReference(result.Repo, result.Quant), result.PID, address(result.Record))
-	a.printf("%s\n\n", describe(result.Spec))
+	a.printf("%s\n", describe(result.Spec))
 
-	rows := [][]string{{"size", "tokens", "prefill t/s", "ttft", "decode t/s"}}
+	if result.Spec.Parts != serve.BenchSweep {
+		a.reportTasks(result.Tasks)
+	}
+	if result.Spec.Parts != serve.BenchTasks {
+		a.reportSizes(result)
+	}
+}
+
+// reportTasks is the task table, one row per kind, and what it cannot say in a
+// cell: why a kind lost requests, and how many of its samples had no rate.
+func (a *app) reportTasks(tasks []serve.BenchTask) {
+	a.printf("\n")
+	rows := [][]string{taskHeader}
+	for _, task := range tasks {
+		rows = append(rows, taskRow(task))
+	}
+	for _, line := range aligned(rows) {
+		a.printf("%s\n", line)
+	}
+
+	for _, task := range tasks {
+		switch {
+		case !task.Measured():
+			a.printf("\nnot measured — %v\n", task.Err)
+		case task.Err != nil:
+			a.printf("\nmeasured %d of %d samples — %v\n", len(task.Samples), task.Asked, task.Err)
+		}
+	}
+	for _, task := range tasks {
+		// A one-token answer has no window to time a rate over, and it is not a
+		// zero either: it stays out of the median, and the count says how much
+		// thinner the median is than the row suggests.
+		if left := task.LeftOut(); left > 0 {
+			a.note("the %s task left %d of its %d samples out of its rate: an answer of a single token has none",
+				task.Kind, left, len(task.Samples))
+		}
+	}
+}
+
+// taskRow is one kind's line: its median decode rate with the range of the
+// samples behind it, and the tokens they wrote.
+func taskRow(task serve.BenchTask) []string {
+	tokens := benchMissing
+	if len(task.Samples) > 0 {
+		tokens = fmt.Sprintf("%.0f", task.GenTokens)
+	}
+	if !task.Measured() {
+		return []string{task.Kind, benchMissing, tokens}
+	}
+	rate := fmt.Sprintf("%.1f", task.Median)
+	if len(task.Samples)-task.LeftOut() > 1 {
+		rate += fmt.Sprintf(" (%.1f–%.1f)", task.Lowest, task.Highest)
+	}
+	return []string{task.Kind, rate, tokens}
+}
+
+// reportSizes is the size table, one row per size, and the reason under any
+// size that has none.
+func (a *app) reportSizes(result serve.BenchResult) {
+	a.printf("\n")
+	rows := [][]string{sizeHeader}
 	for _, size := range result.Sizes {
 		rows = append(rows, benchRow(size))
 	}
@@ -376,7 +494,28 @@ type benchDocument struct {
 	PID       int               `json:"pid"`
 	StartedAt time.Time         `json:"started_at"`
 	Spec      specDocument      `json:"spec"`
+	Tasks     []benchTaskRecord `json:"tasks"`
 	Sizes     []benchSizeRecord `json:"sizes"`
+}
+
+// benchTaskRecord is one kind, in the sweep's key style: its decode rate is the
+// median of its samples', with the lowest and highest beside it, and its tokens
+// are the mean they wrote (docs/specs/CLI.md).
+type benchTaskRecord struct {
+	Kind       string              `json:"kind"`
+	Error      string              `json:"error"`
+	GenTokens  float64             `json:"gen_tokens"`
+	DecodeRate float64             `json:"decode_tokens_per_second"`
+	Lowest     float64             `json:"lowest_decode_tokens_per_second"`
+	Highest    float64             `json:"highest_decode_tokens_per_second"`
+	Samples    []benchSampleRecord `json:"samples"`
+}
+
+type benchSampleRecord struct {
+	Prompt     int     `json:"prompt"`
+	Round      int     `json:"round"`
+	GenTokens  int     `json:"gen_tokens"`
+	DecodeRate float64 `json:"decode_tokens_per_second"`
 }
 
 type specDocument struct {
@@ -420,7 +559,31 @@ func benchDocumentOf(result serve.BenchResult) benchDocument {
 			Runs:      result.Spec.Runs,
 			GenTokens: result.Spec.GenTokens,
 		},
+		Tasks: make([]benchTaskRecord, 0, len(result.Tasks)),
 		Sizes: make([]benchSizeRecord, 0, len(result.Sizes)),
+	}
+
+	for _, task := range result.Tasks {
+		record := benchTaskRecord{
+			Kind:       task.Kind,
+			GenTokens:  rounded(task.GenTokens, 1),
+			DecodeRate: rounded(task.Median, 2),
+			Lowest:     rounded(task.Lowest, 2),
+			Highest:    rounded(task.Highest, 2),
+			Samples:    make([]benchSampleRecord, 0, len(task.Samples)),
+		}
+		if task.Err != nil {
+			record.Error = task.Err.Error()
+		}
+		for _, sample := range task.Samples {
+			record.Samples = append(record.Samples, benchSampleRecord{
+				Prompt:     sample.Prompt,
+				Round:      sample.Round,
+				GenTokens:  sample.GenTokens,
+				DecodeRate: rounded(sample.DecodeRate, 2),
+			})
+		}
+		document.Tasks = append(document.Tasks, record)
 	}
 
 	for _, size := range result.Sizes {

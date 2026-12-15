@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -59,7 +60,7 @@ func TestBenchReportsATable(t *testing.T) {
 	for _, want := range []string{
 		"qwen  llama  unsloth/Qwen3-30B-A3B-GGUF:UD-Q4_K_XL  pid 4242 on 0.0.0.0:8080",
 		fmt.Sprintf("%d/4096/16384 tokens of prompt, 3 runs each, 256 tokens generated per run", serve.BenchMinSize),
-		"size  tokens  prefill t/s       ttft   decode t/s",
+		"size  tokens  prefill t/s       ttft   decode at depth t/s",
 		"16    17      1200 (1190–1210)  120ms  78.4 (78.3–78.5)",
 		"4096  4097    3800 (3790–3810)  120ms  72.1 (72.0–72.2)",
 		"120ms",
@@ -249,6 +250,21 @@ func TestBenchFlags(t *testing.T) {
 			want: serve.BenchSpec{Sizes: []int{512}, Runs: 1, GenTokens: 256},
 		},
 		{
+			name: "--only tasks runs the tasks alone",
+			args: []string{"--only", "tasks"},
+			want: serve.BenchSpec{Parts: serve.BenchTasks, Sizes: serve.DefaultBenchSpec().Sizes, Runs: 3, GenTokens: 256},
+		},
+		{
+			name: "--only=sweep runs the sweep alone, and takes the sizing flags",
+			args: []string{"--only=sweep", "--sizes", "512"},
+			want: serve.BenchSpec{Parts: serve.BenchSweep, Sizes: []int{512}, Runs: 3, GenTokens: 256},
+		},
+		{
+			name: "the last --only stands",
+			args: []string{"--only", "sweep", "--only", "tasks"},
+			want: serve.BenchSpec{Parts: serve.BenchTasks, Sizes: serve.DefaultBenchSpec().Sizes, Runs: 3, GenTokens: 256},
+		},
+		{
 			name: "a size below the smallest rung is raised to it",
 			args: []string{"--sizes", "0,4096"},
 			want: serve.BenchSpec{Sizes: []int{serve.BenchMinSize, 4096}, Runs: 3, GenTokens: 256},
@@ -271,7 +287,8 @@ func TestBenchFlags(t *testing.T) {
 				t.Fatalf("cria ran %d sweeps, want one", len(fake.specs))
 			}
 			got := fake.specs[0]
-			if !slices.Equal(got.Sizes, test.want.Sizes) || got.Runs != test.want.Runs || got.GenTokens != test.want.GenTokens {
+			if got.Parts != test.want.Parts || !slices.Equal(got.Sizes, test.want.Sizes) ||
+				got.Runs != test.want.Runs || got.GenTokens != test.want.GenTokens {
 				t.Errorf("cria measured %+v, want %+v", got, test.want)
 			}
 			if test.note != "" && !strings.Contains(errOut.String(), test.note) {
@@ -297,6 +314,11 @@ func TestBenchRefusesACommandLineItCannotRoute(t *testing.T) {
 		{name: "too few tokens to time a decode", args: []string{"--gen", "1"}, contains: "--gen: 1 is less than 2"},
 		{name: "two servers named", args: []string{"qwen", "gemma"}, contains: "one server at a time (got qwen, gemma)"},
 		{name: "a value on --json", args: []string{"--json=yes"}, contains: "--json takes no value"},
+		{name: "--only with no value", args: []string{"--only"}, contains: "--only takes a value"},
+		{name: "--only with another part", args: []string{"--only", "both"}, contains: `--only takes tasks or sweep, not "both"`},
+		{name: "--only tasks with --sizes", args: []string{"--only", "tasks", "--sizes", "512"}, contains: "--sizes shapes the sweep, and --only tasks runs none"},
+		{name: "--runs before --only tasks", args: []string{"--runs", "2", "--only", "tasks"}, contains: "--runs shapes the sweep, and --only tasks runs none"},
+		{name: "--only tasks with --gen", args: []string{"--only=tasks", "--gen=64"}, contains: "--gen shapes the sweep, and --only tasks runs none"},
 	}
 
 	for _, test := range cases {
@@ -493,5 +515,294 @@ func TestBenchFlagsACachedPrefill(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "out of its prompt cache") {
 		t.Errorf("cria said %q, want the cache hit called out", errOut)
+	}
+}
+
+// measuredTask is one kind a scripted bench came back with: four samples at
+// these rates, with the median, lowest and highest they come to.
+func measuredTask(kind string, median, lowest, highest float64, rates ...float64) serve.BenchTask {
+	task := serve.BenchTask{Kind: kind, Asked: 4, Median: median, Lowest: lowest, Highest: highest, GenTokens: 600}
+	for i, rate := range rates {
+		task.Samples = append(task.Samples, serve.BenchSample{
+			Prompt:   1 + i%2*2,
+			Round:    1 + i/2,
+			BenchRun: serve.BenchRun{GenTokens: 600, Decode: 7 * time.Second, DecodeRate: rate},
+		})
+	}
+	return task
+}
+
+// unmeasuredTask is a kind whose every request was refused.
+func unmeasuredTask(kind string) serve.BenchTask {
+	return serve.BenchTask{
+		Kind:  kind,
+		Asked: 4,
+		Err:   errors.New(kind + ", prompt 1, round 1: http://127.0.0.1:8080/v1/chat/completions answered 500 Internal Server Error: the sampler blew up"),
+	}
+}
+
+// twoKinds is a bench whose tasks both measured.
+func twoKinds() []serve.BenchTask {
+	return []serve.BenchTask{
+		measuredTask("code", 84.1, 80.2, 87.0, 80.2, 87.0, 83.9, 84.3),
+		measuredTask("prose", 61.5, 60.1, 63.0, 60.1, 63.0, 61.2, 61.8),
+	}
+}
+
+// The tasks print first, as their own table — one row per kind, its median with
+// the range beside it and the tokens written — above the size table, whose
+// decode column is decode at depth.
+func TestBenchPrintsTheTaskTableAboveTheSizeTable(t *testing.T) {
+	fake := &fakeServers{
+		listing:    serve.Listing{Servers: []serve.Server{serverNamed("qwen", 4242, true)}},
+		benchTasks: twoKinds(),
+		benchSizes: []serve.BenchSize{measuredSize(96, 1200, 78.4), measuredSize(4096, 3800, 72.1)},
+	}
+	app, out, errOut := newTestApp(testTree(), fake)
+
+	if code := app.bench(nil); code != exitOK {
+		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitOK, errOut)
+	}
+	printed := out.String()
+	for _, want := range []string{
+		"code and prose tasks, 2 rounds of 600 tokens; then 96/4096/16384 tokens of prompt, 3 runs each, 256 tokens generated per run",
+		"task   decode t/s        tokens",
+		"code   84.1 (80.2–87.0)  600",
+		"prose  61.5 (60.1–63.0)  600",
+		"size  tokens  prefill t/s       ttft   decode at depth t/s",
+	} {
+		if !strings.Contains(printed, want) {
+			t.Errorf("cria printed:\n%s\nwant it to contain %q", printed, want)
+		}
+	}
+	if tasks, sizes := strings.Index(printed, "task   decode"), strings.Index(printed, "size  tokens"); tasks < 0 || sizes < tasks {
+		t.Errorf("cria printed:\n%s\nwant the task table above the size table", printed)
+	}
+}
+
+// --only runs one part: the tasks alone print no size table, and the sweep
+// alone no task table. That the spec it hands the bench sends no request of
+// the other part is serve's to prove.
+func TestBenchOnlyPrintsThePartItRan(t *testing.T) {
+	for _, test := range []struct {
+		part        string
+		want        serve.BenchParts
+		shown, gone string
+	}{
+		{part: "tasks", want: serve.BenchTasks, shown: "task   decode t/s", gone: "size  tokens"},
+		{part: "sweep", want: serve.BenchSweep, shown: "size  tokens", gone: "task   decode t/s"},
+	} {
+		t.Run(test.part, func(t *testing.T) {
+			fake := &fakeServers{
+				listing:    serve.Listing{Servers: []serve.Server{serverNamed("qwen", 4242, true)}},
+				benchTasks: twoKinds(),
+				benchSizes: []serve.BenchSize{measuredSize(96, 1200, 78.4)},
+			}
+			app, out, errOut := newTestApp(testTree(), fake)
+
+			if code := app.bench([]string{"--only", test.part}); code != exitOK {
+				t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitOK, errOut)
+			}
+			if fake.specs[0].Parts != test.want {
+				t.Errorf("cria asked for the parts %v, want %v", fake.specs[0].Parts, test.want)
+			}
+			if !strings.Contains(out.String(), test.shown) || strings.Contains(out.String(), test.gone) {
+				t.Errorf("cria printed:\n%s\nwant %q and no %q", out, test.shown, test.gone)
+			}
+		})
+	}
+}
+
+// A kind with no sample that has a rate is a hole, whatever made it one, and
+// the exit code says the answer is partial; its reason is printed with it.
+func TestBenchExitsNonZeroWhenAKindHasNoRate(t *testing.T) {
+	single := serve.BenchTask{
+		Kind:      "prose",
+		Asked:     4,
+		GenTokens: 1,
+		Samples:   []serve.BenchSample{{Prompt: 2, Round: 1, BenchRun: serve.BenchRun{GenTokens: 1}}},
+		Err:       errors.New("prose: no answer was longer than a single token, and a single token has no rate"),
+	}
+	for _, test := range []struct {
+		name  string
+		tasks []serve.BenchTask
+		want  []string
+	}{
+		{
+			name:  "every request failed",
+			tasks: []serve.BenchTask{unmeasuredTask("code"), twoKinds()[1]},
+			want:  []string{"code   —", "not measured — code, prompt 1, round 1:", "the sampler blew up"},
+		},
+		{
+			name:  "every answer was a single token",
+			tasks: []serve.BenchTask{twoKinds()[0], single},
+			want:  []string{"prose  —                 1", "not measured — prose: no answer was longer than a single token"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fake := &fakeServers{
+				listing:    serve.Listing{Servers: []serve.Server{serverNamed("qwen", 4242, true)}},
+				benchTasks: test.tasks,
+				benchSizes: []serve.BenchSize{measuredSize(96, 1200, 78.4)},
+			}
+			app, out, errOut := newTestApp(testTree(), fake)
+
+			if code := app.bench(nil); code != exitFailure {
+				t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitFailure, errOut)
+			}
+			for _, want := range test.want {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("cria printed:\n%s\nwant it to contain %q", out, want)
+				}
+			}
+		})
+	}
+}
+
+// A kind that lost a prompt still has a rate, says why it is thinner, and is
+// not a hole.
+func TestBenchSaysWhyAKindLostSamples(t *testing.T) {
+	lost := measuredTask("code", 84.1, 83.9, 84.3, 83.9, 84.3)
+	lost.Err = errors.New("code, prompt 3, round 1: http://127.0.0.1:8080/v1/chat/completions answered 500 Internal Server Error")
+	fake := &fakeServers{
+		listing:    serve.Listing{Servers: []serve.Server{serverNamed("qwen", 4242, true)}},
+		benchTasks: []serve.BenchTask{lost, twoKinds()[1]},
+		benchSizes: []serve.BenchSize{measuredSize(96, 1200, 78.4)},
+	}
+	app, out, errOut := newTestApp(testTree(), fake)
+
+	if code := app.bench(nil); code != exitOK {
+		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitOK, errOut)
+	}
+	if want := "measured 2 of 4 samples — code, prompt 3, round 1:"; !strings.Contains(out.String(), want) {
+		t.Errorf("cria printed:\n%s\nwant it to contain %q", out, want)
+	}
+}
+
+// A one-token answer is left out of its kind's rate, and the output says which
+// kind and how many.
+func TestBenchSaysHowManySamplesWereLeftOut(t *testing.T) {
+	prose := measuredTask("prose", 61.5, 60.1, 63.0, 60.1, 63.0, 61.2)
+	prose.Samples = append(prose.Samples, serve.BenchSample{Prompt: 4, Round: 2, BenchRun: serve.BenchRun{GenTokens: 1}})
+	fake := &fakeServers{
+		listing:    serve.Listing{Servers: []serve.Server{serverNamed("qwen", 4242, true)}},
+		benchTasks: []serve.BenchTask{twoKinds()[0], prose},
+	}
+	app, _, errOut := newTestApp(testTree(), fake)
+
+	app.bench([]string{"--only", "tasks"})
+	if want := "note: the prose task left 1 of its 4 samples out of its rate: an answer of a single token has none"; !strings.Contains(errOut.String(), want) {
+		t.Errorf("cria said %q, want it to contain %q", errOut, want)
+	}
+	if strings.Contains(errOut.String(), "the code task left") {
+		t.Errorf("cria said %q, want nothing about a kind that left nothing out", errOut)
+	}
+}
+
+// The tasks' progress names the task and the round, on stderr.
+func TestBenchProgressNamesTheTaskAndTheRound(t *testing.T) {
+	fake := &fakeServers{
+		listing:    serve.Listing{Servers: []serve.Server{serverNamed("qwen", 4242, true)}},
+		benchSteps: []serve.BenchStep{{Task: "code", Prompt: 3, Prompts: 4, Round: 2, Rounds: 2}},
+	}
+	app, out, errOut := newTestApp(testTree(), fake)
+
+	app.bench([]string{"--only", "tasks"})
+	if want := "  code, prompt 3/4, round 2/2…"; !strings.Contains(errOut.String(), want) {
+		t.Errorf("cria said %q on stderr, want it to contain %q", errOut, want)
+	}
+	if strings.Contains(out.String(), "round 2/2") {
+		t.Errorf("the progress leaked onto stdout:\n%s", out)
+	}
+}
+
+// The JSON document carries the tasks beside the sizes, in the sweep's key
+// style (docs/specs/CLI.md); a part that did not run is an empty array.
+func TestBenchJSONCarriesTheTasks(t *testing.T) {
+	fake := &fakeServers{
+		listing:    serve.Listing{Servers: []serve.Server{serverNamed("qwen", 4242, true)}},
+		benchTasks: []serve.BenchTask{twoKinds()[0], unmeasuredTask("prose")},
+		benchSizes: []serve.BenchSize{measuredSize(96, 1200, 78.4)},
+	}
+	app, out, errOut := newTestApp(testTree(), fake)
+	if code := app.bench([]string{"--json"}); code != exitFailure {
+		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitFailure, errOut)
+	}
+
+	var document map[string]any
+	if err := json.Unmarshal([]byte(out.String()), &document); err != nil {
+		t.Fatalf("the document does not parse: %v\n%s", err, out)
+	}
+	tasks, ok := document["tasks"].([]any)
+	if !ok || len(tasks) != 2 {
+		t.Fatalf("tasks is %#v, want the two kinds", document["tasks"])
+	}
+	code, _ := tasks[0].(map[string]any)
+	if got := slices.Sorted(maps.Keys(code)); !slices.Equal(got, []string{
+		"decode_tokens_per_second", "error", "gen_tokens", "highest_decode_tokens_per_second",
+		"kind", "lowest_decode_tokens_per_second", "samples",
+	}) {
+		t.Errorf("a kind carries the keys %v", got)
+	}
+	if code["kind"] != "code" || code["decode_tokens_per_second"] != 84.1 || code["lowest_decode_tokens_per_second"] != 80.2 ||
+		code["highest_decode_tokens_per_second"] != 87.0 || code["gen_tokens"] != 600.0 || code["error"] != "" {
+		t.Errorf("the code kind is %#v, want its median, range, tokens and no error", code)
+	}
+	samples, _ := code["samples"].([]any)
+	if len(samples) != 4 {
+		t.Fatalf("the code kind carries %d samples, want 4", len(samples))
+	}
+	sample, _ := samples[1].(map[string]any)
+	if got := slices.Sorted(maps.Keys(sample)); !slices.Equal(got, []string{"decode_tokens_per_second", "gen_tokens", "prompt", "round"}) {
+		t.Errorf("a sample carries the keys %v", got)
+	}
+	if sample["prompt"] != 3.0 || sample["round"] != 1.0 || sample["gen_tokens"] != 600.0 || sample["decode_tokens_per_second"] != 87.0 {
+		t.Errorf("the second sample is %#v, want prompt 3, round 1, 600 tokens at 87 t/s", sample)
+	}
+	prose, _ := tasks[1].(map[string]any)
+	if prose["error"] == "" {
+		t.Errorf("the unmeasured kind carries no reason: %#v", prose)
+	}
+	if samples, ok := prose["samples"].([]any); !ok || samples == nil {
+		t.Errorf("the unmeasured kind's samples are %#v, want an empty list", prose["samples"])
+	}
+
+	for _, test := range []struct{ part, empty string }{{"tasks", "sizes"}, {"sweep", "tasks"}} {
+		fake := &fakeServers{
+			listing:    serve.Listing{Servers: []serve.Server{serverNamed("qwen", 4242, true)}},
+			benchTasks: twoKinds(),
+			benchSizes: []serve.BenchSize{measuredSize(96, 1200, 78.4)},
+		}
+		app, out, _ := newTestApp(testTree(), fake)
+		app.bench([]string{"--json", "--only", test.part})
+		var document map[string]any
+		if err := json.Unmarshal([]byte(out.String()), &document); err != nil {
+			t.Fatalf("the --only %s document does not parse: %v\n%s", test.part, err, out)
+		}
+		if list, ok := document[test.empty].([]any); !ok || len(list) != 0 {
+			t.Errorf("with --only %s, %s is %#v, want an empty array", test.part, test.empty, document[test.empty])
+		}
+	}
+}
+
+// The help page and the usage line show --only, and the sweep's real default
+// and smallest size.
+func TestBenchHelpAndUsageShowTheParts(t *testing.T) {
+	for _, want := range []string{"--only tasks|sweep", "--sizes 96,4096,16384"} {
+		if !strings.Contains(benchUsage, want) {
+			t.Errorf("the usage line %q does not contain %q", benchUsage, want)
+		}
+	}
+	for _, want := range []string{
+		"--only         bench: run one part alone, tasks or sweep",
+		"96 the smallest",
+		"(default 96,4096,16384)",
+	} {
+		if !strings.Contains(helpPage, want) {
+			t.Errorf("the help page does not contain %q", want)
+		}
+	}
+	if def := serve.DefaultBenchSpec().Sizes; !slices.Equal(def, []int{serve.BenchMinSize, 4096, 16384}) || serve.BenchMinSize != 96 {
+		t.Errorf("the sweep's default is %v with a smallest size of %d, which the help no longer names", def, serve.BenchMinSize)
 	}
 }

@@ -58,8 +58,9 @@ type fakeServers struct {
 	generation serve.Generation
 	putBack    serve.Record
 
-	// What a sweep comes back with, and the progress it reports on the way. A
-	// test that only cares that a bench ran leaves both empty.
+	// What a bench comes back with, and the progress it reports on the way. A
+	// test that only cares that a bench ran leaves them empty.
+	benchTasks []serve.BenchTask
 	benchSizes []serve.BenchSize
 	benchSteps []serve.BenchStep
 
@@ -188,8 +189,9 @@ func (f *fakeServers) Warm(record serve.Record) error {
 	return f.warmErr
 }
 
-// Bench answers with the sizes a test scripted, reporting whatever progress it
-// gave along the way. The sweep itself is serve's — what is exercised here is
+// Bench answers with the kinds and sizes a test scripted — each only when the
+// spec runs its part, as serve's does — reporting whatever progress it gave
+// along the way. The measurement itself is serve's: what is exercised here is
 // which server the command picked, what it asked for, and how it printed the
 // answer.
 func (f *fakeServers) Bench(record serve.Record, spec serve.BenchSpec, report func(serve.BenchStep)) serve.BenchResult {
@@ -198,12 +200,18 @@ func (f *fakeServers) Bench(record serve.Record, spec serve.BenchSpec, report fu
 	for _, step := range f.benchSteps {
 		report(step)
 	}
-	return serve.BenchResult{
+	result := serve.BenchResult{
 		Record:    record,
 		StartedAt: time.Date(2026, 8, 19, 9, 30, 0, 0, time.UTC),
 		Spec:      spec,
-		Sizes:     f.benchSizes,
 	}
+	if spec.Parts != serve.BenchSweep {
+		result.Tasks = f.benchTasks
+	}
+	if spec.Parts != serve.BenchTasks {
+		result.Sizes = f.benchSizes
+	}
+	return result
 }
 
 // Displaced answers in a swap's vocabulary what PortUse answers in a start's,

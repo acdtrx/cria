@@ -25,7 +25,8 @@ SUBCOMMANDS
   router [verb] [<id>]         the one router process this host runs and the models under it:
                                status (bare), start, stop, models, include, exclude, load, unload
   validate <id> [picks]        prove the entry serves: swap it in, ask it for a completion, swap back
-  bench [<id>] [flags]         measure a running server: prefill and decode tokens/second
+  bench [<id>] [flags]         measure a running server: decode on code and prose tasks,
+                               then prefill and decode tokens/second per prompt size
   list [--paths]               the entries the config tree declares
   new <id> [--llama|--mlx|--vllm|--splash]
                                scaffold an entry file and open your editor on it
@@ -39,9 +40,11 @@ FLAGS
   --wait         start: block until the server answers its health endpoint, or fails
   --json         status, bench: emit the same facts as one JSON document
   --ignore-busy  validate, router unload: act even while the server answers a request
-  --sizes        bench: prompt sizes in tokens, comma-separated (default 16,4096,16384)
-  --runs         bench: measured runs per size (default 3)
-  --gen          bench: tokens each run asks the server to generate (default 256)
+  --only         bench: run one part alone, tasks or sweep (default both)
+  --sizes        bench: the sweep's prompt sizes in tokens, comma-separated, 96 the smallest
+                 (default 96,4096,16384)
+  --runs         bench: the sweep's measured runs per size (default 3)
+  --gen          bench: tokens each sweep run asks the server to generate (default 256)
   --paths        list: add each entry's file path
   --llama        new: scaffold a llama entry — the backend a bare cria new takes
   --mlx          new: scaffold an mlx entry
