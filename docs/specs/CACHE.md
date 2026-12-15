@@ -2,9 +2,10 @@
 
 The hub cache is the single source of truth for model bytes (`docs/cria.md`,
 principle 2): cria displays it truthfully and mutates it only through deliberate,
-explicit delete operations — never as a side effect. This spec owns the cache view
-and the deletion contract. v1 is visibility and cleaning only; growth ideas wait in
-`docs/BACKLOG.md`.
+explicit operations — a delete, or a restore from the backup folder
+(`docs/specs/BACKUP.md`, added 2026-12-15) — never as a side effect. This spec owns
+the cache view and the deletion contract. v1 is visibility and cleaning only; growth
+ideas wait in `docs/BACKLOG.md`.
 
 ## The view (settled 2026-08-18)
 
@@ -20,6 +21,8 @@ and the deletion contract. v1 is visibility and cleaning only; growth ideas wait
   huggingface_hub leaves `.incomplete` blobs, llama-server — which fetches every
   GGUF cria serves — leaves `.downloadInProgress` ones. Reading only `.incomplete`
   would miss every partial the llama path produces, which is most of them.
+  A restore's unfinished copy (`.restoring`, `docs/specs/BACKUP.md`) is a third
+  (added 2026-12-15).
 - **Names are the provider's** (settled 2026-08-18): a repo, a file and a quant tag
   render exactly as Hugging Face spells them — unsloth's `UD-Q4_K_XL` keeps its
   prefix, a file cria reads no tag off shows under its own file name, extension
@@ -46,6 +49,15 @@ and the deletion contract. v1 is visibility and cleaning only; growth ideas wait
   snapshot revision, file list with sizes (shards summed), on-disk dates, which
   config entries reference it, and whether it is being served right now. Richer
   info (GGUF header metadata, Hub-API data) is backlog, not v1.
+- **The view knows the backup folder** (settled 2026-12-15, `docs/specs/BACKUP.md`
+  owns what a copy is). When `backup_dir` is set and usable:
+  - a row is marked when its current revision has a complete, verified copy there,
+    and the details panel says which revision is backed up and when it was verified;
+  - a selection key backs up the highlighted row — a GGUF repository row stands for
+    every item in it;
+  - a delete's confirmation says whether a verified copy of what it removes is in
+    the backup, so "delete to make room" reads as safe or not before the keypress.
+  Backing up and deleting stay two keys: there is no combined move.
 
 ## Sizes
 

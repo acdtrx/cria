@@ -20,8 +20,10 @@ don't own.
    Every model on disk lives in the HF hub cache, and servers launch **by Hub
    reference** (`-hf org/repo:QUANT` for llama-server, `--model org/repo` for
    mlx_lm.server and `vllm serve`, `--model org/repo[:QUANT]` for `splash serve`), fetching anything missing into that same cache themselves — cria
-   moves no model bytes of its own, so an agent can write a model + profile and the
-   first start does the rest. This relies on 2026+ llama.cpp, which stores `-hf`
+   downloads no model bytes of its own, so an agent can write a model + profile and the
+   first start does the rest. The one time cria copies model bytes is a backup or a
+   restore the user starts by hand (settled 2026-12-15, `docs/specs/BACKUP.md`):
+   a copy of what the cache holds, in a folder a server never reads. This relies on 2026+ llama.cpp, which stores `-hf`
    downloads in the standard hub cache (older builds kept a private
    `~/.cache/llama.cpp`; the tool check must flag those). cria adds the one operation
    the ecosystem lacks: deleting a single quant from a multi-quant GGUF repo
@@ -75,6 +77,9 @@ don't own.
   on the Hub (settled 2026-08-18, `docs/BACKLOG.md`).
 - **Cache surgery** — delete a single GGUF quant; delete an MLX repo; report the
   space reclaimed.
+- **Backup** (added 2026-12-15) — copy a cached model to a folder on another disk,
+  a NAS share above all, and bring it back, each started by hand and each verified
+  by reading the copy back (`docs/specs/BACKUP.md`).
 - **Serve** — pick an entry, start detached, see status (pid, port, health,
   uptime), tail the raw log, stop. Ports are fixed in config (per entry or the
   tree-wide default), servers bind `0.0.0.0` unless config says otherwise, and a

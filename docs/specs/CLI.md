@@ -105,6 +105,27 @@ its subsystem.
     (1–4), `round`, `gen_tokens` and `decode_tokens_per_second`. `spec`
     describes the sweep whether or not it ran; the array of a part that did
     not run is empty.
+- `cria backup [save|restore|stop]` (settled 2026-12-15) — the backup folder and
+  the one job this host runs against it (`docs/specs/BACKUP.md`). A subcommand group
+  like the router's, and for its reason: a bare `cria backup` reports and changes
+  nothing.
+  - `cria backup` prints whether the folder is usable, the job (running, or the last
+    one's outcome), and one line per item: in the cache, in the backup or in both,
+    its size, and when its copy was verified; older copies and incomplete records
+    are listed as such. Exit 0 whenever it could read the folder, by `cria list`'s
+    rule; 1 when `backup_dir` is not set or the folder is not usable, naming which.
+  - `save <repo[:quant]>... [--wait]` and `save --all [--wait]` start a backup job.
+    A target is spelled as an entry spells its repo and quant; a GGUF repository
+    without a quant means every item in it. `--all` is every complete item in the
+    cache whose current revision has no verified copy yet.
+  - `restore <repo[:quant]>... [--wait]` starts a restore job.
+  - Both return once the job has started (exit 0), as `cria start` does; `--wait`
+    blocks until it ends and exits 0 only when every target succeeded. A refusal
+    that started nothing (a job already running, an unknown target, an unusable
+    folder) exits 1 and names the reason.
+  - `stop` ends the running job and reports whether there was one.
+  - Deleting from the backup is the TUI's alone, like deleting from the cache: both
+    confirm, and nothing here speaks confirmation.
 - `cria wired-limit <MB>` (settled 2026-08-18, user-designed) — generates the
   launchd plist that pins `iogpu.wired_limit_mb` at boot (Apple-silicon Macs
   reset it, and big models need the headroom): the plist to **stdout** so a
@@ -123,9 +144,9 @@ its subsystem.
   host rejoins the release train). Running servers are untouched — they hold
   the old inode; the new binary applies from the next invocation.
 
-Nothing else: no cache operations from the CLI (`docs/BACKLOG.md`).
+Nothing else: no cache deletion from the CLI (`docs/BACKLOG.md`).
 
-Flags: `--wait` on start, `--json` on status and bench, `--ignore-busy` on
+Flags: `--wait` on start and on `backup save|restore`, `--all` on `backup save`, `--json` on status and bench, `--ignore-busy` on
 validate and `router unload`, `--paths` on list, `--llama`/`--mlx`/`--vllm`/`--splash` on new,
 `--only`/`--sizes`/`--runs`/`--gen` on bench, `--version` and `--help` on the bare binary — nothing else takes options,
 and nothing outside `--json` speaks machine. `cria new` takes one flag per backend

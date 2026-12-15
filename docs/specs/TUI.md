@@ -56,7 +56,11 @@ keybinds get detailed as they are built.
   quit). The groups make "what works right now" legible without a help screen.
 - **The entry list marks each entry cached / not cached** — from the same cache
   walk the cache view uses — so starting reads as "serve now" vs "download first"
-  before the keypress.
+  before the keypress. An entry that is not cached and has a complete, verified
+  copy in the backup folder carries a third mark of its own (added 2026-12-15,
+  user-requested; `docs/specs/BACKUP.md`): "restore first". The mark is all it is:
+  starting such an entry still downloads, and restoring stays a key in the backup
+  view.
 - **The tools report is a pane toggled by a global keybind**, hidden by default
   (`docs/specs/TOOLS.md` owns its content).
 - **The bench pane** (settled 2026-08-19, user-designed): a global keybind opens
@@ -68,6 +72,29 @@ keybinds get detailed as they are built.
   the default sweep — sizing flags and `--only` are CLI territory. Closing the pane leaves a running
   bench going; its completion lands on the notice line, its result in the log.
   The measurement contract is `docs/specs/SERVE.md`'s.
+- **The backup view** (settled 2026-12-15; `docs/specs/BACKUP.md` owns what it
+  shows): a third view beside the entry view and the cache view, opened by a global
+  key and left with esc, laid out as the cache view is — a list with a details
+  panel. Contracts:
+  - **Each view shows one place, and an action lives where its thing is.** The
+    cache view lists the cache and carries the key that backs a row up; the backup
+    view lists the folder and carries restore and delete. Rejected: one list
+    merging both places — each list is a truthful reading of one disk, and a
+    merged one is neither.
+  - The rows are the folder's repositories with their items nested, older copies
+    as sub-rows under their item, each with its size; a row is marked when the
+    cache also holds it, and flagged when its copy is incomplete. The details
+    panel shows the revision, the files with sizes, and when the copy was
+    verified.
+  - The header shows the folder, what the backup holds in total and the free
+    space on its volume. A folder that is not set or not usable replaces the list
+    with the reason and what to do about it.
+  - **The header carries the job**: what it is doing, which target and file, bytes
+    done of bytes to do, the rate and the time left — or, with none running, the
+    last job's outcome. A key in this view stops the running job. A job's end
+    lands on the notice line in whichever view is up, failures with their reason.
+  - Restore and backup start at the keypress, unconfirmed: nothing is destroyed
+    and a job can be stopped. Delete confirms in the cache view's confirm panel.
 - **The notice line is one permanently reserved row** under the status box
   (settled 2026-08-18): it carries only what the boxes cannot show — refusals,
   errors, outcomes with information (bytes reclaimed, a freed port), and the

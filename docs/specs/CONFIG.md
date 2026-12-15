@@ -290,11 +290,16 @@ there rather than repeated in fifteen profiles.
 | `default_port` | integer | optional; the port for entries that declare none                   |
 | `default_host` | string  | optional; the bind address for entries that declare none; `0.0.0.0` when absent |
 | `logs_kept`    | integer | optional; launch logs kept per entry and for the router, at least 1; `3` when absent |
+| `backup_dir`   | string  | optional; an absolute path to the folder models are backed up to; the backup feature is off when absent |
 | `[tools]`      | table   | optional; `llama_server`, `mlx_lm_server`, `vllm`, `splash`, `hf` — absolute paths overriding `PATH` lookup |
 
 `default_port` exists because entries are expected to share one port — a stable
 endpoint the consuming agent never reconfigures; swapping models is stop-then-start
 on the same port (settled 2026-08-18, `docs/cria.md`, v1 surface).
+
+`backup_dir` is a path and nothing more (settled 2026-12-15): cria mounts nothing and
+the tree holds no credentials. What makes the folder usable, and what cria writes
+there, is `docs/specs/BACKUP.md`'s.
 
 ## Parsing contract
 
