@@ -205,11 +205,15 @@ func benchHoles(result serve.BenchResult) []string {
 //
 // The newest is at the bottom, so a pane too short to hold everything keeps its
 // tail: what was just measured is what the user is looking for, and the sweep
-// from ten minutes ago is the one that can scroll off.
+// from ten minutes ago is the one that can scroll off. A tail that would start
+// inside the newest entry keeps that entry's head line on top, and loses lines
+// from under it instead: the tables are only read with the server and the time
+// they belong to.
 func (m model) benchPanel(width, rows int) string {
 	inner := width - 4
 
 	var lines []string
+	newest := 0 // where the newest entry's head line is
 	if len(m.benchLog) == 0 && m.benching == nil {
 		lines = append(lines, quietStyle.Render("no benches yet — ⏎ starts one"))
 	}
@@ -217,17 +221,24 @@ func (m model) benchPanel(width, rows int) string {
 		if i > 0 {
 			lines = append(lines, "")
 		}
+		newest = len(lines)
 		lines = append(lines, benchLines(result, inner)...)
 	}
 	if m.benching != nil {
 		if len(lines) > 0 {
 			lines = append(lines, "")
 		}
+		newest = len(lines)
 		lines = append(lines, benchRunningLines(*m.benching)...)
 	}
 
 	if capacity := rows - 2; capacity > 0 && len(lines) > capacity {
-		lines = lines[len(lines)-capacity:]
+		start := len(lines) - capacity
+		if start > newest {
+			lines = append([]string{lines[newest]}, lines[start+1:]...)
+		} else {
+			lines = lines[start:]
+		}
 	}
 	return pane(paneTitle(benchScope), width, sizeLines(lines, rows-2))
 }

@@ -638,3 +638,35 @@ func TestABenchNoticeKeepsWhatToDoOnANarrowTerminal(t *testing.T) {
 		t.Errorf("the notice row reads %q, want it to keep \"b shows why\" ahead of the names it cuts", notice)
 	}
 }
+
+// A pane shorter than the newest entry keeps that entry's head line on top —
+// the server and the time its tables belong to — and loses lines from under it,
+// keeping the bottom of the entry where the tail is.
+func TestAShortBenchPaneKeepsTheNewestEntrysHead(t *testing.T) {
+	frame, _ := benchPane(t, serverNamed("qwen", 8080, serve.PhaseRunning))
+	older := benchedResult("gemma", time.Date(2026, 12, 15, 20, 50, 0, 0, time.UTC), measuredSize(96, 900, 41.2))
+	newest := benchedResult("qwen", time.Date(2026, 12, 15, 21, 4, 9, 0, time.UTC),
+		measuredSize(96, 1200, 78.4), measuredSize(4096, 3800, 72.1), measuredSize(16384, 2900, 61.3))
+	newest.Tasks = []serve.BenchTask{
+		measuredTask("code", 84.1, 80.2, 87.0, 80.2, 87.0, 83.9, 84.3),
+		measuredTask("prose", 61.5, 60.1, 63.0, 60.1, 63.0, 61.2, 61.8),
+	}
+	frame.benchLog = []serve.BenchResult{older, newest}
+
+	// The newest entry is eight lines; the pane holds six.
+	var rows []string
+	for _, line := range strings.Split(plain(frame.benchPanel(100, 8)), "\n")[1:7] {
+		rows = append(rows, strings.TrimSpace(strings.Trim(strings.TrimSpace(line), "│")))
+	}
+	want := []string{
+		"qwen  llama  unsloth/Qwen3-30B-A3B-GGUF:UD-Q4_K_XL  21:04:09",
+		"prose  61.5 (60.1–63.0)  600",
+		"size   tokens  prefill t/s  ttft   decode at depth t/s",
+		"96     97      1200         120ms  78.4",
+		"4096   4097    3800         120ms  72.1",
+		"16384  16385   2900         120ms  61.3",
+	}
+	if !slices.Equal(rows, want) {
+		t.Errorf("the short pane holds\n%s\nwant\n%s", strings.Join(rows, "\n"), strings.Join(want, "\n"))
+	}
+}
