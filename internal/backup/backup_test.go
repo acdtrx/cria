@@ -319,9 +319,17 @@ func TestReadingTheFolderWritesNothing(t *testing.T) {
 	repo.save()
 	tree.repo("models--org--Lost-GGUF", criaFormat).writeRaw(manifestName, "not json")
 	mkdir(t, filepath.Join(tree.Dir, "models--unsloth--Fake-GGUF", partialDir, revNew))
+	// The fallback: manifest.json unreadable, its second copy read instead.
+	fallback := tree.repo("models--org--Fallback-GGUF", criaFormat).main(revMain)
+	fallback.kept(revMain, "Fallback-Q4_K_M.gguf", 1000, verifiedLate)
+	fallback.manifest = manifestPrevName
+	fallback.save()
+	fallback.writeRaw(manifestName, `{"format": 2, "repo": "models--org--Fall`)
 
 	before := snapshotTree(t, tree.Dir)
-	readFolder(t, tree)
+	if read := repoIn(t, readFolder(t, tree), "org/Fallback-GGUF"); !read.FromPrev {
+		t.Fatal("the fallback fixture was not read from manifest.json.prev")
+	}
 	if after := snapshotTree(t, tree.Dir); !reflect.DeepEqual(before, after) {
 		t.Errorf("reading the folder changed it:\nbefore %v\nafter  %v", before, after)
 	}

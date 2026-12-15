@@ -165,6 +165,13 @@ Group entries under headings as themes emerge.
   started one is the one at the keyboard.) Revisit trigger: a server started
   during a restore loads a truncated file or downloads what was being restored.
 
+- **The volume test compares the folder with the cache only.** A folder is usable
+  when it sits on another volume than the hub cache; with the cache moved to an
+  external disk, an unmounted share's mount point on the system disk is also "another
+  volume" and passes, and a backup would fill the system disk. (noted 2026-12-16, at
+  review.) Revisit trigger: a cache moved off the system disk on any host that has
+  `backup_dir` set.
+
 ## Config
 
 - **Seed `cria new` from a URL (`--from <url>`).** Pull an entry TOML from a
