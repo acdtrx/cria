@@ -37,6 +37,12 @@ const (
 	pinkHex   = "#f5c2e7" // the router engine (Pink)
 	keyHex    = "#eba0ac" // the keys themselves, in the bar (Maroon)
 
+	// A copy of the model in the backup folder: the cache row that has one,
+	// the entry that could be restored rather than downloaded. A hue no phase,
+	// backend, key or chip uses, so it means exactly this (docs/specs/TUI.md).
+	// (Sapphire)
+	backedHex = "#74c7ec"
+
 	// The group headings the entry list is partitioned by: a hue of its own, so
 	// a heading is not read as a row that lost its dot, and muted well under
 	// body text, because the heading is furniture and the entries under it are
@@ -119,6 +125,7 @@ var palette = []swatch{
 	{name: "pink", hex: pinkHex, on: terminalBG, floor: textFloor},
 	{name: "key", hex: keyHex, on: terminalBG, floor: textFloor},
 	{name: "heading", hex: headingHex, on: terminalBG, floor: textFloor},
+	{name: "backed", hex: backedHex, on: terminalBG, floor: textFloor},
 
 	{name: "band ink", hex: inkHex, on: bandHex, floor: textFloor},
 	{name: "band green", hex: greenHex, on: bandHex, floor: textFloor},
@@ -127,6 +134,7 @@ var palette = []swatch{
 	{name: "band amber", hex: amberHex, on: bandHex, floor: textFloor},
 	{name: "band red", hex: bandRedHex, on: bandHex, floor: textFloor},
 	{name: "band heading", hex: bandHeadingHex, on: bandHex, floor: textFloor},
+	{name: "band backed", hex: backedHex, on: bandHex, floor: textFloor},
 
 	{name: "carry heading", hex: carryHeadingHex, on: carryHex, floor: textFloor},
 
@@ -149,6 +157,7 @@ var (
 	pink        = lipgloss.Color(pinkHex)
 	keyRed      = lipgloss.Color(keyHex)
 	heading     = lipgloss.Color(headingHex)
+	backed      = lipgloss.Color(backedHex)
 	band        = lipgloss.Color(bandHex)
 	bandDim     = lipgloss.Color(bandDimHex)
 	bandHeading = lipgloss.Color(bandHeadingHex)
@@ -183,6 +192,7 @@ var (
 	alarmStyle   = lipgloss.NewStyle().Foreground(red)
 	brokenStyle  = lipgloss.NewStyle().Foreground(red)
 	headingStyle = lipgloss.NewStyle().Foreground(heading)
+	backedStyle  = lipgloss.NewStyle().Foreground(backed)
 )
 
 // The same styles on the cursor's band. A row under the cursor is drawn on a
@@ -198,6 +208,7 @@ var (
 	bandNoticeStyle  = lipgloss.NewStyle().Foreground(amber).Background(band)
 	bandAlarmStyle   = lipgloss.NewStyle().Foreground(bandRed).Background(band)
 	bandHeadingStyle = lipgloss.NewStyle().Foreground(bandHeading).Background(band)
+	bandBackedStyle  = lipgloss.NewStyle().Foreground(backed).Background(band)
 )
 
 // The carried group's band: only a heading ever rides it, so it needs no other
@@ -248,6 +259,14 @@ func (p rowPaint) ready() lipgloss.Style {
 		return bandReadyStyle
 	}
 	return readyStyle
+}
+
+// backed is a row with a copy of it in the backup folder (docs/specs/TUI.md).
+func (p rowPaint) backed() lipgloss.Style {
+	if p.cursor {
+		return bandBackedStyle
+	}
+	return backedStyle
 }
 
 // fact is something the row states outright.

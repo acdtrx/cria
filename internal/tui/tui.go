@@ -23,6 +23,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"cria/internal/backup"
 	"cria/internal/config"
 	"cria/internal/hubcache"
 	"cria/internal/picks"
@@ -82,6 +83,11 @@ type host struct {
 	tools   func(config.Settings) tools.Report
 	cache   func() (*hubcache.Cache, error)
 	surgery surgery
+
+	// backup reads the backup folder backup_dir names, checked against the
+	// cache's own volume (internal/backup). It reads a network share, so it is
+	// never called on the tick (backupview.go).
+	backup func(dir string) (*backup.Folder, error)
 }
 
 // surgery is the deletion half of hubcache as the cache view drives it: one
@@ -97,13 +103,14 @@ type surgery struct {
 	execute    func(ctx context.Context, plan *hubcache.Plan, served []hubcache.Served, hf string) (int64, error)
 }
 
-// view names the screen the frame is routed to. Two of them in v1
-// (docs/cria.md, v1 surface), switched by one global key.
+// view names the screen the frame is routed to: the entries, the cache and the
+// backup folder (docs/specs/TUI.md), each opened by a global key.
 type view int
 
 const (
 	viewServe view = iota
 	viewCache
+	viewBackup
 )
 
 // alert is the one line under the status box, and it carries what the boxes
@@ -183,12 +190,17 @@ type model struct {
 	cache    *hubcache.Cache
 	cacheErr error
 
+	// The backup folder as its last read found it, and the read in flight
+	// (backupview.go).
+	backupFolder folderRead
+
 	// Each list keeps its own cursor: the entry list, the cache list and the
 	// router's model list hold different things, and coming back to one lands
 	// where it was left.
 	selected       int
 	cacheSelected  int
 	routerSelected int
+	backupSelected int
 
 	modal     *modal    // the refusal a start came back with; nil when there is none
 	confirm   *deletion // the delete waiting for its answer; nil when none is
@@ -259,6 +271,7 @@ func machine(root string) host {
 		entries: readTree,
 		tools:   tools.Check,
 		cache:   readCache,
+		backup:  readBackup,
 		surgery: surgery{
 			quant:      hubcache.PlanQuant,
 			repo:       hubcache.PlanRepo,
@@ -286,6 +299,16 @@ func readCache() (*hubcache.Cache, error) {
 		return nil, err
 	}
 	return hubcache.Read(root)
+}
+
+// readBackup reads the backup folder against the hub cache's own volume: a
+// folder on the cache's disk is a share that is not mounted (docs/specs/BACKUP.md).
+func readBackup(dir string) (*backup.Folder, error) {
+	root, err := hubcache.Root()
+	if err != nil {
+		return nil, err
+	}
+	return backup.Read(dir, root, backup.SystemDisk())
 }
 
 // newModel builds the frame around the host it drives, its preferences and the
@@ -327,7 +350,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotMsg:
 		return m.observed(msg), nil
 	case entriesMsg:
-		return m.loaded(msg), nil
+		return m.loaded(msg).askFolderIfMoved()
+	case folderMsg:
+		return m.folderAnswered(msg)
 	case startedMsg:
 		return m.started(msg)
 	case routerStartedMsg:
@@ -471,6 +496,8 @@ func (m model) press(pressed tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.switchBackend(), nil
 	case key.Matches(pressed, m.keys.cache):
 		return m.show(viewCache), nil
+	case key.Matches(pressed, m.keys.backup):
+		return m.openBackup()
 	case key.Matches(pressed, m.keys.manageGroups):
 		return m.openGroups(), nil
 	case key.Matches(pressed, m.keys.clearAlert):
@@ -560,6 +587,8 @@ func (m model) reselect(to int) model {
 	switch {
 	case m.view == viewCache:
 		m.cacheSelected = clamped(to, len(m.cacheRows()))
+	case m.view == viewBackup:
+		m.backupSelected = clamped(to, len(m.backupRows()))
 	case m.onRouter():
 		m.routerSelected = clamped(to, len(m.routerRows()))
 	default:
@@ -584,6 +613,8 @@ func (m model) cursor() int {
 	switch {
 	case m.view == viewCache:
 		return m.cacheSelected
+	case m.view == viewBackup:
+		return m.backupSelected
 	case m.onRouter():
 		return m.routerSelected
 	}
@@ -602,6 +633,8 @@ func (m model) rebindContext() model {
 	model, hasModel := m.selectedRouterRow()
 	onEntryList := m.view == viewServe && !m.onRouter() && hasEntry
 	onCacheList := m.view == viewCache && hasCached
+	_, hasKept := m.selectedBackupRow()
+	onBackupList := m.view == viewBackup && hasKept
 	// The router's list is walked, checked and picked over: the mark in front of
 	// a row is set here, and the combination behind it is edited here
 	// (routerview.go). Loading a model is still a CLI verb — it is a deliberate
@@ -610,8 +643,8 @@ func (m model) rebindContext() model {
 	onRouterList := m.onRouter() && hasModel
 	pickableModel := onRouterList && model.included && !model.skipped() && m.entryHasChoices(model.id)
 
-	m.keys.up.SetEnabled(onEntryList || onCacheList || onRouterList)
-	m.keys.down.SetEnabled(onEntryList || onCacheList || onRouterList)
+	m.keys.up.SetEnabled(onEntryList || onCacheList || onRouterList || onBackupList)
+	m.keys.down.SetEnabled(onEntryList || onCacheList || onRouterList || onBackupList)
 	m.keys.start.SetEnabled(onEntryList && entry.broken == nil)
 	// The router is started from its own view, and only while there is none
 	// running: the list is about a server that has to exist before its rows mean
@@ -639,11 +672,12 @@ func (m model) rebindContext() model {
 	// (managegroups.go).
 	m.keys.manageGroups.SetEnabled(onEntryList && len(m.prefs.Groups) > 0)
 
-	// One of the two navigation keys is live at a time: c goes to the cache, esc
-	// comes back. esc closes whatever has the keyboard first — a screen over the
-	// view is what the key is reached for there (press) — then a visible alert,
-	// then the way back (syncEscScope).
-	m.keys.cache.SetEnabled(m.view == viewServe)
+	// c goes to the cache and n to the backup folder, from wherever they are
+	// not already up, and esc comes back. esc closes whatever has the keyboard
+	// first — a screen over the view is what the key is reached for there
+	// (press) — then a visible alert, then the way back (syncEscScope).
+	m.keys.cache.SetEnabled(m.view != viewCache)
+	m.keys.backup.SetEnabled(m.view != viewBackup)
 	return m.syncEscScope()
 }
 
@@ -669,7 +703,7 @@ func (m model) syncEscScope() model {
 	// them is up.
 	asking := m.naming != nil || m.move != nil || m.manage != nil || m.picker != nil
 	m.keys.clearAlert.SetEnabled(!asking && m.alert.text != "")
-	m.keys.back.SetEnabled(!asking && m.view == viewCache && m.alert.text == "")
+	m.keys.back.SetEnabled(!asking && m.view != viewServe && m.alert.text == "")
 	return m
 }
 
@@ -883,6 +917,8 @@ func (m model) screen(width, rows int) string {
 		return m.confirmPanel(width, rows)
 	case m.view == viewCache:
 		return m.cacheScreen(width, rows)
+	case m.view == viewBackup:
+		return m.backupScreen(width, rows)
 	case m.onRouter():
 		// The toggle's third position is not a filtered entry list: the router
 		// declares no entries, and what it serves is state of its own
@@ -945,7 +981,7 @@ func (m model) groups() []keyGroup {
 		// reads as the pair of the stop beside it.
 		{label: serverScope, bindings: []key.Binding{
 			m.keys.startRouter, m.keys.stop, m.keys.forceKill, m.keys.log, m.keys.restart, m.keys.dismiss}},
-		{label: globalScope, bindings: []key.Binding{m.keys.backend, m.keys.cache, m.keys.manageGroups, m.keys.clearAlert, m.keys.back, m.keys.tools, m.keys.bench, m.keys.quit}},
+		{label: globalScope, bindings: []key.Binding{m.keys.backend, m.keys.cache, m.keys.backup, m.keys.manageGroups, m.keys.clearAlert, m.keys.back, m.keys.tools, m.keys.bench, m.keys.quit}},
 	}
 }
 
@@ -982,6 +1018,7 @@ type keymap struct {
 
 	backend      key.Binding
 	cache        key.Binding
+	backup       key.Binding
 	manageGroups key.Binding
 	back         key.Binding
 	clearAlert   key.Binding
@@ -1081,6 +1118,7 @@ func newKeymap() keymap {
 		dismiss:       key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "dismiss")),
 		backend:       key.NewBinding(key.WithKeys("tab"), key.WithHelp("⇥", "backend")),
 		cache:         key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "cache")),
+		backup:        key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "backup")),
 		manageGroups:  key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "groups")),
 		back:          key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),
 		clearAlert:    key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "dismiss")),

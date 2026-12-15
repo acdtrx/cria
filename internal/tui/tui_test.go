@@ -7,12 +7,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"cria/internal/backup"
 	"cria/internal/config"
 	"cria/internal/engine"
 	"cria/internal/hubcache"
@@ -275,6 +277,14 @@ type testHost struct {
 	cacheErr error
 	surgery  *fakeSurgery
 	checks   int // how many times the tool check was run
+
+	// The backup folder a read answers with, and a gate that holds every read
+	// until it is closed — a share that stops answering. reads counts the reads
+	// asked for, from whichever goroutine runs them.
+	folder    *backup.Folder
+	folderErr error
+	gate      chan struct{}
+	reads     atomic.Int32
 }
 
 // newTestHost is a host with nothing declared and every tool in place.
@@ -298,6 +308,13 @@ func (h *testHost) host() host {
 		},
 		cache:   func() (*hubcache.Cache, error) { return h.cache, h.cacheErr },
 		surgery: h.surgery.surgery(),
+		backup: func(string) (*backup.Folder, error) {
+			h.reads.Add(1)
+			if h.gate != nil {
+				<-h.gate
+			}
+			return h.folder, h.folderErr
+		},
 	}
 }
 

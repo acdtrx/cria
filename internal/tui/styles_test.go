@@ -139,6 +139,7 @@ func TestStylesDrawFromThePalette(t *testing.T) {
 		"alarm":   alarmStyle,
 		"broken":  brokenStyle,
 		"heading": headingStyle,
+		"backed":  backedStyle,
 
 		"band name":    bandNameStyle,
 		"band ready":   bandReadyStyle,
@@ -147,6 +148,7 @@ func TestStylesDrawFromThePalette(t *testing.T) {
 		"band notice":  bandNoticeStyle,
 		"band alarm":   bandAlarmStyle,
 		"band heading": bandHeadingStyle,
+		"band backed":  bandBackedStyle,
 
 		"carry heading": carryHeadingStyle,
 	} {

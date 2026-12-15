@@ -306,6 +306,11 @@ func (m model) presenceMark(entry config.Entry, paint rowPaint) string {
 		// serve now. A dot that differed from the absent one only by glyph and
 		// by a shade of grey read as one dot that never changed.
 		return paint.ready().Render(cachedMark)
+	case m.folder().Holds(launched):
+		// Not on disk, but in the backup folder whole: restore first rather
+		// than download first. The mark is all it is — starting still
+		// downloads (docs/specs/TUI.md).
+		return paint.backed().Render(backedMark)
 	}
 	return paint.quiet().Render(absentMark)
 }

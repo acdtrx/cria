@@ -189,8 +189,19 @@ func (m model) cacheHeaderLines() []string {
 // question "what is taking the disk" is answered from.
 func (m model) cacheRowLine(listed cacheRow, selected bool, inner, column int) string {
 	paint := paintFor(selected)
-	return sizedLine(paint.marker()+rowFacts(listed, paint),
+	return sizedLine(paint.marker()+m.cacheRowFacts(listed, paint),
 		paint.size().Render(format.Bytes(rowBytes(listed))), inner, column, paint)
+}
+
+// cacheRowFacts is a row's facts and, where the backup folder holds a complete,
+// verified copy of its unit at the revision the cache holds it in, the mark
+// that says so (docs/specs/CACHE.md).
+func (m model) cacheRowFacts(listed cacheRow, paint rowPaint) string {
+	facts := rowFacts(listed, paint)
+	if _, backed := m.backedCopy(listed); backed {
+		return paint.join(facts, paint.backed().Render(backedWords))
+	}
+	return facts
 }
 
 // rowFacts is what one row says about itself, in the provider's own spelling: a
@@ -326,6 +337,7 @@ func (m model) itemDetail(repo *hubcache.Repo, item *hubcache.Item, inner int) [
 		detail.add("state", "incomplete — some of its shards are not on disk", alarmStyle)
 	}
 	detail.add("revision", orUnknown(repo.Revision), factStyle)
+	m.backupDetail(detail, cacheRow{kind: itemRow, repo: repo, item: item})
 	detail.add("modified", stamp(item.Modified), factStyle)
 	detail.files(item.Files)
 	m.crossReference(detail, repo.ID, item.Label)
@@ -343,6 +355,7 @@ func (m model) repoDetail(repo *hubcache.Repo, inner int) []string {
 		detail.add("state", "incomplete — a download of it did not finish", alarmStyle)
 	}
 	detail.add("revision", orUnknown(repo.Revision), factStyle)
+	m.backupDetail(detail, cacheRow{kind: repoRow, repo: repo})
 	detail.add("modified", stamp(repo.Modified), factStyle)
 	detail.add("dir", repo.Dir, factStyle)
 	detail.files(repo.Files)
