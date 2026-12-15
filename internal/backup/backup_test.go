@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -37,7 +38,7 @@ func TestCheckRefusesWhatCannotBeTheBackup(t *testing.T) {
 		{name: "a folder on the cache's own disk", dir: onCache, cache: tree.Cache, reason: OnCacheDisk},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := Check(test.dir, test.cache, tree.disk())
+			err := Check(context.Background(), test.dir, test.cache, tree.disk())
 			if test.usable {
 				if err != nil {
 					t.Fatalf("Check refused a usable folder: %v", err)
@@ -51,7 +52,7 @@ func TestCheckRefusesWhatCannotBeTheBackup(t *testing.T) {
 			if unusable.Reason != test.reason {
 				t.Errorf("the reason is %v, want %v (%v)", unusable.Reason, test.reason, err)
 			}
-			if _, readErr := Read(test.dir, test.cache, tree.disk()); !errors.As(readErr, &unusable) {
+			if _, readErr := Read(context.Background(), test.dir, test.cache, tree.disk()); !errors.As(readErr, &unusable) {
 				t.Errorf("Read answered %v for an unusable folder, want the same refusal", readErr)
 			}
 		})

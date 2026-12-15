@@ -14,6 +14,7 @@
 package backup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -143,7 +144,10 @@ func (e *UnusableError) Remedy() string {
 // directory, and it is on another volume than the hub cache at cacheRoot. An
 // unmounted share leaves its mount point behind as a plain folder on the system
 // disk, and the volume is what tells the two apart (docs/specs/BACKUP.md).
-func Check(dir, cacheRoot string, disk Disk) error {
+func Check(ctx context.Context, dir, cacheRoot string, disk Disk) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	info, err := os.Stat(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -188,8 +192,8 @@ func existingAncestor(path string) string {
 // cache at cacheRoot. An unusable folder is an *UnusableError and nothing of it
 // is read. A repository whose manifest cannot be read is listed with the reason
 // and the others still are: one bad folder costs only itself.
-func Read(dir, cacheRoot string, disk Disk) (*Folder, error) {
-	if err := Check(dir, cacheRoot, disk); err != nil {
+func Read(ctx context.Context, dir, cacheRoot string, disk Disk) (*Folder, error) {
+	if err := Check(ctx, dir, cacheRoot, disk); err != nil {
 		return nil, err
 	}
 
@@ -199,6 +203,11 @@ func Read(dir, cacheRoot string, disk Disk) (*Folder, error) {
 	}
 	folder := &Folder{Dir: dir}
 	for _, entry := range entries {
+		// A share that answers slowly is read one repository at a time, and a
+		// caller that stopped waiting stops the read between two of them.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if !entry.IsDir() {
 			continue
 		}

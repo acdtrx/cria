@@ -308,7 +308,7 @@ func readBackup(dir string) (*backup.Folder, error) {
 	if err != nil {
 		return nil, err
 	}
-	return backup.Read(dir, root, backup.SystemDisk())
+	return backup.Read(context.Background(), dir, root, backup.SystemDisk())
 }
 
 // newModel builds the frame around the host it drives, its preferences and the

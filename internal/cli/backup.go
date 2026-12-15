@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"sort"
@@ -46,7 +47,7 @@ func (a *app) backup(args []string) int {
 		return a.fail("backup: %v", err)
 	}
 
-	folder, err := backup.Read(dir, root, a.backupDisk)
+	folder, err := backup.Read(context.Background(), dir, root, a.backupDisk)
 	var unusable *backup.UnusableError
 	if errors.As(err, &unusable) {
 		return a.fail("backup: %v; %s", unusable, unusable.Remedy())

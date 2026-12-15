@@ -2,6 +2,7 @@ package backup
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -207,7 +208,7 @@ func mkdir(t *testing.T, dir string) {
 // readFolder reads a fixture and fails the test if the read itself errors.
 func readFolder(t *testing.T, tree *folderTree) *Folder {
 	t.Helper()
-	folder, err := Read(tree.Dir, tree.Cache, tree.disk())
+	folder, err := Read(context.Background(), tree.Dir, tree.Cache, tree.disk())
 	if err != nil {
 		t.Fatalf("reading the backup folder: %v", err)
 	}
