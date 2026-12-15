@@ -164,9 +164,16 @@ func (m model) benched(msg benchedMsg) (model, tea.Cmd) {
 		return m, nil
 	}
 
-	if holes := benchHoles(msg.result); len(holes) > 0 {
+	// The notice is one row, cut where it runs out, so what to do next comes
+	// before the list: a cut lands in the names, never in "b shows why".
+	holes := benchHoles(msg.result)
+	switch {
+	case len(holes) > 0 && len(holes) == len(msg.result.Tasks)+len(msg.result.Sizes):
+		m.alert = alert{text: fmt.Sprintf("benchmarked %s: nothing could be measured; b shows why", msg.result.EntryID), bad: true}
+		return m.syncEscScope(), nil
+	case len(holes) > 0:
 		m.alert = alert{
-			text: fmt.Sprintf("benchmarked %s: %s could not be measured; b shows why", msg.result.EntryID, strings.Join(holes, ", ")),
+			text: fmt.Sprintf("benchmarked %s, b shows why: could not measure %s", msg.result.EntryID, strings.Join(holes, ", ")),
 			bad:  true,
 		}
 		return m.syncEscScope(), nil

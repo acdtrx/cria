@@ -382,7 +382,7 @@ func TestASweepThatCouldNotMeasureEverythingSaysSo(t *testing.T) {
 	sweep, _ := benchCommands(t, cmd)
 	frame, _ = took(t, frame, sweep())
 
-	if !strings.Contains(frame.alert.text, "benchmarked qwen: 16384 tokens could not be measured; b shows why") || !frame.alert.bad {
+	if !strings.Contains(frame.alert.text, "benchmarked qwen, b shows why: could not measure 16384 tokens") || !frame.alert.bad {
 		t.Errorf("the line under the box reads %q, want the partial answer reported as one", frame.alert.text)
 	}
 }
@@ -554,13 +554,19 @@ func TestABenchNamesTheKindsAndSizesItCouldNotMeasure(t *testing.T) {
 			name:  "only a task kind",
 			tasks: []serve.BenchTask{refusedTask("code"), measuredTask("prose", 61.5, 60.1, 63.0, 60.1, 63.0)},
 			sizes: []serve.BenchSize{measuredSize(96, 1200, 78.4)},
-			want:  "benchmarked qwen: code could not be measured; b shows why",
+			want:  "benchmarked qwen, b shows why: could not measure code",
+		},
+		{
+			name:  "nothing at all",
+			tasks: []serve.BenchTask{refusedTask("code"), refusedTask("prose")},
+			sizes: []serve.BenchSize{refusedSize(96), refusedSize(4096), refusedSize(16384)},
+			want:  "benchmarked qwen: nothing could be measured; b shows why",
 		},
 		{
 			name:  "a kind and a size",
 			tasks: []serve.BenchTask{refusedTask("code"), measuredTask("prose", 61.5, 60.1, 63.0, 60.1, 63.0)},
 			sizes: []serve.BenchSize{measuredSize(96, 1200, 78.4), refusedSize(16384)},
-			want:  "benchmarked qwen: code, 16384 tokens could not be measured; b shows why",
+			want:  "benchmarked qwen, b shows why: could not measure code, 16384 tokens",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -604,5 +610,31 @@ func TestBenchPaneDrawsEachReasonOfAKindOnItsOwn(t *testing.T) {
 	}
 	if !slices.Equal(starts, want) {
 		t.Errorf("the pane drew the reasons as %q, want each on a line of its own: %q", starts, want)
+	}
+}
+
+// The notice is one row, and what to do next survives a narrow terminal and a
+// long id: with every hole but one named, at 80 columns and a 15-character id,
+// the row is cut in the names and still says "b shows why".
+func TestABenchNoticeKeepsWhatToDoOnANarrowTerminal(t *testing.T) {
+	const id = "qwen3-8-27b-mtp" // 15 characters
+	frame, fake := benchPane(t, serverNamed(id, 8080, serve.PhaseRunning))
+	fake.benchTasks = []serve.BenchTask{refusedTask("code"), refusedTask("prose")}
+	fake.benchSizes = []serve.BenchSize{refusedSize(96), refusedSize(4096), measuredSize(16384, 2900, 61.3)}
+	frame.width = 80
+
+	frame, cmd := press(t, frame, enter)
+	frame, _ = press(t, frame, escape)
+	sweep, _ := benchCommands(t, cmd)
+	frame, _ = took(t, frame, sweep())
+
+	var notice string
+	for _, line := range strings.Split(plain(frame.View().Content), "\n") {
+		if strings.HasPrefix(line, "benchmarked "+id) {
+			notice = line
+		}
+	}
+	if !strings.HasPrefix(notice, "benchmarked "+id+", b shows why: could not measure code") {
+		t.Errorf("the notice row reads %q, want it to keep \"b shows why\" ahead of the names it cuts", notice)
 	}
 }
