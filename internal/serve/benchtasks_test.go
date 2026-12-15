@@ -504,6 +504,12 @@ func TestASampleWithNoRateIsLeftOut(t *testing.T) {
 	if single.Measured() {
 		t.Error("a kind whose every answer was a single token reports a rate")
 	}
+	if single.Err == nil || !strings.Contains(single.Err.Error(), "prose: no answer was longer than a single token") {
+		t.Errorf("a kind whose every answer was a single token carries %v, want that as its reason", single.Err)
+	}
+	if task.Err != nil {
+		t.Errorf("a kind with a rate and nothing refused carries %v", task.Err)
+	}
 	result := BenchResult{Tasks: []BenchTask{task, single}}
 	if !result.Failed() {
 		t.Error("a bench with a kind that has no rate reported itself as complete")

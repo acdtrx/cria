@@ -13,11 +13,11 @@ import (
 // a floor rather than the rate a client sees.
 
 const (
-	// taskTokens is how much answer every task asks for, and taskRounds how
+	// TaskTokens is how much answer every task asks for, and TaskRounds how
 	// many times every prompt is sent. Both are fixed rather than flags so that
 	// two benches, on two builds or two draft depths, are always the same work.
-	taskTokens = 600
-	taskRounds = 2
+	TaskTokens = 600
+	TaskRounds = 2
 
 	// taskSeed is the one sampling field a task sends. It makes one server
 	// write the same text for a prompt every time, so two draft depths are
@@ -64,7 +64,7 @@ type BenchTask struct {
 	Lowest    float64
 	Highest   float64
 	GenTokens float64 // the mean of every sample's usage.completion_tokens
-	Err       error   // why the kind has fewer samples than were asked for; nil when it has them all
+	Err       error   // why the kind has fewer samples than were asked for, or none with a rate; nil otherwise
 }
 
 // BenchSample is one task request measured: which prompt, which round, and the
@@ -118,7 +118,7 @@ func taskBody(model, prompt string) taskRequest {
 	return taskRequest{
 		Model:         model,
 		Messages:      []taskMessage{{Role: "user", Content: prompt}},
-		MaxTokens:     taskTokens,
+		MaxTokens:     TaskTokens,
 		Seed:          taskSeed,
 		Stream:        true,
 		StreamOptions: streamOption{IncludeUsage: true},
@@ -146,12 +146,12 @@ func (m *Manager) benchTasks(url, model string, report func(BenchStep)) []BenchT
 	failures := map[string][]error{}
 	refused := make([]bool, len(taskPrompts))
 
-	for round := 1; round <= taskRounds; round++ {
+	for round := 1; round <= TaskRounds; round++ {
 		for i, task := range taskPrompts {
 			if refused[i] {
 				continue
 			}
-			benchReport(report, BenchStep{Task: task.kind, Prompt: i + 1, Prompts: len(taskPrompts), Round: round, Rounds: taskRounds})
+			benchReport(report, BenchStep{Task: task.kind, Prompt: i + 1, Prompts: len(taskPrompts), Round: round, Rounds: TaskRounds})
 
 			run, err := m.bench(url, taskBody(model, task.text), m.benchWithin)
 			if err != nil {
@@ -201,7 +201,7 @@ func taskAsked(kind string) int {
 			prompts++
 		}
 	}
-	return prompts * taskRounds
+	return prompts * TaskRounds
 }
 
 // benchTaskOf is one kind's samples reduced to its row.
@@ -226,6 +226,9 @@ func benchTaskOf(kind string, samples []BenchSample, err error) BenchTask {
 	}
 	task.GenTokens = float64(tokens) / float64(len(samples))
 	if len(rates) == 0 {
+		// Every answer came back, and none has a rate: the kind is a hole, and
+		// its reason is that rather than a failure.
+		task.Err = errors.Join(task.Err, fmt.Errorf("%s: no answer was longer than a single token, and a single token has no rate", kind))
 		return task
 	}
 
