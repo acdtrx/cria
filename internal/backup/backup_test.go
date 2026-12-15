@@ -373,3 +373,21 @@ func TestAFirstBackupWithNoFinishedCopyIsListed(t *testing.T) {
 		t.Errorf("the folder holds %d bytes, want the partial copy's 700", folder.Bytes)
 	}
 }
+
+// A record whose nas_rel climbs out of files/ is malformed, and the location it
+// states is not kept: nothing downstream may act on it.
+func TestAClimbingLocationIsNeverKept(t *testing.T) {
+	tree := newFolderTree(t)
+	repo := tree.repo("models--org--Climbing-GGUF", criaFormat).main(revMain)
+	repo.kept(revMain, "Climbing-Q4_K_M.gguf", 1000, verifiedLate)["nas_rel"] = "files/../../../etc/passwd"
+	repo.kept(revMain, "Climbing-Q8_0.gguf", 1000, verifiedLate)["size"] = "big"
+	repo.save()
+
+	read := repoIn(t, readFolder(t, tree), "org/Climbing-GGUF")
+	for _, label := range []string{"Q4_K_M", "Q8_0"} {
+		r := itemIn(t, read, label).Current.Records[0]
+		if r.Location != "" || r.Counts() || !strings.Contains(r.Problem, "is not one a backup writes") {
+			t.Errorf("%s's malformed record reads location %q problem %q, want no location and the malformed field named", label, r.Location, r.Problem)
+		}
+	}
+}

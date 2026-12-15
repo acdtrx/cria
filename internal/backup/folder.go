@@ -256,7 +256,7 @@ func newCopy(rev string, records []Record) Copy {
 	names := make([]string, len(records))
 	for i, r := range records {
 		names[i] = r.Path
-		if !located[r.Location] {
+		if r.Location != "" && !located[r.Location] {
 			located[r.Location] = true
 			held.Bytes += r.Size
 		}

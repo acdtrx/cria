@@ -130,8 +130,11 @@ func parseRecord(fields map[string]json.RawMessage) (record, error) {
 	// under another path or revision points at that file (docs/specs/BACKUP.md).
 	r.location = filesDir + "/" + r.rev + "/" + r.path
 	if located, present := fields["nas_rel"]; present && string(located) != "null" {
-		if err := json.Unmarshal(located, &r.location); err != nil || !plainPath(r.location) || !strings.HasPrefix(r.location, filesDir+"/") {
+		var named string
+		if err := json.Unmarshal(located, &named); err != nil || !plainPath(named) || !strings.HasPrefix(named, filesDir+"/") {
 			r.malformed = orFirst(r.malformed, "nas_rel")
+		} else {
+			r.location = named
 		}
 	}
 
@@ -149,6 +152,11 @@ func parseRecord(fields map[string]json.RawMessage) (record, error) {
 
 	if note, present := fields["note"]; present && string(note) != "null" && string(note) != `""` {
 		r.damaged = true
+	}
+	// A record that is not what a writer produces points at nothing: no later
+	// step may act on a location it states.
+	if r.malformed != "" {
+		r.location = ""
 	}
 	return r, nil
 }
