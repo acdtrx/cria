@@ -102,7 +102,9 @@ its subsystem.
     a kind has `kind`, `error`, `gen_tokens`, `decode_tokens_per_second` (the
     median), `lowest_decode_tokens_per_second`,
     `highest_decode_tokens_per_second` and `samples`; a sample has `prompt`
-    (1–4), `round`, `gen_tokens` and `decode_tokens_per_second`.
+    (1–4), `round`, `gen_tokens` and `decode_tokens_per_second`. `spec`
+    describes the sweep whether or not it ran; the array of a part that did
+    not run is empty.
 - `cria wired-limit <MB>` (settled 2026-08-18, user-designed) — generates the
   launchd plist that pins `iogpu.wired_limit_mb` at boot (Apple-silicon Macs
   reset it, and big models need the headroom): the plist to **stdout** so a
