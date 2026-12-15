@@ -11,12 +11,3 @@ func volumeOf(path string) (uint64, error) {
 	}
 	return uint64(info.Dev), nil
 }
-
-// freeBytes is what an unprivileged writer may still put on a path's volume.
-func freeBytes(path string) (int64, error) {
-	var stats syscall.Statfs_t
-	if err := syscall.Statfs(path, &stats); err != nil {
-		return 0, err
-	}
-	return int64(stats.Bavail) * int64(stats.Bsize), nil
-}
