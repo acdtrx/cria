@@ -297,3 +297,9 @@ Group entries under headings as themes emerge.
   `AGENTS.md` files may still open it as rules for `internal/config/`. Renaming it is a
   code change. Revisit trigger: an agent working on cria acts on the config-root page's
   instructions.
+- **The detach test fails under `-race`.** `TestAServerOutlivesTheCriaThatStartedIt`
+  (`internal/serve/detach_test.go`) passes under `go test ./...` but fails under
+  `go test -race`, on main too: the server reports the launcher's pid as its parent
+  rather than 1 (cause not investigated; the race build is slower, so a timing
+  window in the test is the first suspect). (noted 2026-12-15.) Revisit trigger:
+  adding `-race` to the test command or CI.
