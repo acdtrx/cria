@@ -15,20 +15,6 @@ import (
 // benchUsage is the one line every refusal of this command ends with.
 const benchUsage = "usage: cria bench [<id>] [--only tasks|sweep] [--sizes 96,4096,16384] [--runs N] [--gen N] [--json]"
 
-// benchMissing is what a table shows for a kind or a size that was not
-// measured. The numbers live in the same columns whether or not a row answered,
-// so the row is read down with the others and the reason follows under the
-// table.
-const benchMissing = "—"
-
-// The two tables' headers. The sweep's decode is the story's at that prompt
-// size — how the rate falls with depth — and the tasks' is the rate a client
-// sees (docs/specs/SERVE.md), so the two decode columns are named apart.
-var (
-	taskHeader = []string{"task", "decode t/s", "tokens"}
-	sizeHeader = []string{"size", "tokens", "prefill t/s", "ttft", "decode at depth t/s"}
-)
-
 // bench runs `cria bench [<id>] [flags]`: how fast a server that is already
 // running actually serves (docs/specs/SERVE.md).
 //
@@ -312,14 +298,14 @@ func describe(spec serve.BenchSpec) string {
 // (cli.go).
 func (a *app) benchProgress(step serve.BenchStep) {
 	if step.Warmup {
-		a.waiting("  warming up (unmeasured)…")
+		a.waiting("  %s…", format.BenchWarmup)
 		return
 	}
 	if step.Task != "" {
-		a.waiting("  %s, prompt %d/%d, round %d/%d…", step.Task, step.Prompt, step.Prompts, step.Round, step.Rounds)
+		a.waiting("  %s…", format.BenchTaskStep(step.Task, step.Prompt, step.Prompts, step.Round, step.Rounds))
 		return
 	}
-	a.waiting("  %d tokens (size %d/%d), run %d/%d…", step.Size, step.Nth, step.Sizes, step.Run, step.Runs)
+	a.waiting("  %s…", format.BenchSizeStep(step.Size, step.Nth, step.Sizes, step.Run, step.Runs))
 }
 
 // reportBench writes the human answer: what was measured, then each part's
@@ -342,7 +328,7 @@ func (a *app) reportBench(result serve.BenchResult) {
 // cell: why a kind lost requests, and how many of its samples had no rate.
 func (a *app) reportTasks(tasks []serve.BenchTask) {
 	a.printf("\n")
-	rows := [][]string{taskHeader}
+	rows := [][]string{format.BenchTaskHeader()}
 	for _, task := range tasks {
 		rows = append(rows, taskRow(task))
 	}
@@ -363,8 +349,7 @@ func (a *app) reportTasks(tasks []serve.BenchTask) {
 		// median, and the count says how much thinner the median is than the row
 		// suggests.
 		if left := task.LeftOut(); left > 0 {
-			a.note("the %s task left %d of its %d samples out of its rate: %s",
-				task.Kind, left, len(task.Samples), task.LeftOutWhy())
+			a.note("%s", format.BenchLeftOut(task.Kind, left, len(task.Samples), task.LeftOutWhy()))
 		}
 	}
 }
@@ -372,25 +357,18 @@ func (a *app) reportTasks(tasks []serve.BenchTask) {
 // taskRow is one kind's line: its median decode rate with the range of the
 // samples behind it, and the tokens they wrote.
 func taskRow(task serve.BenchTask) []string {
-	tokens := benchMissing
-	if len(task.Samples) > 0 {
-		tokens = fmt.Sprintf("%.0f", task.GenTokens)
+	return []string{
+		task.Kind,
+		format.BenchTaskRate(task.Median, task.Lowest, task.Highest, len(task.Samples)-task.LeftOut()),
+		format.BenchTaskTokens(task.GenTokens, len(task.Samples)),
 	}
-	if !task.Measured() {
-		return []string{task.Kind, benchMissing, tokens}
-	}
-	rate := fmt.Sprintf("%.1f", task.Median)
-	if len(task.Samples)-task.LeftOut() > 1 {
-		rate += fmt.Sprintf(" (%.1f–%.1f)", task.Lowest, task.Highest)
-	}
-	return []string{task.Kind, rate, tokens}
 }
 
 // reportSizes is the size table, one row per size, and the reason under any
 // size that has none.
 func (a *app) reportSizes(result serve.BenchResult) {
 	a.printf("\n")
-	rows := [][]string{sizeHeader}
+	rows := [][]string{format.BenchSizeHeader()}
 	for _, size := range result.Sizes {
 		rows = append(rows, benchRow(size))
 	}
@@ -431,7 +409,7 @@ func (a *app) reportSizes(result serve.BenchResult) {
 // the two rates with the spread of the runs behind each.
 func benchRow(size serve.BenchSize) []string {
 	if !size.Measured() {
-		return []string{strconv.Itoa(size.Tokens), benchMissing, benchMissing, benchMissing, benchMissing}
+		return []string{strconv.Itoa(size.Tokens), format.BenchMissing, format.BenchMissing, format.BenchMissing, format.BenchMissing}
 	}
 	return []string{
 		strconv.Itoa(size.Tokens),
@@ -460,7 +438,7 @@ func decoded(runs []serve.BenchRun) []serve.BenchRun {
 // numbers rather than by a claim about them.
 func spread(runs []serve.BenchRun, decimals int, of func(serve.BenchRun) float64) string {
 	if len(runs) == 0 {
-		return benchMissing
+		return format.BenchMissing
 	}
 	number := "%." + strconv.Itoa(decimals) + "f"
 
