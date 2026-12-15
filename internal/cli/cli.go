@@ -19,8 +19,10 @@ import (
 	"strings"
 	"time"
 
+	"cria/internal/backup"
 	"cria/internal/config"
 	"cria/internal/engine"
+	"cria/internal/hubcache"
 	"cria/internal/picks"
 	"cria/internal/procs"
 	"cria/internal/selfupdate"
@@ -41,7 +43,7 @@ const (
 // page presents it: the server lifecycle, then the config tree, then the two
 // generators, then the binary's own upkeep. Bare `cria` opens the TUI instead
 // of naming a subcommand.
-var subcommands = []string{"start", "stop", "status", "router", "validate", "bench", "list", "new", "edit", "docs", "wired-limit", "update"}
+var subcommands = []string{"start", "stop", "status", "router", "validate", "bench", "backup", "list", "new", "edit", "docs", "wired-limit", "update"}
 
 // The flags the surface has, all booleans (docs/specs/CLI.md). `cria new` takes
 // one per backend besides these; they are the engines' own ids rather than a
@@ -147,6 +149,12 @@ type app struct {
 	memoryMB   func() (int, error)                // the machine's memory; refuses off macOS
 	updater    func() updater                     // GitHub's releases and the binary on disk
 
+	// The hub cache and the backup folder: where the cache is, one walk of it,
+	// and what the folder check asks the operating system (backup.go).
+	cacheRoot  func() (string, error)
+	readCache  func(root string) (*hubcache.Cache, error)
+	backupDisk backup.Disk
+
 	// Which models the router holds, and the write that changes it. This store is
 	// the one piece of cria's state the CLI edits: inclusion is settled by a
 	// command rather than in a picker, so include and exclude are its writers
@@ -197,6 +205,9 @@ func newApp(tui func() error) *app {
 		saveRouterModels: saveRouterModels,
 		memoryMB:         physicalMemoryMB,
 		updater:          func() updater { return selfupdate.New() },
+		cacheRoot:        hubcache.Root,
+		readCache:        hubcache.Read,
+		backupDisk:       backup.SystemDisk(),
 		tui:              tui,
 		interrupts:       watchInterrupt,
 		poll:             waitPoll,
@@ -231,6 +242,8 @@ func (a *app) run(args []string, version string) int {
 		return a.validate(args[1:])
 	case "bench":
 		return a.bench(args[1:])
+	case "backup":
+		return a.backup(args[1:])
 	case "list":
 		return a.list(args[1:])
 	case "new":

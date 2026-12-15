@@ -27,6 +27,7 @@ SUBCOMMANDS
   validate <id> [picks]        prove the entry serves: swap it in, ask it for a completion, swap back
   bench [<id>] [flags]         measure a running server: decode on code and prose tasks,
                                then prefill and decode tokens/second per prompt size
+  backup                       the backup folder backup_dir names: what it holds, beside the cache
   list [--paths]               the entries the config tree declares
   new <id> [--llama|--mlx|--vllm|--splash]
                                scaffold an entry file and open your editor on it
