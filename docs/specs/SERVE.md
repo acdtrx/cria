@@ -528,15 +528,22 @@ across backends by construction:
   prompts the benches and qwen4-metal projects have measured with, so cria's
   numbers continue that history.
   - Each is one user message to `/v1/chat/completions`, streamed, with
-    `stream_options.include_usage`, `max_tokens` 600 and `seed` 1234; every
-    prompt is sent twice (two rounds), one request at a time.
+    `stream_options.include_usage`, `max_tokens` 600 and `seed` 1234; the
+    four are sent in order, then the four again (two rounds), one request at a
+    time, behind the bench's one warmup.
   - The chat endpoint is the one clients use, and the rate differs from a raw
     completion's under drafting: on the dev Mac the story gave Splash 46 tok/s
     on Qwen3.8-27B where these prompts had given 80–87 (2026-12-11 and -13).
   - Per kind, the result is the **median** of its samples' decode rates with
-    the lowest and highest beside it, and the tokens written. A sample with no
+    the lowest and highest beside it, and the tokens written (the mean of its
+    samples' `completion_tokens`). A sample with no
     decode window is left out and said so; a kind with no sample at all is a
     hole, as a size is.
+  - A request that fails is not sent again in the second round — what refused
+    it refuses it again — and the other prompts still run. A kind that lost
+    samples and kept some has a rate and carries the reason.
+  - An answer that ends before 600 tokens is an answer: the tokens written show
+    it, and there is no early-end note for tasks.
   - **Reasoning is output.** A thinking model streams its reasoning before its
     answer, in a delta field of its server's own (`reasoning_content` on
     llama-server, `reasoning` on mlx_lm.server). A chunk with text in `content`,

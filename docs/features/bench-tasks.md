@@ -36,8 +36,11 @@ Acceptance:
     request model, one user message holding the prompt unchanged, `stream` true,
     `stream_options.include_usage` true, `max_tokens` 600 and `seed` 1234, and
     no other sampling field;
-  - a default bench sends the warmup, then eight task requests (four prompts,
-    two rounds), then the sweep's requests, never two at once;
+  - a default bench sends the warmup, then eight task requests (the four
+    prompts in order, then the four again), then the sweep's requests, never
+    two at once;
+  - a prompt whose first request failed is not sent in the second round, and
+    the other prompts are;
   - the sweep's requests are what they were: `/v1/completions`, no seed.
 - Stream tests:
   - a stream whose first chunks carry text only in `delta.reasoning_content`,
@@ -51,8 +54,11 @@ Acceptance:
 - Result tests:
   - four samples of a kind at known rates report their median, lowest and
     highest;
-  - a sample with no decode window is left out of the median and the result
-    says so;
+  - four samples of a kind report the mean of their tokens written;
+  - a sample with no decode window is left out of the median; the result counts
+    it, and the CLI prints the kind and how many were left out;
+  - a kind that lost one prompt's samples reports the median of the rest and
+    carries the reason;
   - a kind whose every request failed has no rate and carries the reason; the
     other kind and the sweep are still measured, and the bench reports failed.
 - CLI tests:
@@ -71,15 +77,17 @@ Acceptance:
 - Live, when the user clears it and on the machine they name, against one
   llama server, one Splash server and one mlx server: `cria bench <id> --only
   tasks` prints a rate for both kinds, and `cria bench <id>` prints both tables.
-  On a thinking model the reported tokens are 600 or the model's own stop, not
-  the answer's alone.
+  On a thinking model whose stream carries reasoning deltas, the task row
+  shows a rate, and its tokens are 600 unless the model stopped by itself.
 
 ### 2. The bench pane shows the tasks
 
 Acceptance:
-- TUI tests: a bench started from the pane runs both parts; its log entry shows
-  the task table above the size table; a kind that was not measured shows its
-  reason; the progress line names the task and the round while the tasks run.
+- TUI tests: the spec the pane hands to the bench asks for both parts with the
+  default sweep; its log entry shows the task table above the size table; a
+  kind that was not measured shows its reason, and samples left out are
+  counted; the progress line names the task and the round while the tasks run;
+  the notice a bench ends with names the kinds and sizes not measured.
 - Live, when the user clears it: a bench from the pane against a running server
   ends with both tables in the log.
 
