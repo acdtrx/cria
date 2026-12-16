@@ -24,7 +24,7 @@ func underRepo(dir, rel string) (string, error) {
 	if !plainPath(rel) {
 		return "", fmt.Errorf("%q is not a plain relative path", rel)
 	}
-	parts := strings.Split(rel, "/")
+	parts := splitPath(rel)
 	path := dir
 	for i, part := range parts {
 		path = filepath.Join(path, part)
@@ -42,3 +42,6 @@ func underRepo(dir, rel string) (string, error) {
 	}
 	return path, nil
 }
+
+// splitPath is a plain relative path's elements.
+func splitPath(rel string) []string { return strings.Split(rel, "/") }
