@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"cria/internal/format"
 	"cria/internal/hubcache"
 )
 
@@ -168,10 +169,10 @@ func TestTheOnlyCopyIsNamed(t *testing.T) {
 		target DeleteTarget
 		want   []string
 	}{
-		{flashTarget(DeleteCurrent, "Q4_K_M", revNew), []string{"org/Flash-GGUF:Q4_K_M at " + shortRev(revNew)}},
-		{flashTarget(DeleteOlder, "Q8_0", revOld), []string{"org/Flash-GGUF:Q8_0 at " + shortRev(revOld)}},
+		{flashTarget(DeleteCurrent, "Q4_K_M", revNew), []string{"org/Flash-GGUF:Q4_K_M at " + format.ShortRevision(revNew)}},
+		{flashTarget(DeleteOlder, "Q8_0", revOld), []string{"org/Flash-GGUF:Q8_0 at " + format.ShortRevision(revOld)}},
 		{DeleteTarget{Repo: "org/Flash-GGUF", Type: hubcache.RepoModel, Kind: DeleteRepo},
-			[]string{"org/Flash-GGUF:Q4_K_M at " + shortRev(revNew), "org/Flash-GGUF:Q8_0 at " + shortRev(revOld)}},
+			[]string{"org/Flash-GGUF:Q4_K_M at " + format.ShortRevision(revNew), "org/Flash-GGUF:Q8_0 at " + format.ShortRevision(revOld)}},
 	} {
 		if only := w.planDelete(test.target).Only; !slices.Equal(only, test.want) {
 			t.Errorf("%s: the plan names %q as the only copy, want %q", test.target, only, test.want)
@@ -438,7 +439,7 @@ func TestTheOnlyCopyIsJudgedOnTheCacheAsItIsNow(t *testing.T) {
 	}
 
 	w.deleteFromCache("org/Flash-GGUF", "Q4_K_M")
-	if only := w.planDelete(target).Only; !slices.Equal(only, []string{"org/Flash-GGUF:Q4_K_M at " + shortRev(revNew)}) {
+	if only := w.planDelete(target).Only; !slices.Equal(only, []string{"org/Flash-GGUF:Q4_K_M at " + format.ShortRevision(revNew)}) {
 		t.Errorf("after the cache's copy went the plan names %q as the only copy", only)
 	}
 }

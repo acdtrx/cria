@@ -121,7 +121,7 @@ func restoreRefusal(unit *Item, cached *hubcache.Repo) string {
 	}
 	if current, found := cached.Current(unit.Label); found && current.Revision != "" && current.Revision != unit.Current.Revision {
 		return fmt.Sprintf("the cache holds it at revision %s, and the backup's copy is %s: restored files would land as superseded copies no server reads; delete the cached one first to restore the backup's",
-			shortRev(current.Revision), shortRev(unit.Current.Revision))
+			format.ShortRevision(current.Revision), format.ShortRevision(unit.Current.Revision))
 	}
 	return ""
 }
@@ -136,9 +136,9 @@ func uncounted(held Copy) string {
 	}
 	switch {
 	case len(bad) > 0:
-		return fmt.Sprintf("its copy at %s does not count: %s", shortRev(held.Revision), strings.Join(bad, ", "))
+		return fmt.Sprintf("its copy at %s does not count: %s", format.ShortRevision(held.Revision), strings.Join(bad, ", "))
 	case !held.Complete:
-		return fmt.Sprintf("its copy at %s is missing shards of a series", shortRev(held.Revision))
+		return fmt.Sprintf("its copy at %s is missing shards of a series", format.ShortRevision(held.Revision))
 	}
 	return ""
 }
@@ -156,8 +156,6 @@ func servedFrom(served []hubcache.Served, id string, repoType hubcache.RepoType)
 	}
 	return ""
 }
-
-func shortRev(rev string) string { return rev[:min(8, len(rev))] }
 
 // repoDirName is the folder the cache and the backup both name a repository by.
 func repoDirName(id string, repoType hubcache.RepoType) string {

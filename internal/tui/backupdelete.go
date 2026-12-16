@@ -304,6 +304,6 @@ func unitWords(folder *backup.Folder, cached *hubcache.Repo, label string) (stri
 	if !backed {
 		return "no verified copy of the current copy is in the backup", false
 	}
-	return "a verified copy of the current copy is in the backup: revision " + shortRevision(held.Revision) +
+	return "a verified copy of the current copy is in the backup: revision " + format.ShortRevision(held.Revision) +
 		detailSeparator + "verified " + day(held.Verified.Local()), true
 }

@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"cria/internal/format"
 	"cria/internal/hubcache"
 )
 
@@ -286,7 +287,7 @@ func unitBytes(repo *hubcache.Repo, label string) int64 {
 func notWhole(current hubcache.CurrentUnit) string {
 	if current.Spread {
 		return fmt.Sprintf("the cache holds files of it that its current revision %s does not name (%s), so cria cannot tell which copy of it is the model; %s",
-			shortRev(current.Revision), leftOutNames(current), refetchWords)
+			format.ShortRevision(current.Revision), leftOutNames(current), refetchWords)
 	}
 	return "it is incomplete in the cache; wait for the download, or delete the unfinished copy"
 }

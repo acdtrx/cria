@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"sort"
-	"strings"
 
 	"cria/internal/backup"
 	"cria/internal/format"
@@ -177,7 +176,7 @@ func repoRows(folder *backup.Folder, cached *hubcache.Repo, kept *backup.Repo) [
 			}
 			note := verifiedWords(held)
 			if i > 0 {
-				note = "older copy " + shortRevision(held.Revision) + ", " + note
+				note = "older copy " + format.ShortRevision(held.Revision) + ", " + note
 			}
 			rows = append(rows, []string{unitRef(kept.ID, kept.Type, label), format.Bytes(held.Bytes), "backup", note})
 		}
@@ -240,12 +239,4 @@ func unitRef(id string, repoType hubcache.RepoType, label string) string {
 		id = string(repoType) + "s/" + id
 	}
 	return format.HubReference(id, label)
-}
-
-// shortRevision is a revision at the length people read commits at.
-func shortRevision(revision string) string {
-	if len(revision) > 8 {
-		return revision[:8]
-	}
-	return strings.TrimSpace(revision)
 }

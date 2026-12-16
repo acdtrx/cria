@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	"cria/internal/format"
 	"cria/internal/hubcache"
 )
 
@@ -48,9 +49,9 @@ func (t DeleteTarget) String() string {
 	ref := Target{Repo: t.Repo, Type: t.Type, Label: t.Label}.Ref()
 	switch t.Kind {
 	case DeleteCurrent:
-		return "the backup's copy of " + ref + " at " + shortRev(t.Revision)
+		return "the backup's copy of " + ref + " at " + format.ShortRevision(t.Revision)
 	case DeleteOlder:
-		return "the backup's older copy of " + ref + " at " + shortRev(t.Revision)
+		return "the backup's older copy of " + ref + " at " + format.ShortRevision(t.Revision)
 	}
 	return "the backup of " + Target{Repo: t.Repo, Type: t.Type}.Ref()
 }
@@ -299,9 +300,9 @@ func takenRecords(repoDir string, m *manifest, records []keptRecord, target Dele
 	case unit == nil:
 		return nil, fmt.Errorf("the backup holds no %s", ref)
 	case target.Kind == DeleteCurrent && unit.Current.Revision != target.Revision:
-		return nil, fmt.Errorf("the backup's current copy of %s is at %s, not %s", ref, shortRev(unit.Current.Revision), shortRev(target.Revision))
+		return nil, fmt.Errorf("the backup's current copy of %s is at %s, not %s", ref, format.ShortRevision(unit.Current.Revision), format.ShortRevision(target.Revision))
 	case target.Kind == DeleteOlder && !slices.ContainsFunc(unit.Older, func(c Copy) bool { return c.Revision == target.Revision }):
-		return nil, fmt.Errorf("the backup holds no older copy of %s at %s", ref, shortRev(target.Revision))
+		return nil, fmt.Errorf("the backup holds no older copy of %s at %s", ref, format.ShortRevision(target.Revision))
 	}
 	for _, r := range records {
 		if r.rev != target.Revision {
@@ -369,7 +370,7 @@ func onlyCopies(repoDir string, m *manifest, target DeleteTarget, cache *hubcach
 				}
 			}
 			ref := Target{Repo: target.Repo, Type: target.Type, Label: unit.Label}.Ref()
-			only = append(only, ref+" at "+shortRev(held.Revision))
+			only = append(only, ref+" at "+format.ShortRevision(held.Revision))
 		}
 	}
 	return only

@@ -295,7 +295,7 @@ func (m model) backupRowFacts(listed backupRow, paint rowPaint) string {
 			indent += itemIndent
 		}
 		facts = append(facts, paint.pad(indent)+paint.quiet().Render(
-			"older copy"+detailSeparator+shortRevision(listed.older.Revision)+detailSeparator+verifiedDay(*listed.older)))
+			"older copy"+detailSeparator+format.ShortRevision(listed.older.Revision)+detailSeparator+verifiedDay(*listed.older)))
 	default:
 		facts = append(facts, paint.name().Render(listed.repo.ID))
 		if listed.repo.Err != nil {
@@ -396,7 +396,7 @@ func (m model) backupDetailLines(inner, capacity int) []string {
 	}
 	detail.add("revision", held.Revision, factStyle)
 	if selected.older != nil {
-		detail.add("copy", "an older copy — the current one is "+shortRevision(selected.item.Current.Revision), quietStyle)
+		detail.add("copy", "an older copy — the current one is "+format.ShortRevision(selected.item.Current.Revision), quietStyle)
 	}
 	detail.add("size", format.Bytes(held.Bytes), sizeStyle)
 	if held.Complete {
@@ -430,7 +430,7 @@ func (m model) cacheWords(repo *backup.Repo, label string, held backup.Copy) str
 	case revision == held.Revision:
 		return "the cache holds this copy"
 	}
-	return "the cache holds revision " + shortRevision(revision)
+	return "the cache holds revision " + format.ShortRevision(revision)
 }
 
 // verifiedDay is when a copy was verified, at a list row's resolution, or why it
@@ -440,14 +440,6 @@ func verifiedDay(held backup.Copy) string {
 		return "incomplete"
 	}
 	return day(held.Verified.Local())
-}
-
-// shortRevision is a revision at the length people read commits at.
-func shortRevision(revision string) string {
-	if len(revision) > 8 {
-		return revision[:8]
-	}
-	return revision
 }
 
 // backedCopy is the folder's complete, verified copy of one cache row's unit,

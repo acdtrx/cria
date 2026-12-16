@@ -51,3 +51,16 @@ func TestPicks(t *testing.T) {
 		}
 	}
 }
+
+func TestShortRevision(t *testing.T) {
+	for in, want := range map[string]string{
+		"0123456789abcdef": "01234567",
+		"0123456789ab\n":   "01234567",
+		"a1a1\n":           "a1a1",
+		"":                 "",
+	} {
+		if got := ShortRevision(in); got != want {
+			t.Errorf("ShortRevision(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

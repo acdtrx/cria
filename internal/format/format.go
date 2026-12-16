@@ -42,6 +42,16 @@ func HubReference(repo, quant string) string {
 	return repo + ":" + quant
 }
 
+// ShortRevision is a revision at the length people read commits at: its first
+// eight characters, without the newline a ref file ends in.
+func ShortRevision(revision string) string {
+	revision = strings.TrimSpace(revision)
+	if len(revision) > 8 {
+		return revision[:8]
+	}
+	return revision
+}
+
 // Picks spells the combination a launch was composed from the way
 // `cria start <id> choice=option` takes it — `quant=q6 layout=coding` — so what
 // a status names is what reproduces it: one vocabulary across the CLI's block,

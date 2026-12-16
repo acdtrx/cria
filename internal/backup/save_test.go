@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"cria/internal/format"
 	"cria/internal/hubcache"
 )
 
@@ -753,7 +754,7 @@ func TestAHalfFetchedRepositoryIsNotBackedUpAsItsConfig(t *testing.T) {
 	repo.small(revNew, "config.json", []byte(`{"v": 2}`))
 
 	cache := w.cachedNow()
-	if _, err := ResolveBackup(cache, []string{"org/Weights"}); err == nil || !strings.Contains(err.Error(), "its current revision "+shortRev(revNew)+" does not name (model.safetensors)") {
+	if _, err := ResolveBackup(cache, []string{"org/Weights"}); err == nil || !strings.Contains(err.Error(), "its current revision "+format.ShortRevision(revNew)+" does not name (model.safetensors)") {
 		t.Errorf("the half-fetched repository resolved as %v, want a refusal", err)
 	}
 	if all := ResolveAll(cache, readFolder(t, w.folderTree)); len(all) != 0 {
