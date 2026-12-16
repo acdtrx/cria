@@ -137,6 +137,21 @@ Group entries under headings as themes emerge.
   if something is wrong.) Revisit trigger: the next time an mlx entry is
   started — run `cria bench <id> --only tasks`, then the full bench, and check
   that both kinds report a rate.
+- **The bench against a very slow server.** Seen by the benches session on
+  chunky with DeepSeek-V4.1-Flash-1214 Q4, prefill under 12 tok/s (noted
+  2026-12-16; reported, not reproduced here):
+  - A request that hits the bench's 15-minute limit is dropped by cria, but
+    llama-server went on processing it for 9 more minutes. A bench started
+    right after queues behind it and times that work as its own. cria neither
+    waits for the server to go idle nor says so.
+  - The warmup's failure is ignored by design, so when the warmup itself times
+    out the tasks run behind a request the server is still working on.
+  - A task sample carries no prefill or time-to-first-token, in the table or in
+    `--json`; on a server this slow that is what one wants to know, and it had
+    to be read from the server log.
+
+  Revisit trigger: the next bench of a model whose prefill is under about
+  30 tok/s, or a bench number that only makes sense as two requests overlapping.
 
 ## Cache view (orphans)
 
