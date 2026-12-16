@@ -190,6 +190,9 @@ func (a *app) awaitJob(jobs backupJobs) int {
 		if err != nil {
 			return a.fail("backup: %v", err)
 		}
+		if !status.Running && status.Job == nil {
+			return a.fail("backup: the job's record is gone; cria backup says what the folder holds now")
+		}
 		// The job holds its lock from the moment it is spawned, so a free lock
 		// is a job that ended — with its outcome, or interrupted without one.
 		if !status.Running && status.Job != nil {
