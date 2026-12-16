@@ -279,7 +279,9 @@ does not import it.
 **A delete from the backup → the folder.** Short work, so not a job: the TUI runs
 it off its UI thread, in two steps as a cache delete is. `Jobs.PlanDelete` reads
 the repository's manifest from the share and names the records that go, the files
-no remaining record points at and the copies the cache does not hold whole.
+no remaining record points at — by name, folded case or the file itself — and,
+walking the cache itself rather than trusting the frame's last walk, the copies the
+cache does not hold whole.
 `Jobs.Delete` takes `backup/delete.lock`, then `job.lock` shared — no job can start
 while it writes, and a status reader, which asks the lock shared too, still reads
 no job running — reads the manifest again and refuses when the plan no longer
