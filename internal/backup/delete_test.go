@@ -443,3 +443,64 @@ func TestTheOnlyCopyIsJudgedOnTheCacheAsItIsNow(t *testing.T) {
 		t.Errorf("after the cache's copy went the plan names %q as the only copy", only)
 	}
 }
+
+// A remaining record whose file cria cannot look at — reached through a linked
+// folder, or under a folder it may not read — may be the very file the delete
+// plans under another name: the delete refuses, naming it, and removes nothing.
+func TestADeleteRefusesWhenARemainingRecordCannotBeLookedAt(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		bend   func(t *testing.T, held *repoFolder, current map[string]any)
+		undo   func(held *repoFolder)
+		reason string
+	}{
+		{"a linked folder", func(t *testing.T, held *repoFolder, current map[string]any) {
+			if err := os.Symlink(revOld, filepath.Join(held.dir, filesDir, revMain)); err != nil {
+				t.Fatal(err)
+			}
+			current["nas_rel"] = filesDir + "/" + revMain + "/" + q4File
+		}, func(*repoFolder) {}, "link"},
+		{"an unreadable folder", func(t *testing.T, held *repoFolder, current map[string]any) {
+			if os.Geteuid() == 0 {
+				t.Skip("root reads a folder whatever its mode")
+			}
+			current["nas_rel"] = filesDir + "/" + revMain + "/" + q4File
+			dir := filepath.Join(held.dir, filesDir, revMain)
+			write(t, filepath.Join(dir, q4File), content(q4File, 1500))
+			if err := os.Chmod(dir, 0); err != nil {
+				t.Fatal(err)
+			}
+		}, func(held *repoFolder) { _ = os.Chmod(filepath.Join(held.dir, filesDir, revMain), 0o755) }, "permission denied"},
+		// A malformed record is never looked at as a copy, yet keeps its file all
+		// the same: the unreadable folder refuses the delete through it too.
+		{"an unreadable folder, by a malformed record", func(t *testing.T, held *repoFolder, current map[string]any) {
+			if os.Geteuid() == 0 {
+				t.Skip("root reads a folder whatever its mode")
+			}
+			current["nas_rel"], current["verified"] = filesDir+"/"+revMain+"/"+q4File, "last tuesday"
+			dir := filepath.Join(held.dir, filesDir, revMain)
+			write(t, filepath.Join(dir, q4File), content(q4File, 1500))
+			if err := os.Chmod(dir, 0); err != nil {
+				t.Fatal(err)
+			}
+		}, func(held *repoFolder) { _ = os.Chmod(filepath.Join(held.dir, filesDir, revMain), 0o755) }, "permission denied"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			w := newJobWorld(t)
+			held := w.repo(flashRepo, criaFormat).main(revNew)
+			older := held.kept(revOld, q4File, 1500, verifiedEarly)
+			current := held.alias(revNew, q4File, older)
+			test.bend(t, held, current)
+			defer test.undo(held)
+			held.save()
+
+			_, err := w.jobs().PlanDelete(context.Background(), w.Dir, w.Cache, flashTarget(DeleteOlder, "Q4_K_M", revOld))
+			if err == nil || !strings.Contains(err.Error(), "cannot look at") || !strings.Contains(err.Error(), revMain+"/"+q4File) || !strings.Contains(err.Error(), test.reason) {
+				t.Errorf("the plan: %v, want a refusal naming the record it cannot look at", err)
+			}
+			if _, err := os.Lstat(filepath.Join(held.dir, filesDir, revOld, q4File)); err != nil {
+				t.Errorf("the planned file went: %v", err)
+			}
+		})
+	}
+}

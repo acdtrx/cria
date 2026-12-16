@@ -186,17 +186,20 @@ func planDelete(repoDir string, m *manifest, target DeleteTarget) (*DeletePlan, 
 	}
 
 	plan := &DeletePlan{Target: target, RepoDir: repoDir}
-	var remaining []string
+	var remaining []record
 	for at, r := range m.records {
 		if taken[at] {
 			plan.Records = append(plan.Records, r.rev+"/"+r.path)
 			continue
 		}
-		remaining = append(remaining, r.claims)
+		remaining = append(remaining, r)
 	}
 	plan.Whole = len(plan.Records) == len(m.records)
 
-	claimed := claimsOf(repoDir, remaining)
+	claimed, err := claimsOf(repoDir, remaining)
+	if err != nil {
+		return nil, err
+	}
 	files := map[string]bool{}
 	for at, r := range m.records {
 		if taken[at] && r.claims != "" && !claimed.names(repoDir, r.claims) {
@@ -236,26 +239,40 @@ func planDelete(repoDir string, m *manifest, target DeleteTarget) (*DeletePlan, 
 // folded, and by the files themselves. Two names are one file wherever the
 // folder's disk says so — a share that folds case, or Unicode form, or a hard
 // link — and a file any remaining record reaches by any of its names stays.
+// A remaining record whose file cria cannot look at — a link on its way, a
+// folder it may not read — might reach a planned file under another name, so it
+// refuses the delete, naming the record: keeping the file would leave a delete
+// that reads as done and is not, removing it might lose the record's only copy.
 type claims struct {
 	exact  map[string]bool
 	folded map[string]bool
 	files  []fs.FileInfo
 }
 
-func claimsOf(repoDir string, locations []string) claims {
+func claimsOf(repoDir string, remaining []record) (claims, error) {
 	c := claims{exact: map[string]bool{}, folded: map[string]bool{}}
-	for _, location := range locations {
+	for _, r := range remaining {
+		location := r.claims
 		if location == "" || c.exact[location] {
 			continue
 		}
 		c.exact[location], c.folded[strings.ToLower(location)] = true, true
-		if at, err := underRepo(repoDir, location); err == nil {
-			if info, err := os.Lstat(at); err == nil && info.Mode().IsRegular() {
-				c.files = append(c.files, info)
-			}
+		at, err := underRepo(repoDir, location)
+		var info fs.FileInfo
+		if err == nil {
+			info, err = os.Lstat(at)
+		}
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
+			return claims{}, fmt.Errorf("the record of %s at %s, which stays, names %s, and cria cannot look at it (%v), so it cannot tell whether that is a file this delete would remove; nothing is deleted",
+				r.path, format.ShortRevision(r.rev), location, err)
+		case info.Mode().IsRegular():
+			c.files = append(c.files, info)
 		}
 	}
-	return c
+	return c, nil
 }
 
 // names says whether location is a file a remaining record points at, under
