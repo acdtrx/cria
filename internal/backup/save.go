@@ -34,7 +34,6 @@ type step struct {
 	file hubcache.File
 	ref  string // the SHA-256 the cache names the file by, when it has one
 	blob string // the name of its blob in the repository's blobs/, when it has one
-	twin bool   // a verified copy of its content is already in the folder
 	skip bool   // this very file is already kept and verified
 }
 
@@ -70,18 +69,27 @@ func (st *jobState) backupTarget(t *Target) error {
 		return err
 	}
 
+	// What the room is needed for: the bytes still to copy. A file whose content
+	// is kept already — in the folder, or by a file before it in this target —
+	// copies nothing, and a copy being continued only what the copier will not
+	// keep of it.
 	steps := make([]step, 0, len(files))
 	var need int64
+	planned := map[string]bool{}
 	for _, file := range files {
 		s := step{file: file}
 		s.ref, s.blob = cacheNames(repo, file)
+		held := false
 		if at := m.find(revision, file.Name); at >= 0 && st.holds(dir, m.records[at], file.Bytes, s.ref) {
-			s.skip = true
+			s.skip, held = true, true
 		} else if s.ref != "" {
-			s.twin = st.twinOf(dir, m, s.ref, file.Bytes) >= 0
+			held = planned[s.ref] || st.twinOf(dir, m, s.ref, file.Bytes) >= 0
 		}
-		if !s.skip && !s.twin {
-			need += file.Bytes
+		if !held {
+			need += file.Bytes - st.continued(dir, revision, file)
+		}
+		if s.ref != "" {
+			planned[s.ref] = true
 		}
 		steps = append(steps, s)
 	}
@@ -273,6 +281,19 @@ func (st *jobState) holds(dir string, r record, size int64, sum string) bool {
 	}
 	info, err := os.Lstat(at)
 	return err == nil && info.Mode().IsRegular() && info.Size() == r.size
+}
+
+// continued is how much of an unfinished copy of the file the copier will keep.
+func (st *jobState) continued(dir, revision string, file hubcache.File) int64 {
+	at, err := underRepo(dir, partialDir+"/"+revision+"/"+file.Name)
+	if err != nil {
+		return 0
+	}
+	info, err := os.Lstat(at)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > file.Bytes {
+		return 0
+	}
+	return resumeFrom(info.Size(), st.runner.rewindBytes(), st.runner.chunkSize())
 }
 
 // twinOf is the record whose verified content is the file named by sum, or -1:

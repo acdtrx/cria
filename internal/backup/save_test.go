@@ -583,3 +583,46 @@ func TestANoOpBackupLeavesAScriptManifestAsItIs(t *testing.T) {
 		t.Errorf("a backup of what the script already kept rewrote the folder:\nbefore %v\nafter  %v", before, after)
 	}
 }
+
+// The room a backup needs is what it still has to copy: content already kept
+// counts nothing — in the folder, or earlier in the same target — and a copy
+// being continued counts only what the copier will not keep of it.
+func TestTheRoomCheckCountsOnlyWhatIsLeftToCopy(t *testing.T) {
+	t.Run("a continued copy", func(t *testing.T) {
+		w := newJobWorld(t)
+		data := w.cached("models--org--Flash-GGUF").main(revNew).file(revNew, "Flash-Q4_K_M.gguf", 8192)
+		write(t, filepath.Join(w.Dir, "models--org--Flash-GGUF", partialDir, revNew, "Flash-Q4_K_M.gguf"), data[:7000])
+		w.runner.rewind = 2048
+		// 7000 bytes, back 2048, from a whole KiB: 4 KiB kept, 4 KiB to copy.
+		w.free.Store(roomToSpare + 4096)
+		if job := w.backup("org/Flash-GGUF:Q4_K_M"); job.Outcome != Succeeded {
+			t.Errorf("a continued copy that fits ended %s:\n%s", job.Outcome, outcomes(job))
+		}
+	})
+	t.Run("content already in the folder", func(t *testing.T) {
+		w := newJobWorld(t)
+		repo := w.cached("models--org--Flash-GGUF").main(revOld)
+		shard := repo.file(revOld, "Flash-Q8_0-00001-of-00002.gguf", 5000)
+		repo.file(revOld, "Flash-Q8_0-00002-of-00002.gguf", 3000)
+		if job := w.backup("org/Flash-GGUF:Q8_0"); job.Outcome != Succeeded {
+			t.Fatal(outcomes(job))
+		}
+		repo.same(revNew, "Flash-Q8_0-00001-of-00002.gguf", shard)
+		repo.file(revNew, "Flash-Q8_0-00002-of-00002.gguf", 3100)
+		repo.main(revNew)
+		w.free.Store(roomToSpare + 3100)
+		if job := w.backup("org/Flash-GGUF:Q8_0"); job.Outcome != Succeeded {
+			t.Errorf("an update with room for what changed ended %s:\n%s", job.Outcome, outcomes(job))
+		}
+	})
+	t.Run("the same content twice in one target", func(t *testing.T) {
+		w := newJobWorld(t)
+		repo := w.cached("models--org--Flash-4bit").main(revNew)
+		data := repo.file(revNew, "model.safetensors", 4000)
+		repo.same(revNew, "copy/model.safetensors", data)
+		w.free.Store(roomToSpare + 4000)
+		if job := w.backup("org/Flash-4bit"); job.Outcome != Succeeded {
+			t.Errorf("a target holding one content twice, with room for it once, ended %s:\n%s", job.Outcome, outcomes(job))
+		}
+	})
+}

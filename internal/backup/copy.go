@@ -50,9 +50,7 @@ func (c copier) run() error {
 	case !info.Mode().IsRegular():
 		return fmt.Errorf("something that is not an unfinished copy is in the way: %s", c.dst)
 	case info.Size() <= c.size:
-		// Continued from a whole MiB — a whole chunk, where chunks are smaller.
-		align := int64(min(mib, c.chunk))
-		done = max(0, info.Size()-c.back) / align * align
+		done = resumeFrom(info.Size(), c.back, c.chunk)
 	}
 	if c.resumed != nil {
 		c.resumed(done)
@@ -119,6 +117,13 @@ func (c copier) run() error {
 		return fmt.Errorf("the copy is not %d bytes after writing it", c.size)
 	}
 	return nil
+}
+
+// resumeFrom is where a copy continues one that got to have bytes: back from
+// its end, from a whole MiB — a whole chunk, where chunks are smaller.
+func resumeFrom(have, back int64, chunk int) int64 {
+	align := int64(min(mib, chunk))
+	return max(0, have-back) / align * align
 }
 
 // readBack is the SHA-256 of a file as the disk holds it: past the file cache
