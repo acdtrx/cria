@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -133,8 +134,12 @@ func TestAScriptBackupIsRestoredIntoTheRepositorysOwnBlobs(t *testing.T) {
 	script.kept(revOld, "Flash-Q4_K_M.gguf", 2000, verifiedEarly)
 	script.save()
 
+	folder := snapshotTree(t, w.Dir)
 	if job := w.restore("org/Flash-GGUF:Q4_K_M"); job.Outcome != Succeeded {
 		t.Fatalf("the restore ended %s:\n%s", job.Outcome, outcomes(job))
+	}
+	if after := snapshotTree(t, w.Dir); !reflect.DeepEqual(folder, after) {
+		t.Errorf("the restore changed the script's folder:\nbefore %v\nafter  %v", folder, after)
 	}
 	repo, found := w.cachedRepoOf("org/Flash-GGUF")
 	if !found {
@@ -513,5 +518,41 @@ func TestABlobNameThatIsAnotherHashDoesNotCount(t *testing.T) {
 	q4 := itemIn(t, repoIn(t, readFolder(t, w.folderTree), "org/Flash-GGUF"), "Q4_K_M")
 	if q4.Current.Complete || !strings.Contains(q4.Current.Records[0].Problem, "blob") {
 		t.Errorf("a record naming another hash as its blob reads %+v, want it not to count", q4.Current)
+	}
+}
+
+// A file deep in the snapshot, under a git blob's 40-digit name, is restored
+// with a link as deep as its path: the walk reads the repository complete, and
+// cria's own delete removes it clean.
+func TestANestedFileIsRestoredLikeADownloadedOne(t *testing.T) {
+	w := newJobWorld(t)
+	held := w.repo("models--org--Nested", criaFormat).main(revNew)
+	held.kept(revNew, "model.safetensors", 4000, verifiedEarly)
+	notes := held.kept(revNew, "sub/dir/notes.json", 30, verifiedEarly)
+	gitBlob := strings.Repeat("c4", 20)
+	notes["blob"] = gitBlob
+	held.save()
+
+	if job := w.restore("org/Nested"); job.Outcome != Succeeded {
+		t.Fatalf("the restore ended %s:\n%s", job.Outcome, outcomes(job))
+	}
+	repo, found := w.cachedRepoOf("org/Nested")
+	if !found {
+		t.Fatal("the cache does not hold the restored repository")
+	}
+	if current, _ := repo.Current(""); !repo.Complete || !current.Whole || len(current.Files) != 2 {
+		t.Errorf("the restored repository reads complete %v, current %+v", repo.Complete, current)
+	}
+	link := filepath.Join(repo.Dir, "snapshots", revNew, "sub", "dir", "notes.json")
+	if target, err := os.Readlink(link); err != nil || target != "../../../../blobs/"+gitBlob {
+		t.Errorf("the nested file links to %q (%v)", target, err)
+	}
+	if data, err := os.ReadFile(link); err != nil || !bytes.Equal(data, content("sub/dir/notes.json", 30)) {
+		t.Errorf("the nested file reads wrong through its link: %v", err)
+	}
+
+	w.deleteFromCache("org/Nested", "")
+	if _, err := os.Lstat(repo.Dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("deleting the restored repository left %s: %v", repo.Dir, err)
 	}
 }
