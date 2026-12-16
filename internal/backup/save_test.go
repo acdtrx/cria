@@ -501,3 +501,65 @@ func sameSet(a, b []string) bool {
 	}
 	return true
 }
+
+// A file whose content is already kept gets a record pointing at that very
+// content, found as its step runs: the steps before it move the records, and a
+// twin taken from the plan pointed at whatever record had moved into its place.
+// The reviewer's case: [0] the new revision's first shard, never verified and
+// with no file; [1] the old revision's second shard, verified; [2] another old
+// file of the same size, verified. Copying the first shard replaces record [0],
+// and the second shard's record must still point at the second shard.
+func TestATwinIsTheRecordOfTheSameContent(t *testing.T) {
+	w := newJobWorld(t)
+	const first, second = "Flash-Q8_0-00001-of-00002.gguf", "Flash-Q8_0-00002-of-00002.gguf"
+	repo := w.cached("models--org--Flash-GGUF").main(revNew)
+	shard1 := repo.file(revNew, first, 5000)
+	repo.same(revNew, second, content(second, 3000))
+
+	kept := w.repo("models--org--Flash-GGUF", criaFormat).main(revNew)
+	kept.record(revNew, first, shard1, filesDir+"/"+revNew+"/"+first, "")
+	kept.kept(revOld, second, 3000, verifiedEarly)
+	kept.kept(revOld, "notes.bin", 3000, verifiedEarly)
+	kept.save()
+
+	if job := w.backup("org/Flash-GGUF:Q8_0"); job.Outcome != Succeeded {
+		t.Fatalf("the backup ended %s:\n%s", job.Outcome, outcomes(job))
+	}
+	q8 := itemIn(t, repoIn(t, readFolder(t, w.folderTree), "org/Flash-GGUF"), "Q8_0")
+	if q8.Current.Revision != revNew || !q8.Current.Complete {
+		t.Fatalf("the quant reads %+v, want it whole at the new revision", q8.Current)
+	}
+	for _, r := range q8.Current.Records {
+		if r.Path == second && r.Location != filesDir+"/"+revOld+"/"+second {
+			t.Errorf("the second shard's record points at %s, want the file of its own content", r.Location)
+		}
+	}
+}
+
+// Two files of one target with the same content are kept once: the second
+// finds the first, copied earlier in the same target, as its twin.
+func TestTwinsInsideOneTargetAreKeptOnce(t *testing.T) {
+	w := newJobWorld(t)
+	repo := w.cached("models--org--Flash-4bit").main(revNew)
+	data := repo.file(revNew, "model.safetensors", 4000)
+	repo.same(revNew, "copy/model.safetensors", data)
+	repo.small(revNew, "config.json", []byte(`{"quantization": {"bits": 4}}`))
+
+	if job := w.backup("org/Flash-4bit"); job.Outcome != Succeeded {
+		t.Fatalf("the backup ended %s:\n%s", job.Outcome, outcomes(job))
+	}
+	kept := filesUnder(t, filepath.Join(w.Dir, "models--org--Flash-4bit", filesDir))
+	copies := 0
+	for _, sum := range kept {
+		if sum == sha(data) {
+			copies++
+		}
+	}
+	if copies != 1 {
+		t.Errorf("files/ holds %d copies of the one content, want 1: %v", copies, kept)
+	}
+	read := repoIn(t, readFolder(t, w.folderTree), "org/Flash-4bit")
+	if !read.Items[0].Current.Complete || len(read.Items[0].Current.Records) != 3 {
+		t.Errorf("the repository reads %+v, want all three files recorded and whole", read.Items[0].Current)
+	}
+}

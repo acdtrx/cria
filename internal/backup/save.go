@@ -34,7 +34,7 @@ type step struct {
 	file hubcache.File
 	ref  string // the SHA-256 the cache names the file by, when it has one
 	blob string // the name of its blob in the repository's blobs/, when it has one
-	twin int    // the record whose verified content this file already is, or -1
+	twin bool   // a verified copy of its content is already in the folder
 	skip bool   // this very file is already kept and verified
 }
 
@@ -73,14 +73,14 @@ func (st *jobState) backupTarget(t *Target) error {
 	steps := make([]step, 0, len(files))
 	var need int64
 	for _, file := range files {
-		s := step{file: file, twin: -1}
+		s := step{file: file}
 		s.ref, s.blob = cacheNames(repo, file)
 		if at := m.find(revision, file.Name); at >= 0 && st.holds(dir, m.records[at], file.Bytes, s.ref) {
 			s.skip = true
 		} else if s.ref != "" {
-			s.twin = st.twinOf(dir, m, s.ref, file.Bytes)
+			s.twin = st.twinOf(dir, m, s.ref, file.Bytes) >= 0
 		}
-		if !s.skip && s.twin < 0 {
+		if !s.skip && !s.twin {
 			need += file.Bytes
 		}
 		steps = append(steps, s)
@@ -96,18 +96,25 @@ func (st *jobState) backupTarget(t *Target) error {
 
 	changed := false
 	for _, s := range steps {
-		switch {
-		case s.skip:
+		if s.skip {
 			st.advance(s.file.Bytes)
 			continue
-		case s.twin >= 0:
-			twin := m.records[s.twin]
-			m.upsert(newRecord(revision, s.file.Name, s.file.Bytes, s.ref, twin.location, s.blob, twin.verified))
+		}
+		// The twin is looked up as the step runs, not taken from the plan: the
+		// steps before it change the records — an upsert moves them — and a file
+		// copied earlier in this very target is a twin too. What it finds must
+		// still count as a copy at this moment, or the record would point at
+		// something that is not this file's content.
+		twin := -1
+		if s.ref != "" {
+			twin = st.twinOf(dir, m, s.ref, s.file.Bytes)
+		}
+		if twin >= 0 {
+			kept := m.records[twin]
+			m.upsert(newRecord(revision, s.file.Name, s.file.Bytes, s.ref, kept.location, s.blob, kept.verified))
 			st.advance(s.file.Bytes)
-		default:
-			if err := st.copyFile(dir, m, revision, s); err != nil {
-				return err
-			}
+		} else if err := st.copyFile(dir, m, revision, s); err != nil {
+			return err
 		}
 		changed = true
 		if err := saveManifest(dir, m, st.now(), st.guard); err != nil {
