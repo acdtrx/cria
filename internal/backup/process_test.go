@@ -72,6 +72,17 @@ func childJob() int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
 	runner := &Runner{Root: c.root, Disk: c.disk(), ReadCache: hubcache.Read, Now: time.Now, chunk: 1024}
+	if holder := os.Getenv("CRIA_TEST_HOLDER"); holder != "" {
+		// A child of the job that outlives it, as caffeinate may for a moment:
+		// it must not hold the job's lock. Its pid goes where the test can end it.
+		runner.Awake = func(int) func() {
+			child := exec.Command("sleep", "60")
+			if err := child.Start(); err == nil {
+				_ = os.WriteFile(holder, []byte(strconv.Itoa(child.Process.Pid)), 0o644)
+			}
+			return func() {}
+		}
+	}
 	runner.paced = func(done int64) {
 		for c.gate != "" && done >= c.gateAt && ctx.Err() == nil {
 			if _, err := os.Stat(c.gate); err == nil {
@@ -118,8 +129,14 @@ func childRequester() int {
 // once the requester is gone, and makes sure no job outlives the test.
 func detached(t *testing.T, w *jobWorld, gate string, gateAt int64, refs ...string) {
 	t.Helper()
+	detachedWith(t, w, nil, gate, gateAt, refs...)
+}
+
+// detachedWith is detached with more of the child's environment.
+func detachedWith(t *testing.T, w *jobWorld, env []string, gate string, gateAt int64, refs ...string) {
+	t.Helper()
 	requester := exec.Command(os.Args[0])
-	requester.Env = append(os.Environ(), childEnv+"=requester",
+	requester.Env = append(append(os.Environ(), env...), childEnv+"=requester",
 		"CRIA_TEST_ROOT="+w.Root, "CRIA_TEST_CACHE="+w.Cache, "CRIA_TEST_DIR="+w.Dir,
 		"CRIA_TEST_GATE="+gate, "CRIA_TEST_GATE_AT="+strconv.FormatInt(gateAt, 10),
 		"CRIA_TEST_REFS="+strings.Join(refs, " "))
@@ -252,5 +269,41 @@ func TestASecondRequestRefusesWhileTheDetachedJobRuns(t *testing.T) {
 	var refused *RunningError
 	if !errors.As(err, &refused) || spawned || !strings.Contains(err.Error(), "backing up org/Flash-GGUF:Q4_K_M") {
 		t.Errorf("a second request answered %v (spawned %v), want a refusal naming the running job", err, spawned)
+	}
+}
+
+// The job's lock goes no further than the job: a process the job starts —
+// caffeinate, on macOS — does not inherit it, so the lock comes free the moment
+// the job ends, whatever it left running.
+func TestTheJobsLockEndsWithTheJob(t *testing.T) {
+	w := newJobWorld(t)
+	w.cached("models--org--Flash-GGUF").main(revNew).file(revNew, "Flash-Q4_K_M.gguf", 2048)
+	holder := filepath.Join(t.TempDir(), "holder")
+	t.Cleanup(func() {
+		if data, err := os.ReadFile(holder); err == nil {
+			if pid, err := strconv.Atoi(string(data)); err == nil {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+
+	detachedWith(t, w, []string{"CRIA_TEST_HOLDER=" + holder}, "", 0, "org/Flash-GGUF:Q4_K_M")
+	ended := awaitStatus(t, w.Root, "the job to record its outcome", func(s Status) bool { return s.Job != nil && s.Job.Outcome != "" })
+	if ended.Job.Outcome != Succeeded {
+		t.Fatalf("the job ended %s:\n%s", ended.Job.Outcome, outcomes(ended.Job))
+	}
+	if _, err := os.Stat(holder); err != nil {
+		t.Fatalf("the job started no child: %v", err)
+	}
+	pid := ended.Job.PID
+	deadline := time.Now().Add(20 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("the job %d did not exit", pid)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if status, err := ReadStatus(w.Root); err != nil || status.Running {
+		t.Errorf("with the job gone and its child still running, the lock reads running=%v (%v)", status.Running, err)
 	}
 }
