@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -221,6 +222,12 @@ func TestADeleteAndAJobExcludeEachOther(t *testing.T) {
 	var started error
 	jobs.interrupt = func(step string) error {
 		if step == "records" {
+			// The delete's hold on the locks outlives a collection, as the
+			// job's must.
+			for range 3 {
+				runtime.GC()
+				time.Sleep(10 * time.Millisecond)
+			}
 			_, started = w.jobs().Start(context.Background(), Request{Op: OpBackup, Dir: w.Dir, CacheRoot: w.Cache,
 				Targets: []Target{{Repo: "org/Other-GGUF", Type: hubcache.RepoModel}}})
 		}

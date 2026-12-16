@@ -117,6 +117,11 @@ func (r *Runner) Run(ctx context.Context, lock *os.File) error {
 	if err := holdsJobLock(r.Root, lock); err != nil {
 		return err
 	}
+	// The lock is what says the job runs, and an *os.File nothing refers to any
+	// more is closed by its finalizer at the next collection — the flock with it,
+	// a second into any real copy. Closing it here, as the last thing Run does,
+	// keeps it referenced, and held, until the job's outcome is written.
+	defer lock.Close()
 	job, err := readRecord(r.Root)
 	if err != nil {
 		return err

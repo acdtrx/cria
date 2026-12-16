@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -89,7 +90,18 @@ func childJob() int {
 	// The gate holds for as long as a test can run and no longer, so a test that
 	// dies on -timeout leaves no child polling for a gate that never opens.
 	giveUp := time.Now().Add(childLife)
+	collected := os.Getenv("CRIA_TEST_COLLECTED")
 	runner.paced = func(done int64) {
+		if collected != "" && done >= c.gateAt {
+			// A real copy runs long enough to be collected many times over:
+			// collect here, and let finalizers run, before saying so.
+			for range 5 {
+				runtime.GC()
+				time.Sleep(10 * time.Millisecond)
+			}
+			_ = os.WriteFile(collected, nil, 0o644)
+			collected = ""
+		}
 		for c.gate != "" && done >= c.gateAt && ctx.Err() == nil {
 			if _, err := os.Stat(c.gate); err == nil || time.Now().After(giveUp) {
 				return
@@ -153,14 +165,17 @@ func detachedWith(t *testing.T, w *jobWorld, env []string, gate string, gateAt i
 }
 
 // endJob kills a job still running at the end of a test and waits for its lock
-// to come free, so no process outlives the test.
+// to come free, so no process outlives the test. A record with no outcome is a
+// job that may still run whatever the lock says — a lock lost while the job
+// goes on is the very failure a test may be catching — so its group is ended
+// too.
 func endJob(t *testing.T, root string) {
 	status, err := readStatus(root)
+	if status.Job != nil && status.Job.PID > 0 && status.Job.Outcome == "" {
+		_ = procs.System{}.KillGroup(status.Job.PID)
+	}
 	if err != nil || !status.Running {
 		return
-	}
-	if status.Job != nil && status.Job.PID > 0 {
-		_ = procs.System{}.KillGroup(status.Job.PID)
 	}
 	awaitStatus(t, root, "the job to die", func(s Status) bool { return !s.Running })
 }
@@ -311,5 +326,46 @@ func TestTheJobsLockEndsWithTheJob(t *testing.T) {
 	}
 	if status, err := readStatus(w.Root); err != nil || status.Running {
 		t.Errorf("with the job gone and its child still running, the lock reads running=%v (%v)", status.Running, err)
+	}
+}
+
+// A job runs long enough for the collector to run many times, and the lock it
+// was handed is held all the while: after collections a second process still
+// reads it running, a second request still refuses, and stop still reaches it.
+func TestTheJobHoldsItsLockThroughAGarbageCollection(t *testing.T) {
+	w := newJobWorld(t)
+	w.cached("models--org--Flash-GGUF").main(revNew).file(revNew, "Flash-Q4_K_M.gguf", 8192)
+	gate, collected := filepath.Join(t.TempDir(), "gate"), filepath.Join(t.TempDir(), "collected")
+	detachedWith(t, w, []string{"CRIA_TEST_COLLECTED=" + collected}, gate, 2048, "org/Flash-GGUF:Q4_K_M")
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		if _, err := os.Stat(collected); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the job did not say it had collected garbage")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	status, err := readStatus(w.Root)
+	if err != nil || !status.Running {
+		t.Fatalf("after collections the job reads running=%v (%v): %q", status.Running, err, status.Describe())
+	}
+	spawned := false
+	jobs := w.jobs()
+	jobs.Spawn = func(*os.File, *os.File) (int, error) { spawned = true; return 0, nil }
+	jobs.Terminate = procs.System{}.TerminateGroup
+	_, err = jobs.Start(context.Background(), Request{Op: OpBackup, Dir: w.Dir, CacheRoot: w.Cache, Targets: w.targets("org/Flash-GGUF:Q4_K_M")})
+	var refused *RunningError
+	if !errors.As(err, &refused) || spawned {
+		t.Errorf("a second request after collections answered %v (spawned %v), want it refused", err, spawned)
+	}
+	if _, was, err := jobs.Stop(); err != nil || !was {
+		t.Fatalf("stop after collections answered was=%v err=%v, want it to reach the job", was, err)
+	}
+	final := awaitStatus(t, w.Root, "the job to stop", func(s Status) bool { return !s.Running && s.Job != nil && s.Job.Outcome != "" })
+	if final.State() != string(Stopped) {
+		t.Errorf("the stopped job reads %q", final.State())
 	}
 }

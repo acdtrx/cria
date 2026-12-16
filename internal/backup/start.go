@@ -151,6 +151,8 @@ func spawnDetached(cmd *exec.Cmd, lock, log *os.File) (int, error) {
 // InheritedLock is the lock a request handed the job: its fourth file. It is
 // marked close-on-exec as the job takes it, so no process the job starts —
 // caffeinate, or anything later — holds "a job runs" after the job is gone.
+// The file closes its descriptor when it is collected: Runner.Run holds it to
+// the end.
 func InheritedLock() *os.File {
 	syscall.CloseOnExec(3)
 	return os.NewFile(3, "job.lock")
