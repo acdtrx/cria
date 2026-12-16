@@ -28,7 +28,7 @@ SUBCOMMANDS
   bench [<id>] [flags]         measure a running server: decode on code and prose tasks,
                                then prefill and decode tokens/second per prompt size
   backup [verb] [<target>...]  the backup folder backup_dir names and the one job run against it:
-                               status (bare), save <repo[:quant]>... or --all, stop
+                               status (bare), save <repo[:quant]>... or --all, restore <repo[:quant]>..., stop
   list [--paths]               the entries the config tree declares
   new <id> [--llama|--mlx|--vllm|--splash]
                                scaffold an entry file and open your editor on it
@@ -40,7 +40,7 @@ SUBCOMMANDS
 
 FLAGS
   --wait         start: block until the server answers its health endpoint, or fails;
-                 backup save: block until the job ends, exit 0 only when every target succeeded
+                 backup save, restore: block until the job ends, exit 0 only when every target succeeded
   --all          backup save: every complete item in the cache with no verified copy yet
   --json         status, bench: emit the same facts as one JSON document
   --ignore-busy  validate, router unload: act even while the server answers a request

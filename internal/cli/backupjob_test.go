@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"cria/internal/backup"
+	"cria/internal/config"
 	"cria/internal/hubcache"
+	"cria/internal/serve"
 )
 
 // cacheFile puts one file into the hub cache on disk the way llama-server
@@ -227,13 +229,15 @@ func TestBackupVerbsCommandLines(t *testing.T) {
 		{"backup", "save", "--all", "org/Flash-GGUF"},
 		{"backup", "save", "--force", "org/Flash-GGUF"},
 		{"backup", "stop", "now"},
+		{"backup", "restore"},
+		{"backup", "restore", "--force", "org/Flash-GGUF"},
 		{"backup", "restore-everything"},
 	} {
 		if code := world.app.run(args, "dev"); code != exitUsage {
 			t.Errorf("%q exited %d, want 2", args, code)
 		}
 	}
-	if strings.Contains(helpPage, "backup job") || !strings.Contains(helpPage, "save <repo[:quant]>... or --all, stop") {
+	if strings.Contains(helpPage, "backup job") || !strings.Contains(helpPage, "save <repo[:quant]>... or --all, restore <repo[:quant]>..., stop") {
 		t.Error("help names the job's own verb, or not the ones a person types")
 	}
 	world.err.Reset()
@@ -258,5 +262,49 @@ func TestBackupSaveWaitFollowsItsOwnJob(t *testing.T) {
 	if code := world.app.run([]string{"backup", "save", "org/Flash-GGUF:Q4_K_M", "--wait"}, "dev"); code != exitFailure ||
 		!strings.Contains(world.err.String(), "another has started since") {
 		t.Errorf("a wait that found another job's record exited %d: %q\n%s", code, world.err.String(), world.out.String())
+	}
+}
+
+// cria backup restore --wait puts a backed-up quant back into the cache and
+// exits 0; it refuses, starting nothing, while a server runs from that
+// repository, naming the server.
+func TestBackupRestorePutsTheQuantBack(t *testing.T) {
+	world := newBackupWorld(t, nil)
+	world.realJobs(t)
+	repo := "models--org--Flash-GGUF"
+	world.cacheFile(t, repo, listRevNew, "Flash-Q4_K_M.gguf", 3000, false)
+	if code := world.app.run([]string{"backup", "save", "org/Flash-GGUF:Q4_K_M", "--wait"}, "dev"); code != exitOK {
+		t.Fatalf("the backup exited %d: %s", code, world.err.String())
+	}
+	if err := os.RemoveAll(filepath.Join(world.cache, repo)); err != nil {
+		t.Fatal(err)
+	}
+
+	fake := &fakeServers{snapshots: serve.StatusListing{Servers: []serve.Status{{Record: serve.Record{EntryID: "flash", Repo: "org/Flash-GGUF"}, Phase: serve.PhaseRunning}}}}
+	world.app.servers = func() (servers, error) { return fake, nil }
+	world.err.Reset()
+	if code := world.app.run([]string{"backup", "restore", "org/Flash-GGUF:Q4_K_M"}, "dev"); code != exitFailure || !strings.Contains(world.err.String(), "flash is running from it; stop it first") {
+		t.Errorf("a restore beside a running server exited %d: %q", code, world.err.String())
+	}
+	if _, err := os.Stat(filepath.Join(world.cache, repo)); !os.IsNotExist(err) {
+		t.Error("a refused restore wrote to the cache")
+	}
+
+	fake.snapshots = serve.StatusListing{}
+	world.out.Reset()
+	if code := world.app.run([]string{"backup", "restore", "org/Flash-GGUF:Q4_K_M", "--wait"}, "dev"); code != exitOK {
+		t.Fatalf("the restore exited %d: %s\n%s", code, world.err.String(), world.out.String())
+	}
+	for _, want := range []string{"started a restore of org/Flash-GGUF:Q4_K_M", "org/Flash-GGUF:Q4_K_M  succeeded"} {
+		if !strings.Contains(world.out.String(), want) {
+			t.Errorf("the restore does not say %q:\n%s", want, world.out.String())
+		}
+	}
+	cache, err := hubcache.Read(world.cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if presence := cache.Presence(config.Entry{Backend: config.BackendLlama, Repo: "org/Flash-GGUF", Quant: "Q4_K_M"}); !presence.Cached {
+		t.Error("the restored quant does not read as cached")
 	}
 }

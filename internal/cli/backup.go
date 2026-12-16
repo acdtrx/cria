@@ -12,7 +12,7 @@ import (
 
 // backupSynopsis is the command line this subcommand refuses back at. The job's
 // own verb is left out: it is of no use typed (docs/specs/CLI.md).
-const backupSynopsis = "cria backup [save <repo[:quant]>... [--wait] | save --all [--wait] | stop]"
+const backupSynopsis = "cria backup [save <repo[:quant]>... [--wait] | save --all [--wait] | restore <repo[:quant]>... [--wait] | stop]"
 
 // configFile is where the tree-wide settings live, named only to say where
 // backup_dir is set (docs/specs/CONFIG.md).
@@ -32,6 +32,8 @@ func (a *app) backup(args []string) int {
 		switch args[0] {
 		case "save":
 			return a.backupSave(args[1:])
+		case "restore":
+			return a.backupRestore(args[1:])
 		case "stop":
 			return a.backupStop(args[1:])
 		case "job":

@@ -50,11 +50,28 @@ func runBackupJob(ctx context.Context) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, os.Interrupt)
 	defer stop()
+	manager := serve.New(root, procs.System{})
 	runner := &backup.Runner{
 		Root: root, Disk: backup.SystemDisk(), ReadCache: hubcache.Read, Now: time.Now,
 		Awake: backup.HoldAwake, Every: time.Second,
+		Served: func() ([]hubcache.Served, error) {
+			listing, err := manager.Snapshots()
+			return servedOf(listing), err
+		},
 	}
 	return runner.Run(ctx, backup.InheritedLock())
+}
+
+// servedOf is what a listing says is served from the cache right now: every
+// server that has not exited, by its entry and the model it was launched on.
+func servedOf(listing serve.StatusListing) []hubcache.Served {
+	var served []hubcache.Served
+	for _, status := range listing.Servers {
+		if status.Phase != serve.PhaseExited {
+			served = append(served, hubcache.Served{Entry: status.EntryID, Repo: status.Repo, Quant: status.Quant})
+		}
+	}
+	return served
 }
 
 // backupPlaces is the folder backup_dir names and the cache root, or the exit
@@ -162,25 +179,83 @@ func (a *app) backupSave(args []string) int {
 		return a.fail("backup save: %v", err)
 	}
 
+	return a.startJob(backup.Request{Op: backup.OpBackup, Dir: dir, CacheRoot: root, Targets: targets}, wait)
+}
+
+// startJob starts the job a request resolved to, and with wait follows it to
+// its end.
+func (a *app) startJob(request backup.Request, wait bool) int {
 	jobs, err := a.jobs()
 	if err != nil {
-		return a.fail("backup save: %v", err)
+		return a.fail("backup %s: %v", request.Op, err)
 	}
-	started, err := jobs.Start(context.Background(), backup.Request{Op: backup.OpBackup, Dir: dir, CacheRoot: root, Targets: targets})
+	started, err := jobs.Start(context.Background(), request)
 	if err != nil {
 		return a.backupRefusal(err)
 	}
 	var total int64
-	named := make([]string, len(targets))
-	for i, t := range targets {
+	named := make([]string, len(request.Targets))
+	for i, t := range request.Targets {
 		named[i], total = t.Ref(), total+t.Bytes
 	}
-	a.printf("started a backup of %s (%s) into %s\n", strings.Join(named, ", "), format.Bytes(total), dir)
+	where := "into " + request.Dir
+	if request.Op == backup.OpRestore {
+		where = "from " + request.Dir + " into the hub cache"
+	}
+	a.printf("started a %s of %s (%s) %s\n", request.Op, strings.Join(named, ", "), format.Bytes(total), where)
 	if !wait {
 		a.printf("cria backup shows its progress; cria backup stop ends it\n")
 		return exitOK
 	}
 	return a.awaitJob(jobs, started)
+}
+
+// backupRestore is `cria backup restore <repo[:quant]>... [--wait]`: start a
+// restore job. It reads the folder, as a restore's targets are what the folder
+// holds, and refuses on what that read, the cache and the running servers can
+// tell; the job checks the share again before it copies anything.
+func (a *app) backupRestore(args []string) int {
+	var wait bool
+	var refs []string
+	for _, arg := range args {
+		switch {
+		case arg == "--wait":
+			wait = true
+		case strings.HasPrefix(arg, "-"):
+			return a.usage("backup restore: unknown flag %s; usage: %s", arg, backupSynopsis)
+		default:
+			refs = append(refs, arg)
+		}
+	}
+	if len(refs) == 0 {
+		return a.usage("backup restore: name what to restore; usage: %s", backupSynopsis)
+	}
+
+	dir, root, code := a.backupPlaces()
+	if code != exitOK {
+		return code
+	}
+	folder, err := backup.Read(context.Background(), dir, root, a.backupDisk)
+	if code := a.backupRefusal(err); code != exitOK {
+		return code
+	}
+	cache, err := a.readCache(root)
+	if err != nil {
+		return a.fail("backup restore: %v", err)
+	}
+	manager, err := a.servers()
+	if err != nil {
+		return a.fail("backup restore: %v", err)
+	}
+	listing, err := manager.Snapshots()
+	if err != nil {
+		return a.fail("backup restore: cannot tell which servers run: %v", err)
+	}
+	targets, err := backup.ResolveRestore(folder, cache, servedOf(listing), refs)
+	if err != nil {
+		return a.fail("backup restore: %v", err)
+	}
+	return a.startJob(backup.Request{Op: backup.OpRestore, Dir: dir, CacheRoot: root, Targets: targets}, wait)
 }
 
 // awaitJob is --wait: the record, read until the job ends, then each target's
