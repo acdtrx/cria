@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"cria/internal/format"
 	"cria/internal/hubcache"
@@ -466,7 +467,7 @@ func (st *jobState) restoreFile(heldDir, repoDir string, s restoreStep) error {
 	if err := os.Rename(restoring, final); err != nil {
 		return fmt.Errorf("cannot give the restored copy of %s its name: %w", r.Path, err)
 	}
-	return nil
+	return st.syncDir(filepath.Dir(final))
 }
 
 // linkSnapshot puts the relative link at snapshots/<revision>/<path> that
@@ -494,7 +495,7 @@ func (st *jobState) linkSnapshot(repoDir, revision string, s restoreStep) error 
 	if err := os.Symlink(target, link); err != nil {
 		return fmt.Errorf("cannot link %s: %w", s.record.Path, err)
 	}
-	return nil
+	return st.syncDir(filepath.Dir(link))
 }
 
 // writeMain writes refs/main naming the restored revision when the repository
@@ -511,11 +512,44 @@ func (st *jobState) writeMain(repoDir, revision string) error {
 		return err
 	}
 	temp := ref + ".tmp-cria"
-	if err := os.WriteFile(temp, []byte(revision), 0o644); err != nil {
+	file, err := os.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|noFollow, 0o644)
+	if err != nil {
+		return fmt.Errorf("cannot write refs/main: %w", err)
+	}
+	if _, err := file.Write([]byte(revision)); err != nil {
+		file.Close()
+		return fmt.Errorf("cannot write refs/main: %w", err)
+	}
+	if err := flush(file); err != nil {
+		file.Close()
+		return fmt.Errorf("cannot flush refs/main: %w", err)
+	}
+	if err := file.Close(); err != nil {
 		return fmt.Errorf("cannot write refs/main: %w", err)
 	}
 	if err := os.Rename(temp, ref); err != nil {
 		return fmt.Errorf("cannot write refs/main: %w", err)
+	}
+	if st.runner.synced != nil {
+		st.runner.synced(ref)
+	}
+	return st.syncDir(filepath.Dir(ref))
+}
+
+// syncDir flushes a directory's entries — the name a rename gave, the link
+// just made — so a crash after the restore says it is done cannot take them
+// back.
+func (st *jobState) syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return fmt.Errorf("cannot flush %s: %w", dir, err)
+	}
+	defer d.Close()
+	if err := d.Sync(); err != nil && !errors.Is(err, syscall.EINVAL) {
+		return fmt.Errorf("cannot flush %s: %w", dir, err)
+	}
+	if st.runner.synced != nil {
+		st.runner.synced(dir)
 	}
 	return nil
 }

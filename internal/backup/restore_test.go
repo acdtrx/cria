@@ -478,3 +478,26 @@ func TestARestoreBuildsNoPathToAMissingCache(t *testing.T) {
 		t.Errorf("a restore into a cache whose own folder is missing ended %s:\n%s", job.Outcome, outcomes(job))
 	}
 }
+
+// What a restore names and links is flushed before it counts as done: refs/main
+// itself, and the directories the blob's rename, the links and refs/main live
+// in.
+func TestARestoreFlushesWhatItNamesAndLinks(t *testing.T) {
+	w, _ := flashBackedUp(t)
+	synced := map[string]bool{}
+	w.runner.synced = func(path string) { synced[path] = true }
+	if job := w.restore("org/Flash-GGUF:Q8_0"); job.Outcome != Succeeded {
+		t.Fatalf("the restore ended %s:\n%s", job.Outcome, outcomes(job))
+	}
+	repoDir := filepath.Join(w.Cache, "models--org--Flash-GGUF")
+	for _, want := range []string{
+		filepath.Join(repoDir, "blobs"),
+		filepath.Join(repoDir, "snapshots", revNew),
+		filepath.Join(repoDir, "refs", "main"),
+		filepath.Join(repoDir, "refs"),
+	} {
+		if !synced[want] {
+			t.Errorf("%s was not flushed; flushed: %v", want, synced)
+		}
+	}
+}

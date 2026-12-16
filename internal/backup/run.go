@@ -36,6 +36,7 @@ type Runner struct {
 	paced     func(done int64)               // after every chunk written
 	resumed   func(from int64)               // where a copy started
 	openSrc   func(string) (*os.File, error) // how a cached file is opened; os.Open when nil
+	synced    func(path string)              // after a restore flushed a file or a directory
 }
 
 func (r *Runner) rewindBytes() int64 {
