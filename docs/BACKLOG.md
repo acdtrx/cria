@@ -172,6 +172,17 @@ Group entries under headings as themes emerge.
   review.) Revisit trigger: a cache moved off the system disk on any host that has
   `backup_dir` set.
 
+- **A restore's leftover is guarded as a server's download.** `PlanPartials` refuses
+  to delete a `.restoring` leftover while any server runs from its repository, as it
+  does for a server's `.incomplete`, though no server ever writes a `.restoring`
+  file. (noted 2026-12-16, at review.) Revisit trigger: a stopped restore's leftover
+  that cannot be cleaned while a server of the same repository runs gets in the way.
+
+- **A restore's copy counts as a download in progress.** `Repo.Fetching` counts a
+  `.restoring` blob as download progress, so a repository mid-restore can read as a
+  server fetching it. (noted 2026-12-16, at review.) Revisit trigger: the cache view
+  or status showing a restore as a server's download, and that misleading someone.
+
 ## Config
 
 - **Seed `cria new` from a URL (`--from <url>`).** Pull an entry TOML from a
