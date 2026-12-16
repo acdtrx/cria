@@ -563,3 +563,23 @@ func TestTwinsInsideOneTargetAreKeptOnce(t *testing.T) {
 		t.Errorf("the repository reads %+v, want all three files recorded and whole", read.Items[0].Current)
 	}
 }
+
+// Backing up what a script's manifest already holds, verified, changes nothing:
+// the manifest stays format 1, byte for byte.
+func TestANoOpBackupLeavesAScriptManifestAsItIs(t *testing.T) {
+	w := newJobWorld(t)
+	const quant = "Flash-Q4_K_M.gguf"
+	script := w.repo("models--org--Flash-GGUF", scriptFormat)
+	script.refs["main"] = revNew // as the cache's refs/main holds it
+	script.kept(revNew, quant, 2000, verifiedEarly)
+	script.save()
+	w.cached("models--org--Flash-GGUF").main(revNew).same(revNew, quant, content(quant, 2000))
+
+	before := snapshotTree(t, w.Dir)
+	if job := w.backup("org/Flash-GGUF:Q4_K_M"); job.Outcome != Succeeded {
+		t.Fatalf("the backup ended %s:\n%s", job.Outcome, outcomes(job))
+	}
+	if after := snapshotTree(t, w.Dir); !reflect.DeepEqual(before, after) {
+		t.Errorf("a backup of what the script already kept rewrote the folder:\nbefore %v\nafter  %v", before, after)
+	}
+}

@@ -127,7 +127,10 @@ func (st *jobState) backupTarget(t *Target) error {
 	} else if len(refs) > 0 && !sameRefs(refs, m.refs) {
 		m.refs, changed = refs, true
 	}
-	if changed || m.format != criaFormat {
+	// A backup that found everything already kept writes nothing, a script's
+	// manifest included: rewriting it as format 2 would take the repository from
+	// the script for no change (docs/specs/BACKUP.md, Layout).
+	if changed {
 		return saveManifest(dir, m, st.now(), st.guard)
 	}
 	return nil
