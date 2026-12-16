@@ -16,10 +16,16 @@ import (
 
 // partialSuffixes are the names an unfinished download goes by. huggingface_hub
 // writes ".incomplete"; llama-server, which fetches every GGUF cria serves,
-// writes ".downloadInProgress". Both land in blobs/ with no snapshot entry
+// writes ".downloadInProgress"; a restore from the backup folder writes
+// ".restoring" (RestoringSuffix). All land in blobs/ with no snapshot entry
 // pointing at them, which is also why a file reachable from a snapshot is
 // finished by construction (docs/specs/CACHE.md).
-var partialSuffixes = []string{".incomplete", ".downloadInProgress"}
+var partialSuffixes = []string{".incomplete", ".downloadInProgress", RestoringSuffix}
+
+// RestoringSuffix is the name a restore's copy goes by in blobs/ until it has
+// been read back and compared: one neither hf nor llama-server would continue
+// as a download of theirs (docs/specs/BACKUP.md, Restore).
+const RestoringSuffix = ".restoring"
 
 // maxConfigBytes caps the config.json read. The file is a few kilobytes of model
 // metadata and the walk asks it exactly one question, so it must not pull an

@@ -86,6 +86,7 @@ type Record struct {
 	Size     int64     // the size the manifest records
 	SHA256   string    // the content's SHA-256, as the manifest records it
 	Location string    // where its content is, relative to the repository folder: under files/; empty on a record that is not one a writer produces
+	Blob     string    // the name the content's blob had in the cache's blobs/, when the manifest records one
 	Verified time.Time // when the copy was last read back and compared; zero when never
 
 	// Problem is why the record does not count as a copy; empty when it does

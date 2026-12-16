@@ -142,6 +142,7 @@ func checkRecords(dir string, found []record) ([]keptRecord, error) {
 			Size:     r.size,
 			SHA256:   r.sha256,
 			Location: r.location,
+			Blob:     r.blob,
 			Verified: r.verified,
 			Problem:  problem(r, present[r.location], linked[r.location], sizes[r.location]),
 		}})

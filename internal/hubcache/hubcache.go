@@ -9,10 +9,11 @@
 // files and their bytes belongs here; deciding how to show any of it belongs to
 // the TUI and the CLI.
 //
-// The write side is deletion, and only deletion: a plan states what would go
-// before anything is touched, and executing it removes exactly that set
-// (delete.go) — or hands it to hf, where hf's store holds the bytes. Nothing
-// else in this package writes to the cache.
+// The write side here is deletion, and only deletion: a plan states what would
+// go before anything is touched, and executing it removes exactly that set
+// (delete.go) — or hands it to hf, where hf's store holds the bytes. The one
+// other write into the cache is a restore from the backup folder, which
+// internal/backup makes in the layout this walk reads (docs/specs/BACKUP.md).
 package hubcache
 
 import (

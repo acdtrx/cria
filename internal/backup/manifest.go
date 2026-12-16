@@ -50,6 +50,7 @@ type record struct {
 	size     int64
 	sha256   string
 	location string
+	blob     string
 	verified time.Time
 
 	// malformed names the field that is not what either writer puts there; a
@@ -135,6 +136,17 @@ func parseRecord(fields map[string]json.RawMessage) (record, error) {
 			r.malformed = orFirst(r.malformed, "nas_rel")
 		} else {
 			r.location = named
+		}
+	}
+
+	// The blob name a restore puts the content back under: a file name in the
+	// cache's blobs/, so nothing but the hex names the cache gives blobs.
+	if blob, present := fields["blob"]; present && string(blob) != "null" {
+		var named string
+		if err := json.Unmarshal(blob, &named); err != nil || !blobName.MatchString(named) {
+			r.malformed = orFirst(r.malformed, "blob")
+		} else {
+			r.blob = named
 		}
 	}
 

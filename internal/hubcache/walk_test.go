@@ -612,8 +612,15 @@ func TestReadReportsPartialDownloads(t *testing.T) {
 			cachedFile{name: "model-00001-of-00002.safetensors", size: 2000}).
 		partial("31b8c91ef899f79efaaa69e3d2c096f6e2ebeb2ff20e29222abbd9ebc79e560a.incomplete", 800).
 		main("revision-one")
+	// A restore's copy, before it is read back, is one too (docs/specs/CACHE.md).
+	tree.repo("models--org--Restoring-GGUF").
+		partial("51b8c91ef899f79efaaa69e3d2c096f6e2ebeb2ff20e29222abbd9ebc79e560a"+RestoringSuffix, 700)
 
 	cache := read(t, tree.Root)
+	if restoring := repoOf(t, cache, "org/Restoring-GGUF"); len(restoring.Partials) != 1 || restoring.PartialBytes != 700 ||
+		restoring.Partials[0].Blob != "51b8c91ef899f79efaaa69e3d2c096f6e2ebeb2ff20e29222abbd9ebc79e560a" {
+		t.Errorf("a restore's unfinished copy reads %+v, want one unfinished download of 700 bytes", restoring.Partials)
+	}
 
 	llama := repoOf(t, cache, "unsloth/Qwen3.6-35B-A3B-GGUF")
 	if len(llama.Partials) != 1 || llama.PartialBytes != 1500 {
@@ -644,8 +651,8 @@ func TestReadReportsPartialDownloads(t *testing.T) {
 		t.Error("the interrupted MLX repo is reported complete, but a download is still in flight")
 	}
 
-	if cache.PartialBytes != 2300 {
-		t.Errorf("the cache reports %d reclaimable bytes, want the 2300 both partials sum to", cache.PartialBytes)
+	if cache.PartialBytes != 3000 {
+		t.Errorf("the cache reports %d reclaimable bytes, want the 3000 the three partials sum to", cache.PartialBytes)
 	}
 	// Partial bytes are on disk, so the cache total covers them too.
 	if cache.Bytes != diskUsage(t, tree.Root) {
