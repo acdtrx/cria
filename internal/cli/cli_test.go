@@ -2,12 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"cria/internal/backup"
 	"cria/internal/config"
 	"cria/internal/engine"
 	"cria/internal/picks"
@@ -355,8 +357,20 @@ func newTestApp(tree *config.Tree, fake *fakeServers) (*app, *bytes.Buffer, *byt
 		startWindow:      testStartWindow,
 		downloadWindow:   400 * time.Millisecond,
 		progressEvery:    time.Millisecond,
+		jobs:             func() (backupJobs, error) { return idleJobs{}, nil },
+		runJob:           func(context.Context) error { return errors.New("no backup job runs in this test") },
 	}, out, errOut
 }
+
+// idleJobs is a host where no backup job ever ran: a test that needs one
+// builds its own over a temp state root (backup_test.go).
+type idleJobs struct{}
+
+func (idleJobs) Start(context.Context, backup.Request) (*backup.Job, error) {
+	return nil, errors.New("no backup job starts in this test")
+}
+func (idleJobs) Status() (backup.Status, error)     { return backup.Status{}, nil }
+func (idleJobs) Stop() (backup.Status, bool, error) { return backup.Status{}, false, nil }
 
 // testStartWindow is an engine's start window on the suite's clock: two minutes
 // become 200ms, fifteen become 1.5s.

@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -12,8 +10,9 @@ import (
 	"cria/internal/hubcache"
 )
 
-// backupSynopsis is the command line this subcommand refuses back at.
-const backupSynopsis = "cria backup"
+// backupSynopsis is the command line this subcommand refuses back at. The job's
+// own verb is left out: it is of no use typed (docs/specs/CLI.md).
+const backupSynopsis = "cria backup [save <repo[:quant]>... [--wait] | save --all [--wait] | stop]"
 
 // configFile is where the tree-wide settings live, named only to say where
 // backup_dir is set (docs/specs/CONFIG.md).
@@ -30,30 +29,24 @@ const configFile = "config.toml"
 // code. backup_dir unset or a folder that is not usable exits 1, naming which.
 func (a *app) backup(args []string) int {
 	if len(args) > 0 {
+		switch args[0] {
+		case "save":
+			return a.backupSave(args[1:])
+		case "stop":
+			return a.backupStop(args[1:])
+		case "job":
+			return a.backupJob(args[1:])
+		}
 		return a.usage("backup: no such verb %q; usage: %s", args[0], backupSynopsis)
 	}
 
-	tree, err := a.tree()
-	if err != nil {
-		return a.fail("backup: %v", err)
+	dir, root, code := a.backupPlaces()
+	if code != exitOK {
+		return code
 	}
-	dir := tree.Settings.BackupDir
-	if dir == "" {
-		return a.fail("backup: backup_dir is not set in %s; set it to the absolute path of a folder on another disk (`cria docs` lists the key)",
-			filepath.Join(tree.Root, configFile))
-	}
-	root, err := a.cacheRoot()
-	if err != nil {
-		return a.fail("backup: %v", err)
-	}
-
 	folder, err := backup.Read(context.Background(), dir, root, a.backupDisk)
-	var unusable *backup.UnusableError
-	if errors.As(err, &unusable) {
-		return a.fail("backup: %v; %s", unusable, unusable.Remedy())
-	}
-	if err != nil {
-		return a.fail("backup: %v", err)
+	if code := a.backupRefusal(err); code != exitOK {
+		return code
 	}
 
 	// The cache is the other half of "where is it", and an unreadable one costs
@@ -65,6 +58,9 @@ func (a *app) backup(args []string) int {
 	}
 
 	a.printf("backup folder %s: %s held, %s free\n", folder.Dir, format.Bytes(folder.Bytes), format.Bytes(folder.Free))
+	if line := a.jobLine(); line != "" {
+		a.printf("%s\n", line)
+	}
 	for _, line := range aligned(backupRows(folder, cache)) {
 		a.printf("%s\n", line)
 	}

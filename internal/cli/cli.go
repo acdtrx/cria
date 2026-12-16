@@ -13,6 +13,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -154,6 +155,10 @@ type app struct {
 	cacheRoot  func() (string, error)
 	readCache  func(root string) (*hubcache.Cache, error)
 	backupDisk backup.Disk
+	// The host's one backup job: the request side, and the job itself when
+	// this process is it (`cria backup job`).
+	jobs   func() (backupJobs, error)
+	runJob func(ctx context.Context) error
 
 	// Which models the router holds, and the write that changes it. This store is
 	// the one piece of cria's state the CLI edits: inclusion is settled by a
@@ -208,6 +213,8 @@ func newApp(tui func() error) *app {
 		cacheRoot:        hubcache.Root,
 		readCache:        hubcache.Read,
 		backupDisk:       backup.SystemDisk(),
+		jobs:             newJobs,
+		runJob:           runBackupJob,
 		tui:              tui,
 		interrupts:       watchInterrupt,
 		poll:             waitPoll,
