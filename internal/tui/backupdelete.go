@@ -22,7 +22,7 @@ import (
 // plan, the execute, and the read of one repository the cache view's
 // confirmation asks for. Each is internal/backup's own call.
 type shelf struct {
-	plan   func(dir, cacheRoot string, cache *hubcache.Cache, target backup.DeleteTarget) (*backup.DeletePlan, error)
+	plan   func(dir, cacheRoot string, target backup.DeleteTarget) (*backup.DeletePlan, error)
 	delete func(plan *backup.DeletePlan) (backup.Deleted, error)
 	repo   func(dir, cacheRoot, id string, repoType hubcache.RepoType) (*backup.Repo, error)
 }
@@ -78,9 +78,11 @@ func (m model) deleteKeptSelected() (tea.Model, tea.Cmd) {
 		m.alert = alert{text: err.Error(), bad: true}
 		return m, nil
 	}
-	plan, dir, cache := m.host.shelf.plan, folder.Dir, m.cache
+	// The plan walks the cache itself to say whether this is the only copy: the
+	// frame's last walk may be from before a delete in the cache view.
+	plan, dir, root := m.host.shelf.plan, folder.Dir, m.cache.Root
 	return m, func() tea.Msg {
-		made, err := plan(dir, cache.Root, cache, target)
+		made, err := plan(dir, root, target)
 		return keptPlannedMsg{plan: made, err: err}
 	}
 }

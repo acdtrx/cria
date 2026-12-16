@@ -38,6 +38,10 @@ type Jobs struct {
 	// job leads one of its own.
 	Terminate func(pgid int) error
 
+	// ReadCache walks the hub cache, for a delete's plan to say whether a copy is
+	// the only one; nil walks it with hubcache.Read.
+	ReadCache func(root string) (*hubcache.Cache, error)
+
 	interrupt func(step string) error // a test's stop between a delete's steps; nil runs it through
 }
 

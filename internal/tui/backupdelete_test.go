@@ -1,7 +1,13 @@
 package tui
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -30,7 +36,7 @@ type fakeShelf struct {
 
 func (f *fakeShelf) shelf() shelf {
 	return shelf{
-		plan: func(dir, _ string, _ *hubcache.Cache, target backup.DeleteTarget) (*backup.DeletePlan, error) {
+		plan: func(dir, _ string, target backup.DeleteTarget) (*backup.DeletePlan, error) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			f.asked = append(f.asked, target)
@@ -284,5 +290,56 @@ func TestTheCacheDeleteSaysWhetherTheBackupHoldsACopy(t *testing.T) {
 	answer(t, frame, cmd)
 	if len(world.surgery.executed) != 1 {
 		t.Errorf("y while the folder had not answered carried out %d deletes", len(world.surgery.executed))
+	}
+}
+
+// The backup view's plan says the only copy by the cache as it is on disk, not
+// by the frame's last walk: a quant deleted from the cache a moment ago, which
+// that walk still holds whole, leaves its backup copy the only one.
+func TestTheOnlyCopyIsNotJudgedOnTheFramesLastWalk(t *testing.T) {
+	root := t.TempDir()
+	share, hub := filepath.Join(root, "share"), filepath.Join(root, "hub")
+	data := []byte("the Q8_0 weights")
+	sum := sha256.Sum256(data)
+	held := filepath.Join(share, "models--unsloth--Qwen3-30B-A3B-GGUF")
+	location := "files/" + qwenRev + "/Qwen3-30B-A3B-Q8_0.gguf"
+	manifest := fmt.Sprintf(`{"format": 2, "repo": "models--unsloth--Qwen3-30B-A3B-GGUF", "refs": {"main": %q},
+		"files": [{"rev": %q, "path": "Qwen3-30B-A3B-Q8_0.gguf", "size": %d, "sha256": %q, "nas_rel": %q, "verified": "2026-12-15T10:00:00Z"}]}`,
+		qwenRev+"\n", qwenRev, len(data), hex.EncodeToString(sum[:]), location)
+	for path, text := range map[string][]byte{filepath.Join(held, "manifest.json"): []byte(manifest), filepath.Join(held, location): data} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, text, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(hub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	jobs := &backup.Jobs{Root: filepath.Join(root, "state"), Now: time.Now, Disk: backup.Disk{
+		Volume: func(path string) (uint64, error) {
+			if strings.HasPrefix(path, hub) {
+				return 1, nil
+			}
+			return 2, nil
+		},
+		Free: func(string) (int64, error) { return 1 << 40, nil },
+	}}
+
+	frame, _ := backupFrame(t)
+	frame.cache = revisedCache() // the last walk: Q8_0 whole at qwenRev, since deleted
+	frame.cache.Root = hub
+	frame.host.shelf.plan = func(dir, cacheRoot string, target backup.DeleteTarget) (*backup.DeletePlan, error) {
+		return jobs.PlanDelete(context.Background(), share, cacheRoot, target)
+	}
+	frame = onKept(t, frame, "unsloth/Qwen3-30B-A3B-GGUF", "Q8_0", keptItemRow)
+	frame, cmd := press(t, frame, typed('x'))
+	frame = answer(t, frame, cmd)
+	if frame.confirm == nil || frame.confirm.kept == nil {
+		t.Fatalf("the plan raised no confirmation: %q", frame.alert.text)
+	}
+	if drawn := plain(frame.View().Content); !strings.Contains(drawn, "the only copy of unsloth/Qwen3-30B-A3B-GGUF:Q8_0 at a1a1a1a1") {
+		t.Errorf("a copy the cache no longer holds is not called the only one:\n%s", drawn)
 	}
 }

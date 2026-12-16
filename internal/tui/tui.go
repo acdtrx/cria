@@ -280,7 +280,7 @@ func Run() error {
 // subsystem's.
 func machine(root string) host {
 	jobs := &backup.Jobs{
-		Root: root, Disk: backup.SystemDisk(), Now: time.Now,
+		Root: root, Disk: backup.SystemDisk(), Now: time.Now, ReadCache: hubcache.Read,
 		Spawn: backup.SpawnSelf, Terminate: procs.System{}.TerminateGroup,
 	}
 	return host{
@@ -291,8 +291,8 @@ func machine(root string) host {
 		backup:  readBackup,
 		jobs:    jobs,
 		shelf: shelf{
-			plan: func(dir, cacheRoot string, cache *hubcache.Cache, target backup.DeleteTarget) (*backup.DeletePlan, error) {
-				return jobs.PlanDelete(context.Background(), dir, cacheRoot, cache, target)
+			plan: func(dir, cacheRoot string, target backup.DeleteTarget) (*backup.DeletePlan, error) {
+				return jobs.PlanDelete(context.Background(), dir, cacheRoot, target)
 			},
 			delete: func(plan *backup.DeletePlan) (backup.Deleted, error) {
 				return jobs.Delete(context.Background(), plan)

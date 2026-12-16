@@ -38,7 +38,7 @@ func flashKept(w *jobWorld) *repoFolder {
 // planDelete plans one delete against the cache as it is now.
 func (w *jobWorld) planDelete(target DeleteTarget) *DeletePlan {
 	w.t.Helper()
-	plan, err := w.jobs().PlanDelete(context.Background(), w.Dir, w.Cache, w.cachedNow(), target)
+	plan, err := w.jobs().PlanDelete(context.Background(), w.Dir, w.Cache, target)
 	if err != nil {
 		w.t.Fatalf("planning the delete of %s: %v", target, err)
 	}
@@ -204,7 +204,7 @@ func TestADeleteAndAJobExcludeEachOther(t *testing.T) {
 		if err := writeRecord(w.Root, job); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := w.jobs().PlanDelete(context.Background(), w.Dir, w.Cache, nil, target); err == nil || !strings.Contains(err.Error(), test.says) {
+		if _, err := w.jobs().PlanDelete(context.Background(), w.Dir, w.Cache, target); err == nil || !strings.Contains(err.Error(), test.says) {
 			t.Errorf("a plan while a job works on %s: %v, want %q", test.repo, err, test.says)
 		}
 		if _, err := w.jobs().Delete(context.Background(), plan); err == nil || !strings.Contains(err.Error(), test.says) {
@@ -309,7 +309,7 @@ func TestADeleteRefusesAnUnreadableManifest(t *testing.T) {
 	w := newJobWorld(t)
 	held := flashKept(w)
 	held.writeRaw(manifestName, "{not json")
-	_, err := w.jobs().PlanDelete(context.Background(), w.Dir, w.Cache, nil, DeleteTarget{Repo: "org/Flash-GGUF", Type: hubcache.RepoModel, Kind: DeleteRepo})
+	_, err := w.jobs().PlanDelete(context.Background(), w.Dir, w.Cache, DeleteTarget{Repo: "org/Flash-GGUF", Type: hubcache.RepoModel, Kind: DeleteRepo})
 	if err == nil || !strings.Contains(err.Error(), "cannot be read") {
 		t.Errorf("a delete over an unreadable manifest: %v", err)
 	}
@@ -421,5 +421,24 @@ func TestADeleteKeepsAFileHardLinkedUnderAnotherName(t *testing.T) {
 	plan, done := w.deleteNow(flashTarget(DeleteOlder, "Q4_K_M", revOld))
 	if _, err := os.Lstat(older); err != nil || len(plan.Files) != 0 || done.Reclaimed != 0 {
 		t.Errorf("the older name of a hard-linked file went (%v), planned %q, reclaimed %d", err, plan.Files, done.Reclaimed)
+	}
+}
+
+// Whether a copy is the only one is judged on the cache as it is when the plan
+// is made: a quant deleted from the cache a moment ago — which the asking
+// frame's last walk still holds — leaves its backup copy the only one.
+func TestTheOnlyCopyIsJudgedOnTheCacheAsItIsNow(t *testing.T) {
+	w := newJobWorld(t)
+	flashKept(w)
+	cached := w.cached(flashRepo).main(revNew)
+	cached.same(revNew, q4File, content(q4File, 1500))
+	target := flashTarget(DeleteCurrent, "Q4_K_M", revNew)
+	if only := w.planDelete(target).Only; len(only) != 0 {
+		t.Fatalf("the cache holds Q4_K_M whole, yet the plan names %q as the only copy", only)
+	}
+
+	w.deleteFromCache("org/Flash-GGUF", "Q4_K_M")
+	if only := w.planDelete(target).Only; !slices.Equal(only, []string{"org/Flash-GGUF:Q4_K_M at " + shortRev(revNew)}) {
+		t.Errorf("after the cache's copy went the plan names %q as the only copy", only)
 	}
 }

@@ -95,9 +95,10 @@ const deleteLock = "delete.lock"
 
 // PlanDelete describes deleting target from the backup folder dir. It refuses
 // while a job works on the repository, as the execute will; it reads the share,
-// so it runs off a UI thread. cache is the hub cache's last walk, which says
-// whether a copy is the only one.
-func (j *Jobs) PlanDelete(ctx context.Context, dir, cacheRoot string, cache *hubcache.Cache, target DeleteTarget) (*DeletePlan, error) {
+// so it runs off a UI thread. It walks the cache at cacheRoot itself, as a job
+// does, to say whether a copy is the only one: a caller's last walk may be from
+// before a delete in the cache, and would call that copy safe to delete.
+func (j *Jobs) PlanDelete(ctx context.Context, dir, cacheRoot string, target DeleteTarget) (*DeletePlan, error) {
 	status, err := ReadStatus(j.Root)
 	if err != nil && status.Running {
 		return nil, fmt.Errorf("a backup job is running and its record cannot be read (%w); a delete from the backup waits for it to end", err)
@@ -116,6 +117,14 @@ func (j *Jobs) PlanDelete(ctx context.Context, dir, cacheRoot string, cache *hub
 	plan, err := planDelete(repoDir, m, target)
 	if err != nil {
 		return nil, err
+	}
+	walk := j.ReadCache
+	if walk == nil {
+		walk = hubcache.Read
+	}
+	cache, err := walk(cacheRoot)
+	if err != nil {
+		return nil, fmt.Errorf("cannot walk the hub cache to tell whether this is the only copy, so nothing is offered for deletion: %w", err)
 	}
 	plan.Dir, plan.CacheRoot = dir, cacheRoot
 	plan.Only = onlyCopies(repoDir, m, target, cache)
@@ -335,7 +344,6 @@ func unrecognised(repoDir string) ([]string, error) {
 
 // onlyCopies names each copy the target takes that the cache does not hold
 // whole at its revision, by the cache's own rule for a unit (hubcache Current).
-// Without a walk of the cache, every copy is the only one cria knows of.
 func onlyCopies(repoDir string, m *manifest, target DeleteTarget, cache *hubcache.Cache) []string {
 	records, err := checkRecords(repoDir, m.records)
 	if err != nil {
