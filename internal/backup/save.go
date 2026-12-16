@@ -193,6 +193,9 @@ func (st *jobState) copyFile(dir string, m *manifest, revision string, s step) e
 				return err
 			}
 		}
+		if err := st.guard(); err != nil {
+			return err
+		}
 		if err := os.Remove(partial); err != nil {
 			return fmt.Errorf("the copy of %s does not match, and cannot be removed: %w", rel, err)
 		}
@@ -221,7 +224,7 @@ func (st *jobState) copyFile(dir string, m *manifest, revision string, s step) e
 	if err := os.Rename(partial, final); err != nil {
 		return fmt.Errorf("cannot move the copy of %s into files/: %w", rel, err)
 	}
-	pruneEmpty(dir, path.Dir(partialRel))
+	pruneEmpty(dir, path.Dir(partialRel), st.guard)
 	m.upsert(newRecord(revision, rel, s.file.Bytes, got, finalRel, s.blob, st.now()))
 	return nil
 }
@@ -402,11 +405,12 @@ func sameRefs(a, b map[string]string) bool {
 }
 
 // pruneEmpty removes the empty folders a finished copy leaves under partial/,
-// from rel up to partial/ itself, which stays.
-func pruneEmpty(dir, rel string) {
+// from rel up to partial/ itself, which stays. guard runs before each removal,
+// as before every write.
+func pruneEmpty(dir, rel string, guard func() error) {
 	for rel != partialDir && strings.HasPrefix(rel, partialDir+"/") {
 		at, err := underRepo(dir, rel)
-		if err != nil || os.Remove(at) != nil {
+		if err != nil || guard() != nil || os.Remove(at) != nil {
 			return
 		}
 		rel = path.Dir(rel)

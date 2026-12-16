@@ -717,3 +717,25 @@ func TestAReaderOfTheLockIsNotARunningJob(t *testing.T) {
 		t.Errorf("a request beside a reader of the lock was refused as a running job: %v", err)
 	}
 }
+
+// A copy that reads back wrong is removed only while the folder is still the
+// job's: one whose volume changed during the read-back is left as it is.
+func TestAMismatchedCopyIsNotRemovedFromAnotherVolume(t *testing.T) {
+	w := newJobWorld(t)
+	w.cached("models--org--Flash-GGUF").main(revNew).file(revNew, "Flash-Q4_K_M.gguf", 2000)
+	var atChange map[string]string
+	w.runner.afterCopy = func(path string) {
+		if err := os.WriteFile(path, []byte("rot"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		atChange = snapshotTree(t, w.Dir)
+		w.volume.Store(1)
+	}
+	job := w.backup("org/Flash-GGUF:Q4_K_M")
+	if job.Outcome != Failed || !strings.Contains(job.Reason, "no longer on the volume") {
+		t.Fatalf("the job ended %s (%s):\n%s", job.Outcome, job.Reason, outcomes(job))
+	}
+	if after := snapshotTree(t, w.Dir); !reflect.DeepEqual(atChange, after) {
+		t.Error("the job removed the copy after the folder's volume changed")
+	}
+}
