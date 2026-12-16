@@ -172,8 +172,35 @@ func (w *jobWorld) backup(refs ...string) *Job {
 // run runs one backup job of the given targets to its end.
 func (w *jobWorld) run(targets []Target) *Job {
 	w.t.Helper()
-	if _, err := w.jobs().Start(context.Background(), Request{Op: OpBackup, Dir: w.Dir, CacheRoot: w.Cache, Targets: targets}); err != nil {
-		w.t.Fatalf("starting the backup: %v", err)
+	return w.runOp(OpBackup, targets)
+}
+
+// restoreTargets resolves restore refs against the folder and the cache as
+// they are now, with no server running.
+func (w *jobWorld) restoreTargets(refs ...string) []Target {
+	w.t.Helper()
+	cache, err := hubcache.Read(w.Cache)
+	if err != nil {
+		w.t.Fatalf("reading the cache: %v", err)
+	}
+	targets, err := ResolveRestore(readFolder(w.t, w.folderTree), cache, nil, refs)
+	if err != nil {
+		w.t.Fatalf("resolving %q: %v", refs, err)
+	}
+	return targets
+}
+
+// restore runs one restore job of the given refs to its end.
+func (w *jobWorld) restore(refs ...string) *Job {
+	w.t.Helper()
+	return w.runOp(OpRestore, w.restoreTargets(refs...))
+}
+
+// runOp runs one job of the given targets to its end and returns its record.
+func (w *jobWorld) runOp(op Op, targets []Target) *Job {
+	w.t.Helper()
+	if _, err := w.jobs().Start(context.Background(), Request{Op: op, Dir: w.Dir, CacheRoot: w.Cache, Targets: targets}); err != nil {
+		w.t.Fatalf("starting the %s: %v", op, err)
 	}
 	status, err := ReadStatus(w.Root)
 	if err != nil || status.Job == nil {

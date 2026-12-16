@@ -3,7 +3,6 @@ package backup
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"syscall"
 	"time"
@@ -26,6 +25,10 @@ type Runner struct {
 	Awake func(pid int) (release func())
 	// Every is how often a copy's progress is written to the record.
 	Every time.Duration
+	// Served is the servers running now, which a restore asks before each
+	// target: a server started on a missing model is fetching the same files.
+	// nil runs none.
+	Served func() ([]hubcache.Served, error)
 
 	rewind    int64                          // resumeBack when zero
 	chunk     int                            // the copy's chunk; chunkBytes when zero
@@ -136,8 +139,9 @@ func (r *Runner) Run(ctx context.Context, lock *os.File) error {
 	if st.volume, err = r.Disk.Volume(job.Dir); err != nil {
 		return end(Failed, err.Error())
 	}
-	if job.Op != OpBackup {
-		return end(Failed, fmt.Sprintf("cria cannot run a %s job yet", job.Op))
+	work := st.backupTarget
+	if job.Op == OpRestore {
+		work = st.restoreTarget
 	}
 	st.save()
 	if r.Awake != nil {
@@ -149,13 +153,13 @@ func (r *Runner) Run(ctx context.Context, lock *os.File) error {
 		target := &job.Targets[i]
 		job.Current = i
 		st.save()
-		err := st.backupTarget(target)
+		err := work(target)
 		switch {
 		case err == nil:
 			target.Outcome = Succeeded
 			continue
 		case ctx.Err() != nil:
-			target.Outcome, target.Reason = Stopped, "stopped; the copy in hand stays and the next backup continues it"
+			target.Outcome, target.Reason = Stopped, "stopped; the copy in hand stays and the next "+string(job.Op)+" continues it"
 			return end(Stopped, "")
 		case errors.Is(err, errVolumeChanged):
 			target.Outcome, target.Reason = Failed, err.Error()
