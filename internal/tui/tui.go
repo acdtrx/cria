@@ -551,6 +551,8 @@ func (m model) press(pressed tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.deleteSelected()
 	case key.Matches(pressed, m.keys.backUp):
 		return m.backUpSelected()
+	case key.Matches(pressed, m.keys.restore):
+		return m.restoreSelected()
 	case key.Matches(pressed, m.keys.stopJob):
 		return m.stopJob()
 	case key.Matches(pressed, m.keys.stop):
@@ -657,7 +659,7 @@ func (m model) rebindContext() model {
 	model, hasModel := m.selectedRouterRow()
 	onEntryList := m.view == viewServe && !m.onRouter() && hasEntry
 	onCacheList := m.view == viewCache && hasCached
-	_, hasKept := m.selectedBackupRow()
+	kept, hasKept := m.selectedBackupRow()
 	onBackupList := m.view == viewBackup && hasKept
 	// The router's list is walked, checked and picked over: the mark in front of
 	// a row is set here, and the combination behind it is edited here
@@ -692,6 +694,9 @@ func (m model) rebindContext() model {
 	m.keys.remove.SetEnabled(onCacheList)
 	m.keys.backUp.SetEnabled(onCacheList && (cached.kind == itemRow || cached.kind == repoRow))
 	m.keys.stopJob.SetEnabled(m.view == viewBackup && m.job.Running)
+	// Only an item's current copy is restored: never an older copy, nor a
+	// repository that could not be read or holds no finished copy.
+	m.keys.restore.SetEnabled(onBackupList && kept.kind != keptOlderRow && kept.repo.Err == nil && len(kept.repo.Items) > 0)
 	// Managing groups needs a group to manage — they come into being through the
 	// move and only through it — and a drawn list to manage them on: the mode
 	// stands on the headings, and a list with no rows draws none
@@ -1001,7 +1006,7 @@ func (m model) groups() []keyGroup {
 
 	return []keyGroup{
 		{label: selectionScope, bindings: []key.Binding{
-			m.keys.start, m.keys.includeModel, m.keys.excludeModel, m.keys.pickChoices, m.keys.moveEntry, m.keys.backUp, m.keys.remove}},
+			m.keys.start, m.keys.restore, m.keys.includeModel, m.keys.excludeModel, m.keys.pickChoices, m.keys.moveEntry, m.keys.backUp, m.keys.remove}},
 		// Starting the router is a server key rather than a selection one: it acts
 		// on the engine the screen is about, whatever row the cursor is on, and it
 		// reads as the pair of the stop beside it.
@@ -1035,6 +1040,7 @@ type keymap struct {
 	moveEntry    key.Binding
 	remove       key.Binding
 	backUp       key.Binding
+	restore      key.Binding
 	stopJob      key.Binding
 	up           key.Binding
 	down         key.Binding
@@ -1139,6 +1145,7 @@ func newKeymap() keymap {
 		moveEntry:     key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "move")),
 		remove:        key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "delete")),
 		backUp:        key.NewBinding(key.WithKeys("u"), key.WithHelp("u", "back up")),
+		restore:       key.NewBinding(key.WithKeys("enter"), key.WithHelp("⏎", "restore")),
 		stopJob:       key.NewBinding(key.WithKeys("z"), key.WithHelp("z", "stop")),
 		up:            key.NewBinding(key.WithKeys("up", "k")),
 		down:          key.NewBinding(key.WithKeys("down", "j")),

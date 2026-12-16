@@ -126,6 +126,45 @@ func (m model) backUpSelected() (tea.Model, tea.Cmd) {
 	}
 }
 
+// restoreSelected is the backup view's key: restore the highlighted row's
+// current copy — a quant, or a repository whole, which for a GGUF repository is
+// every quant the folder holds of it. What the frame can tell refuses here: the
+// folder's last read, the cache's last walk and the servers' last observation;
+// the job asks all three again before it copies (docs/specs/BACKUP.md, The job).
+func (m model) restoreSelected() (tea.Model, tea.Cmd) {
+	selected, ok := m.selectedBackupRow()
+	folder := m.folder()
+	if !ok || folder == nil || m.tree == nil {
+		return m, nil
+	}
+	if selected.kind == keptOlderRow {
+		m.alert = alert{text: "an older copy is never restored: only an item's current copy is", bad: true}
+		return m, nil
+	}
+	if m.cache == nil {
+		m.alert = alert{text: "the hub cache has not been read yet; try again in a moment", bad: true}
+		return m, nil
+	}
+	label := ""
+	if selected.item != nil {
+		label = selected.item.Label
+	}
+	ref := backup.Target{Repo: selected.repo.ID, Type: selected.repo.Type, Label: label}.Ref()
+	targets, err := backup.ResolveRestore(folder, m.cache, m.servedNow(), []string{ref})
+	if err != nil {
+		m.alert = alert{text: err.Error(), bad: true}
+		return m, nil
+	}
+
+	request := backup.Request{Op: backup.OpRestore, Dir: folder.Dir, CacheRoot: m.cache.Root, Targets: targets}
+	start := m.host.jobs.Start
+	m.alert = alert{text: "starting a restore of " + ref + "…"}
+	return m, func() tea.Msg {
+		job, err := start(context.Background(), request)
+		return jobStartedMsg{job: job, err: err}
+	}
+}
+
 // backupRef is the target a cache row stands for, spelled as an entry spells it.
 func backupRef(selected cacheRow) (string, bool) {
 	switch selected.kind {
@@ -153,7 +192,11 @@ func (m model) jobStarted(msg jobStartedMsg) (model, tea.Cmd) {
 	for _, t := range msg.job.Targets {
 		total += t.Bytes
 	}
-	m.alert = alert{text: fmt.Sprintf("started a backup of %s (%s); n shows its progress", targetWords(msg.job.Targets), format.Bytes(total))}
+	where := "n shows its progress"
+	if m.view == viewBackup {
+		where = "the header shows its progress"
+	}
+	m.alert = alert{text: fmt.Sprintf("started a %s of %s (%s); %s", msg.job.Op, targetWords(msg.job.Targets), format.Bytes(total), where)}
 	// The job holds its lock from the moment it was spawned: read it now, so
 	// the header and the end's notice do not wait a tick to know it runs.
 	return m, m.readJob

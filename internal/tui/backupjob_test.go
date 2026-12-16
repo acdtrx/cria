@@ -8,6 +8,7 @@ import (
 
 	"cria/internal/backup"
 	"cria/internal/hubcache"
+	"cria/internal/serve"
 )
 
 // runningJob is a job on Qwen3's Q8_0, a GiB into four, started a while ago.
@@ -283,5 +284,81 @@ func TestAJobThatEndsAtOnceIsAnnounced(t *testing.T) {
 	frame, asked := step(t, frame, run(t, readJob))
 	if !strings.Contains(frame.alert.text, "the last backup job failed: 1 of 2 targets") || asked == nil {
 		t.Errorf("a job that ended before a tick saw it says %q (folder asked: %v)", frame.alert.text, asked != nil)
+	}
+}
+
+// onKept moves the backup cursor onto a row: the repository's own, or one of
+// its units, or that unit's first older copy.
+func onKept(t *testing.T, frame model, id, label string, kind backupRowKind) model {
+	t.Helper()
+	for i, row := range frame.backupRows() {
+		if row.repo.ID != id || row.kind != kind {
+			continue
+		}
+		if kind == keptRepoRow || (row.item != nil && row.item.Label == label) {
+			return frame.reselect(i)
+		}
+	}
+	t.Fatalf("no backup row %s %q of kind %d", id, label, kind)
+	return frame
+}
+
+// The backup view's key restores the highlighted row's current copy, starting
+// the job off the UI thread; it refuses, naming the reason, a copy that does not
+// count and a repository a server runs from; an older copy offers no restore.
+// The header follows the restore as it does a backup.
+func TestTheBackupViewsKeyStartsARestore(t *testing.T) {
+	world := backupWorld()
+	frame, _ := press(t, opened(t, world), typed('n'))
+
+	frame = onKept(t, frame, "mlx-community/Qwen3-30B-A3B-4bit", "", keptRepoRow)
+	if bar := renderedBar(frame); !strings.Contains(bar, "⏎ restore") {
+		t.Errorf("the keybar reads %q, want the backup view's restore", bar)
+	}
+	frame, cmd := press(t, frame, enter)
+	if len(world.jobs.started) != 0 {
+		t.Fatal("⏎ started the job on the UI thread")
+	}
+	frame = answer(t, frame, cmd)
+	if len(world.jobs.started) != 1 {
+		t.Fatalf("⏎ started %d jobs, want one", len(world.jobs.started))
+	}
+	asked := world.jobs.started[0]
+	if asked.Op != backup.OpRestore || asked.Dir != shareDir || len(asked.Targets) != 1 || asked.Targets[0].Ref() != "mlx-community/Qwen3-30B-A3B-4bit" {
+		t.Errorf("⏎ asked for %+v, want a restore of the highlighted repository", asked)
+	}
+	if !strings.Contains(frame.alert.text, "started a restore of mlx-community/Qwen3-30B-A3B-4bit") {
+		t.Errorf("the start says %q", frame.alert.text)
+	}
+
+	frame = onKept(t, frame, "unsloth/Qwen3-30B-A3B-GGUF", "UD-Q4_K_XL", keptItemRow)
+	frame, cmd = press(t, frame, enter)
+	if cmd != nil {
+		frame = answer(t, frame, cmd)
+	}
+	if len(world.jobs.started) != 1 || !strings.Contains(frame.alert.text, "Qwen3-UD-Q4_K_XL-00002-of-00002.gguf (its file is missing)") {
+		t.Errorf("⏎ on a copy that does not count started %d jobs, saying %q", len(world.jobs.started), frame.alert.text)
+	}
+
+	frame = frame.observed(snapshotMsg{listing: serve.StatusListing{Servers: []serve.Status{liveStatus(serve.PhaseRunning)}}})
+	frame = onKept(t, frame, "unsloth/Qwen3-30B-A3B-GGUF", "Q8_0", keptItemRow)
+	frame, cmd = press(t, frame, enter)
+	if cmd != nil {
+		frame = answer(t, frame, cmd)
+	}
+	if len(world.jobs.started) != 1 || !strings.Contains(frame.alert.text, "qwen is running from it; stop it first") {
+		t.Errorf("⏎ beside a running server started %d jobs, saying %q", len(world.jobs.started), frame.alert.text)
+	}
+
+	frame = onKept(t, frame, "unsloth/Qwen3-30B-A3B-GGUF", "Q8_0", keptOlderRow)
+	if bar := renderedBar(frame); strings.Contains(bar, "⏎ restore") {
+		t.Errorf("an older copy offers a restore: %q", bar)
+	}
+
+	world.jobs.status = runningJob(time.Now().Add(-8 * time.Second))
+	world.jobs.status.Job.Op = backup.OpRestore
+	frame, _ = observe(t, frame, world)
+	if header := strings.Join(backupList(frame), "\n"); !strings.Contains(header, "restoring unsloth/Qwen3-30B-A3B-GGUF:Q8_0 · copying") {
+		t.Errorf("the header does not follow the restore:\n%s", header)
 	}
 }
