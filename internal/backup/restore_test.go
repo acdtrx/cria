@@ -471,7 +471,8 @@ func TestARestoreBuildsNoPathToAMissingCache(t *testing.T) {
 
 	unmounted := filepath.Join(w.Cache, "Ext", "hf", "hub")
 	job := restoreInto(unmounted)
-	if job.Outcome != Failed || !strings.Contains(job.Targets[0].Reason, "is not there") {
+	if reason := job.Targets[0].Reason; job.Outcome != Failed || !strings.Contains(reason, "is not there") ||
+		!strings.Contains(reason, "mount the disk it is on") || !strings.Contains(reason, "create the folder") {
 		t.Errorf("a restore into a cache on a missing disk ended %s:\n%s", job.Outcome, outcomes(job))
 	}
 	if _, err := os.Stat(filepath.Join(w.Cache, "Ext")); !errors.Is(err, os.ErrNotExist) {

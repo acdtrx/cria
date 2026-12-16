@@ -292,7 +292,7 @@ func makeCacheRoot(root string) error {
 	}
 	parent := filepath.Dir(root)
 	if info, err := os.Stat(parent); err != nil || !info.IsDir() {
-		return fmt.Errorf("the cache's folder %s is not there — is the disk it is on mounted? Nothing was restored", parent)
+		return fmt.Errorf("the cache's folder %s is not there; mount the disk it is on, or create the folder, and restore again — nothing was restored", parent)
 	}
 	if err := os.Mkdir(root, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("cannot create the hub cache %s: %w", root, err)
