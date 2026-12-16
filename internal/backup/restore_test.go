@@ -501,3 +501,17 @@ func TestARestoreFlushesWhatItNamesAndLinks(t *testing.T) {
 		}
 	}
 }
+
+// A record whose blob name is a SHA-256 other than its own content's is not one
+// a backup writes: its item does not count, and is never restored.
+func TestABlobNameThatIsAnotherHashDoesNotCount(t *testing.T) {
+	w := newJobWorld(t)
+	held := w.repo("models--org--Flash-GGUF", criaFormat).main(revOld)
+	rec := held.kept(revOld, "Flash-Q4_K_M.gguf", 2000, verifiedEarly)
+	rec["blob"] = strings.Repeat("ab", 32)
+	held.save()
+	q4 := itemIn(t, repoIn(t, readFolder(t, w.folderTree), "org/Flash-GGUF"), "Q4_K_M")
+	if q4.Current.Complete || !strings.Contains(q4.Current.Records[0].Problem, "blob") {
+		t.Errorf("a record naming another hash as its blob reads %+v, want it not to count", q4.Current)
+	}
+}

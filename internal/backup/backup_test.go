@@ -140,7 +140,7 @@ func TestReadListsACriaManifest(t *testing.T) {
 	config := repo.kept(revMain, "config.json", 10, verifiedLate)
 	data := []byte(`{"quantization":{"bits":4}}`)
 	write(t, filepath.Join(repo.dir, filepath.FromSlash(config["nas_rel"].(string))), data)
-	config["size"], config["sha256"] = len(data), sha(data)
+	config["size"], config["sha256"], config["blob"] = len(data), sha(data), sha(data)
 	repo.save()
 
 	read := repoIn(t, readFolder(t, tree), "mlx-community/Fake-4bit")

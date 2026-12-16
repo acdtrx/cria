@@ -143,7 +143,9 @@ func parseRecord(fields map[string]json.RawMessage) (record, error) {
 	// cache's blobs/, so nothing but the hex names the cache gives blobs.
 	if blob, present := fields["blob"]; present && string(blob) != "null" {
 		var named string
-		if err := json.Unmarshal(blob, &named); err != nil || !blobName.MatchString(named) {
+		// A 64-digit name is a SHA-256, and the content's own: one that is not
+		// the record's would put the bytes back under another file's name.
+		if err := json.Unmarshal(blob, &named); err != nil || !blobName.MatchString(named) || (sha256Hex.MatchString(named) && named != r.sha256) {
 			r.malformed = orFirst(r.malformed, "blob")
 		} else {
 			r.blob = named
