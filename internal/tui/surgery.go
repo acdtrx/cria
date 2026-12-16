@@ -60,6 +60,10 @@ func (m model) deleteSelected() (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
+	if err := m.jobWorksOn(selected.repo); err != nil {
+		m.alert = alert{text: err.Error(), bad: true}
+		return m, nil
+	}
 
 	plan := m.planner(selected)
 	served := m.servedNow()
@@ -153,6 +157,14 @@ func (m model) pressInConfirm(pressed tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m model) executeConfirmed() (tea.Model, tea.Cmd) {
 	if m.confirm == nil {
 		return m, nil
+	}
+	// A job may have started on this repository while the confirmation was up.
+	if repo := m.confirmedRepo(); repo != nil {
+		if err := m.jobWorksOn(repo); err != nil {
+			m.confirm = nil
+			m.alert = alert{text: err.Error(), bad: true}
+			return m, nil
+		}
 	}
 
 	deleting := *m.confirm

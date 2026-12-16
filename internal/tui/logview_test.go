@@ -78,8 +78,8 @@ func TestLogFollowsTheTicker(t *testing.T) {
 	}
 
 	work := frame.tickWork()
-	if len(work) != 4 {
-		t.Fatalf("a tick with the log up ran %d commands, want the observation, the tree, the next tick and the log", len(work))
+	if len(work) != 5 {
+		t.Fatalf("a tick with the log up ran %d commands, want the observation, the tree, the backup job's record, the next tick and the log", len(work))
 	}
 	for _, each := range work {
 		if msg, ok := each().(logMsg); ok {

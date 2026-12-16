@@ -17,6 +17,7 @@ import (
 const (
 	selectionScope = "selection"
 	serverScope    = "server"
+	jobScope       = "job"
 	globalScope    = "global"
 	modalScope     = "held port"
 	deleteScope    = "delete"

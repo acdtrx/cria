@@ -627,7 +627,7 @@ func TestCancelledDeleteTouchesNothing(t *testing.T) {
 // entry list's selection starts a server, it does not remove one from disk.
 func TestDeleteKeyIsTheCacheViewsAlone(t *testing.T) {
 	frame, world := cacheFrame(t)
-	if bar := plain(renderKeybar(200, frame.groups()...)); !strings.Contains(bar, selectionScope+" x delete") {
+	if bar := plain(renderKeybar(200, frame.groups()...)); !strings.Contains(bar, selectionScope+" u back up · x delete") {
 		t.Errorf("the keybar reads %q, want the cache view's delete", bar)
 	}
 	if bar := plain(renderKeybar(200, frame.groups()...)); strings.Contains(bar, "⏎ start") {

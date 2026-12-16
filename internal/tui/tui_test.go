@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os"
@@ -285,6 +286,31 @@ type testHost struct {
 	folderErr error
 	gate      chan struct{}
 	reads     atomic.Int32
+
+	// The backup job's request side: what was asked of it and what it answers.
+	jobs *fakeJobs
+}
+
+// fakeJobs is the backup job as the frame drives it: the requests it was handed,
+// and the status, start refusal and stop answer a test sets.
+type fakeJobs struct {
+	started  []backup.Request
+	startErr error
+	status   backup.Status
+	stopped  int
+}
+
+func (f *fakeJobs) Start(_ context.Context, request backup.Request) (*backup.Job, error) {
+	if f.startErr != nil {
+		return nil, f.startErr
+	}
+	f.started = append(f.started, request)
+	return &backup.Job{Op: request.Op, Targets: request.Targets}, nil
+}
+func (f *fakeJobs) Status() (backup.Status, error) { return f.status, nil }
+func (f *fakeJobs) Stop() (backup.Status, bool, error) {
+	f.stopped++
+	return f.status, f.status.Running, nil
 }
 
 // newTestHost is a host with nothing declared and every tool in place.
@@ -295,6 +321,7 @@ func newTestHost(fake *fakeServers) *testHost {
 		report:  usableTools(),
 		cache:   &hubcache.Cache{},
 		surgery: &fakeSurgery{},
+		jobs:    &fakeJobs{},
 	}
 }
 
@@ -315,6 +342,7 @@ func (h *testHost) host() host {
 			}
 			return h.folder, h.folderErr
 		},
+		jobs: h.jobs,
 	}
 }
 
@@ -788,11 +816,11 @@ func TestRefreshTickObservesAndRearms(t *testing.T) {
 	if !ok {
 		t.Fatalf("the tick returned a %T, want an observation and the next tick", cmd())
 	}
-	if len(batch) != 3 {
-		t.Fatalf("the tick returned %d commands, want the observation, the config tree and the next tick", len(batch))
+	if len(batch) != 4 {
+		t.Fatalf("the tick returned %d commands, want the observation, the config tree, the backup job's record and the next tick", len(batch))
 	}
 
-	observed, listed, rearmed := false, false, false
+	observed, listed, jobRead, rearmed := false, false, false, false
 	for _, each := range batch {
 		switch msg := each().(type) {
 		case snapshotMsg:
@@ -802,9 +830,14 @@ func TestRefreshTickObservesAndRearms(t *testing.T) {
 			}
 		case entriesMsg:
 			listed = true
+		case jobMsg:
+			jobRead = true
 		case tickMsg:
 			rearmed = true
 		}
+	}
+	if !jobRead {
+		t.Error("the tick did not read the backup job's record")
 	}
 	if !observed {
 		t.Error("the tick did not take an observation")

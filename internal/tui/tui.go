@@ -88,6 +88,9 @@ type host struct {
 	// cache's own volume (internal/backup). It reads a network share, so it is
 	// never called on the tick (backupview.go).
 	backup func(dir string) (*backup.Folder, error)
+	// jobs is the host's one backup job: its record and lock are local state,
+	// read on the tick (backupjob.go).
+	jobs jobs
 }
 
 // surgery is the deletion half of hubcache as the cache view drives it: one
@@ -193,6 +196,9 @@ type model struct {
 	// The backup folder as its last read found it, and the read in flight
 	// (backupview.go).
 	backupFolder folderRead
+	// The backup job as the tick last read it (backupjob.go).
+	job    backup.Status
+	jobErr error
 
 	// Each list keeps its own cursor: the entry list, the cache list and the
 	// router's model list hold different things, and coming back to one lands
@@ -272,6 +278,10 @@ func machine(root string) host {
 		tools:   tools.Check,
 		cache:   readCache,
 		backup:  readBackup,
+		jobs: &backup.Jobs{
+			Root: root, Disk: backup.SystemDisk(), Now: time.Now,
+			Spawn: backup.SpawnSelf, Terminate: procs.System{}.TerminateGroup,
+		},
 		surgery: surgery{
 			quant:      hubcache.PlanQuant,
 			repo:       hubcache.PlanRepo,
@@ -353,6 +363,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.loaded(msg).askFolderIfMoved()
 	case folderMsg:
 		return m.folderAnswered(msg)
+	case jobMsg:
+		return m.jobObserved(msg)
+	case jobStartedMsg:
+		return m.jobStarted(msg)
+	case jobStoppedMsg:
+		return m.jobStopped(msg)
 	case startedMsg:
 		return m.started(msg)
 	case routerStartedMsg:
@@ -386,7 +402,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // tickWork is what one tick asks the host: the servers, the config tree, the
 // log file while it is on screen — and the next tick.
 func (m model) tickWork() []tea.Cmd {
-	work := []tea.Cmd{m.refresh, m.readEntries, m.scheduleRefresh()}
+	work := []tea.Cmd{m.refresh, m.readEntries, m.readJob, m.scheduleRefresh()}
 	if m.log.open {
 		work = append(work, m.readLog)
 	}
@@ -529,6 +545,10 @@ func (m model) press(pressed tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.aimMove()
 	case key.Matches(pressed, m.keys.remove):
 		return m.deleteSelected()
+	case key.Matches(pressed, m.keys.backUp):
+		return m.backUpSelected()
+	case key.Matches(pressed, m.keys.stopJob):
+		return m.stopJob()
 	case key.Matches(pressed, m.keys.stop):
 		return m.aim(pickStop)
 	case key.Matches(pressed, m.keys.forceKill):
@@ -629,7 +649,7 @@ func (m model) cursor() int {
 // does nothing when pressed.
 func (m model) rebindContext() model {
 	entry, hasEntry := m.selectedRow()
-	_, hasCached := m.selectedCacheRow()
+	cached, hasCached := m.selectedCacheRow()
 	model, hasModel := m.selectedRouterRow()
 	onEntryList := m.view == viewServe && !m.onRouter() && hasEntry
 	onCacheList := m.view == viewCache && hasCached
@@ -666,6 +686,8 @@ func (m model) rebindContext() model {
 	// key that could not be read (groups.go).
 	m.keys.moveEntry.SetEnabled(onEntryList && entry.broken == nil)
 	m.keys.remove.SetEnabled(onCacheList)
+	m.keys.backUp.SetEnabled(onCacheList && (cached.kind == itemRow || cached.kind == repoRow))
+	m.keys.stopJob.SetEnabled(m.view == viewBackup && m.job.Running)
 	// Managing groups needs a group to manage — they come into being through the
 	// move and only through it — and a drawn list to manage them on: the mode
 	// stands on the headings, and a list with no rows draws none
@@ -975,12 +997,13 @@ func (m model) groups() []keyGroup {
 
 	return []keyGroup{
 		{label: selectionScope, bindings: []key.Binding{
-			m.keys.start, m.keys.includeModel, m.keys.excludeModel, m.keys.pickChoices, m.keys.moveEntry, m.keys.remove}},
+			m.keys.start, m.keys.includeModel, m.keys.excludeModel, m.keys.pickChoices, m.keys.moveEntry, m.keys.backUp, m.keys.remove}},
 		// Starting the router is a server key rather than a selection one: it acts
 		// on the engine the screen is about, whatever row the cursor is on, and it
 		// reads as the pair of the stop beside it.
 		{label: serverScope, bindings: []key.Binding{
 			m.keys.startRouter, m.keys.stop, m.keys.forceKill, m.keys.log, m.keys.restart, m.keys.dismiss}},
+		{label: jobScope, bindings: []key.Binding{m.keys.stopJob}},
 		{label: globalScope, bindings: []key.Binding{m.keys.backend, m.keys.cache, m.keys.backup, m.keys.manageGroups, m.keys.clearAlert, m.keys.back, m.keys.tools, m.keys.bench, m.keys.quit}},
 	}
 }
@@ -1007,6 +1030,8 @@ type keymap struct {
 	pickChoices  key.Binding
 	moveEntry    key.Binding
 	remove       key.Binding
+	backUp       key.Binding
+	stopJob      key.Binding
 	up           key.Binding
 	down         key.Binding
 
@@ -1109,6 +1134,8 @@ func newKeymap() keymap {
 		pickChoices:   key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "picks")),
 		moveEntry:     key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "move")),
 		remove:        key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "delete")),
+		backUp:        key.NewBinding(key.WithKeys("u"), key.WithHelp("u", "back up")),
+		stopJob:       key.NewBinding(key.WithKeys("z"), key.WithHelp("z", "stop")),
 		up:            key.NewBinding(key.WithKeys("up", "k")),
 		down:          key.NewBinding(key.WithKeys("down", "j")),
 		stop:          key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "stop")),

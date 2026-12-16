@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -279,7 +280,7 @@ func (m model) backupHeaderLines() []string {
 		sizeStyle.Render(format.Bytes(folder.Free)) + quietStyle.Render(" free"),
 		quietStyle.Render(fmt.Sprintf("%d repos", len(folder.Repos))),
 	}
-	return []string{quietStyle.Render(folder.Dir), strings.Join(totals, factSeparator)}
+	return append([]string{quietStyle.Render(folder.Dir), strings.Join(totals, factSeparator)}, m.jobHeaderLines(time.Now())...)
 }
 
 // backupRowFacts is what one row says about itself.
