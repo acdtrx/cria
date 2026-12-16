@@ -50,12 +50,12 @@ func ResolveRestore(folder *Folder, cache *hubcache.Cache, served []hubcache.Ser
 		held, found := folder.Repo(id, repoType)
 		switch {
 		case !found:
-			return nil, &TargetError{Ref: ref, Reason: "the backup holds no such repository"}
+			return nil, &targetError{Ref: ref, Reason: "the backup holds no such repository"}
 		case held.Err != nil:
-			return nil, &TargetError{Ref: ref, Reason: "its backup cannot be read: " + held.Err.Error()}
+			return nil, &targetError{Ref: ref, Reason: "its backup cannot be read: " + held.Err.Error()}
 		}
 		if who := servedFrom(served, held.ID, held.Type); who != "" {
-			return nil, &TargetError{Ref: ref, Reason: who}
+			return nil, &targetError{Ref: ref, Reason: who}
 		}
 		cached := findRepo(cache, held.ID, held.Type)
 
@@ -63,7 +63,7 @@ func ResolveRestore(folder *Folder, cache *hubcache.Cache, served []hubcache.Ser
 		switch {
 		case held.Kind == hubcache.KindGGUF && quant == "":
 			if len(held.Items) == 0 {
-				return nil, &TargetError{Ref: ref, Reason: "the backup holds no quant of it"}
+				return nil, &targetError{Ref: ref, Reason: "the backup holds no quant of it"}
 			}
 			var refused []string
 			for i := range held.Items {
@@ -73,7 +73,7 @@ func ResolveRestore(folder *Folder, cache *hubcache.Cache, served []hubcache.Ser
 				units = append(units, &held.Items[i])
 			}
 			if len(refused) > 0 {
-				return nil, &TargetError{Ref: ref, Reason: "the repository is restored whole or not at all — " + strings.Join(refused, "; ")}
+				return nil, &targetError{Ref: ref, Reason: "the repository is restored whole or not at all — " + strings.Join(refused, "; ")}
 			}
 		case held.Kind == hubcache.KindGGUF:
 			labels := make([]string, len(held.Items))
@@ -82,22 +82,22 @@ func ResolveRestore(folder *Folder, cache *hubcache.Cache, served []hubcache.Ser
 			}
 			at, found := hubcache.MatchQuant(labels, quant)
 			if !found {
-				return nil, &TargetError{Ref: ref, Reason: "the backup holds no such quant of it; it holds " + strings.Join(labels, ", ")}
+				return nil, &targetError{Ref: ref, Reason: "the backup holds no such quant of it; it holds " + strings.Join(labels, ", ")}
 			}
 			units = []*Item{&held.Items[at]}
 		case quant != "":
-			return nil, &TargetError{Ref: ref, Reason: "the repository is one unit, restored whole; name it without a quant"}
+			return nil, &targetError{Ref: ref, Reason: "the repository is one unit, restored whole; name it without a quant"}
 		default:
 			whole, found := held.Item("")
 			if !found {
-				return nil, &TargetError{Ref: ref, Reason: "the backup holds no finished copy of it"}
+				return nil, &targetError{Ref: ref, Reason: "the backup holds no finished copy of it"}
 			}
 			units = []*Item{whole}
 		}
 
 		for _, unit := range units {
 			if reason := restoreRefusal(unit, cached); reason != "" {
-				return nil, &TargetError{Ref: ref, Reason: reason}
+				return nil, &targetError{Ref: ref, Reason: reason}
 			}
 			t := Target{Repo: held.ID, Type: held.Type, Label: unit.Label, Bytes: unit.Current.Bytes}
 			key := Target{Repo: t.Repo, Type: t.Type, Label: t.Label}

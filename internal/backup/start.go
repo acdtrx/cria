@@ -68,7 +68,7 @@ func (j *Jobs) Start(ctx context.Context, request Request) (*Job, error) {
 		return nil, err
 	}
 	if busy {
-		status, _ := ReadStatus(j.Root)
+		status, _ := readStatus(j.Root)
 		status.Running = true
 		return nil, &RunningError{Status: status}
 	}
@@ -103,12 +103,12 @@ func (j *Jobs) Start(ctx context.Context, request Request) (*Job, error) {
 }
 
 // Status is the job as the state tree has it now.
-func (j *Jobs) Status() (Status, error) { return ReadStatus(j.Root) }
+func (j *Jobs) Status() (Status, error) { return readStatus(j.Root) }
 
 // Stop asks the running job to end, and says whether one was running. The copy
 // in hand stays as an unfinished copy, and the next job on it continues it.
 func (j *Jobs) Stop() (Status, bool, error) {
-	status, err := ReadStatus(j.Root)
+	status, err := readStatus(j.Root)
 	if err != nil || !status.Running {
 		return status, false, err
 	}
@@ -156,13 +156,13 @@ func InheritedLock() *os.File {
 	return os.NewFile(3, "job.lock")
 }
 
-// TargetError refuses a request's target by what the cache says of it.
-type TargetError struct {
+// targetError refuses a request's target by what the cache says of it.
+type targetError struct {
 	Ref    string
 	Reason string
 }
 
-func (e *TargetError) Error() string { return e.Ref + ": " + e.Reason }
+func (e *targetError) Error() string { return e.Ref + ": " + e.Reason }
 
 // ResolveBackup reads the targets a request names, as an entry spells its
 // model — repo, or repo:quant, with datasets/ or spaces/ in front for those
@@ -183,7 +183,7 @@ func ResolveBackup(cache *hubcache.Cache, refs []string) ([]Target, error) {
 		repoType, id, quant := parseRef(ref)
 		repo := findRepo(cache, id, repoType)
 		if repo == nil {
-			return nil, &TargetError{Ref: ref, Reason: "the cache holds no such repository"}
+			return nil, &targetError{Ref: ref, Reason: "the cache holds no such repository"}
 		}
 		switch {
 		case repo.Kind == hubcache.KindGGUF && quant == "":
@@ -197,10 +197,10 @@ func ResolveBackup(cache *hubcache.Cache, refs []string) ([]Target, error) {
 				}
 			}
 			if reason := notWholeItems(incomplete, spread); reason != "" {
-				return nil, &TargetError{Ref: ref, Reason: reason}
+				return nil, &targetError{Ref: ref, Reason: reason}
 			}
 			if len(repo.Items) == 0 {
-				return nil, &TargetError{Ref: ref, Reason: "the repository holds no quant"}
+				return nil, &targetError{Ref: ref, Reason: "the repository holds no quant"}
 			}
 			for _, item := range repo.Items {
 				add(Target{Repo: repo.ID, Type: repo.Type, Label: item.Label, Bytes: unitBytes(repo, item.Label)})
@@ -212,18 +212,18 @@ func ResolveBackup(cache *hubcache.Cache, refs []string) ([]Target, error) {
 			}
 			at, found := hubcache.MatchQuant(labels, quant)
 			if !found {
-				return nil, &TargetError{Ref: ref, Reason: "the cache holds no such quant of it; it holds " + strings.Join(labels, ", ")}
+				return nil, &targetError{Ref: ref, Reason: "the cache holds no such quant of it; it holds " + strings.Join(labels, ", ")}
 			}
 			item := repo.Items[at]
 			if current, _ := repo.Current(item.Label); !current.Whole {
-				return nil, &TargetError{Ref: ref, Reason: notWhole(current)}
+				return nil, &targetError{Ref: ref, Reason: notWhole(current)}
 			}
 			add(Target{Repo: repo.ID, Type: repo.Type, Label: item.Label, Bytes: unitBytes(repo, item.Label)})
 		case quant != "":
-			return nil, &TargetError{Ref: ref, Reason: "the repository is one unit, backed up whole; name it without a quant"}
+			return nil, &targetError{Ref: ref, Reason: "the repository is one unit, backed up whole; name it without a quant"}
 		default:
 			if current, _ := repo.Current(""); !current.Whole {
-				return nil, &TargetError{Ref: ref, Reason: notWhole(current)}
+				return nil, &targetError{Ref: ref, Reason: notWhole(current)}
 			}
 			add(Target{Repo: repo.ID, Type: repo.Type, Bytes: unitBytes(repo, "")})
 		}

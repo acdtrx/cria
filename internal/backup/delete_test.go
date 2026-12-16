@@ -232,7 +232,7 @@ func TestADeleteAndAJobExcludeEachOther(t *testing.T) {
 	if started == nil || !strings.Contains(started.Error(), "a delete from the backup is running") {
 		t.Errorf("a job started mid-delete: %v", started)
 	}
-	if status, _ := ReadStatus(w.Root); status.Running {
+	if status, _ := readStatus(w.Root); status.Running {
 		t.Error("the delete's hold on the lock still reads as a job running")
 	}
 }

@@ -85,9 +85,9 @@ func TestCurrentRevisionFollowsTheCachesOwnRule(t *testing.T) {
 			if !ok {
 				t.Fatalf("no item %s", test.quant)
 			}
-			got, whole := test.repo.CurrentRevision(item.Files)
+			got, whole := test.repo.currentRevision(item.Files)
 			if got != test.want || whole != test.wantWhole {
-				t.Errorf("CurrentRevision is (%q, %v), want (%q, %v)", got, whole, test.want, test.wantWhole)
+				t.Errorf("currentRevision is (%q, %v), want (%q, %v)", got, whole, test.want, test.wantWhole)
 			}
 		})
 	}

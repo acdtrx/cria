@@ -162,7 +162,7 @@ func TestOnlyTheCurrentCompleteItemIsBackedUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var refused *TargetError
+	var refused *targetError
 	if _, err := ResolveBackup(cache, []string{"org/Flash-GGUF:Q8_0"}); !errors.As(err, &refused) || !strings.Contains(err.Error(), "incomplete") {
 		t.Errorf("an item with a missing shard resolved: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestAnUnfinishedCopyIsContinuedAndVerified(t *testing.T) {
 	if _, err := jobs.Start(context.Background(), Request{Op: OpBackup, Dir: w.Dir, CacheRoot: w.Cache, Targets: w.targets("org/Flash-GGUF:Q4_K_M")}); err != nil {
 		t.Fatal(err)
 	}
-	status, _ := ReadStatus(w.Root)
+	status, _ := readStatus(w.Root)
 	if status.State() != string(Stopped) {
 		t.Fatalf("the stopped job reads %q", status.State())
 	}

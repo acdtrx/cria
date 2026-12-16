@@ -155,7 +155,7 @@ func detachedWith(t *testing.T, w *jobWorld, env []string, gate string, gateAt i
 // endJob kills a job still running at the end of a test and waits for its lock
 // to come free, so no process outlives the test.
 func endJob(t *testing.T, root string) {
-	status, err := ReadStatus(root)
+	status, err := readStatus(root)
 	if err != nil || !status.Running {
 		return
 	}
@@ -171,7 +171,7 @@ func awaitStatus(t *testing.T, root, what string, done func(Status) bool) Status
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		status, err := ReadStatus(root)
+		status, err := readStatus(root)
 		if err == nil && done(status) {
 			return status
 		}
@@ -309,7 +309,7 @@ func TestTheJobsLockEndsWithTheJob(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if status, err := ReadStatus(w.Root); err != nil || status.Running {
+	if status, err := readStatus(w.Root); err != nil || status.Running {
 		t.Errorf("with the job gone and its child still running, the lock reads running=%v (%v)", status.Running, err)
 	}
 }

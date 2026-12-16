@@ -230,7 +230,7 @@ func TestARestoreRefusesWhatItCannotPutBackWhole(t *testing.T) {
 		{[]string{"org/Other-GGUF"}, nil, "the backup holds no such repository"},
 	} {
 		_, err := ResolveRestore(folder, cache, test.served, test.refs)
-		var refused *TargetError
+		var refused *targetError
 		if !errors.As(err, &refused) || !strings.Contains(err.Error(), test.says) {
 			t.Errorf("restoring %q answered %v, want a refusal saying %q", test.refs, err, test.says)
 		}
@@ -342,7 +342,7 @@ func TestAnUnfinishedRestoreIsAnUnfinishedDownload(t *testing.T) {
 			t.Fatal(err)
 		}
 		w.runner.paced = nil
-		if status, _ := ReadStatus(w.Root); status.State() != string(Stopped) {
+		if status, _ := readStatus(w.Root); status.State() != string(Stopped) {
 			t.Fatalf("the stopped restore reads %q", status.State())
 		}
 	}
@@ -465,7 +465,7 @@ func TestARestoreBuildsNoPathToAMissingCache(t *testing.T) {
 		if _, err := w.jobs().Start(context.Background(), Request{Op: OpRestore, Dir: w.Dir, CacheRoot: root, Targets: targets}); err != nil {
 			t.Fatal(err)
 		}
-		status, _ := ReadStatus(w.Root)
+		status, _ := readStatus(w.Root)
 		return status.Job
 	}
 

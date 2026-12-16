@@ -202,7 +202,7 @@ func (w *jobWorld) runOp(op Op, targets []Target) *Job {
 	if _, err := w.jobs().Start(context.Background(), Request{Op: op, Dir: w.Dir, CacheRoot: w.Cache, Targets: targets}); err != nil {
 		w.t.Fatalf("starting the %s: %v", op, err)
 	}
-	status, err := ReadStatus(w.Root)
+	status, err := readStatus(w.Root)
 	if err != nil || status.Job == nil {
 		w.t.Fatalf("reading the job's record: %v", err)
 	}

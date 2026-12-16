@@ -188,13 +188,13 @@ func (r *Repo) Unit(label string) (files []File, complete, found bool) {
 	return nil, false, false
 }
 
-// CurrentRevision is the revision a unit's files are current in, by the cache's
+// currentRevision is the revision a unit's files are current in, by the cache's
 // own rule — the first revision in authority order that names any of them,
 // which is refs/main when it holds the unit, else the newest snapshot that does
 // — and whether that one revision names every one of them. A unit whose files
 // are current in different revisions is whole in none of them: what an upgrade
 // interrupted half-way leaves behind (docs/specs/BACKUP.md).
-func (r *Repo) CurrentRevision(files []File) (string, bool) {
+func (r *Repo) currentRevision(files []File) (string, bool) {
 	for _, revision := range r.Revisions {
 		if !slices.ContainsFunc(files, func(file File) bool { return slices.Contains(file.Revisions, revision) }) {
 			continue
@@ -238,7 +238,7 @@ func (r *Repo) Current(label string) (CurrentUnit, bool) {
 	if !found {
 		return CurrentUnit{}, false
 	}
-	revision, _ := r.CurrentRevision(files)
+	revision, _ := r.currentRevision(files)
 	unit := CurrentUnit{Revision: revision}
 	for _, file := range files {
 		if revision != "" && slices.Contains(file.Revisions, revision) {

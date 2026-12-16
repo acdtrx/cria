@@ -194,9 +194,9 @@ func targetCount(n int) string {
 // jobPath is one of the job's files under a state root.
 func jobPath(root, name string) string { return filepath.Join(root, jobDir, name) }
 
-// ReadStatus reads the job's record and whether a job holds the lock. Both live
+// readStatus reads the job's record and whether a job holds the lock. Both live
 // on the local disk, so this is cheap enough for a frame's tick.
-func ReadStatus(root string) (Status, error) {
+func readStatus(root string) (Status, error) {
 	running, err := lockHeld(root)
 	if err != nil {
 		return Status{}, err

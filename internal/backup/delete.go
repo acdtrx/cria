@@ -100,7 +100,7 @@ const deleteLock = "delete.lock"
 // does, to say whether a copy is the only one: a caller's last walk may be from
 // before a delete in the cache, and would call that copy safe to delete.
 func (j *Jobs) PlanDelete(ctx context.Context, dir, cacheRoot string, target DeleteTarget) (*DeletePlan, error) {
-	status, err := ReadStatus(j.Root)
+	status, err := readStatus(j.Root)
 	if err != nil && status.Running {
 		return nil, fmt.Errorf("a backup job is running and its record cannot be read (%w); a delete from the backup waits for it to end", err)
 	}
@@ -538,7 +538,7 @@ func (j *Jobs) lockForDelete(target DeleteTarget) (release func(), err error) {
 		lock.Close()
 		deleting.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			status, _ := ReadStatus(j.Root)
+			status, _ := readStatus(j.Root)
 			status.Running = true
 			return nil, status.DeleteRefusal(target.Repo, target.Type)
 		}
