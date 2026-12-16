@@ -172,6 +172,18 @@ Group entries under headings as themes emerge.
 
 ## Backup
 
+- **The backup against the real share and hf's shared store, live.** The live
+  acceptance ran on the dev Mac on 2026-12-16 with a disk image as the second
+  volume and repositories in the plain per-repo layout: a llama entry (gemma 4
+  E4B) and a Splash entry (Qwen3.8 27B with its draft repository), each backed
+  up, deleted with `hf cache rm` and from the cache view, restored and served
+  with no download. Unproven on a real machine: the folder on an SMB share
+  (chunky's NAS mount), and a backup read out of huggingface_hub's shared blob
+  store, which is where chunky's models sit — both covered by tests and a
+  rehearsal on clones only. Revisit trigger: the first `backup_dir` set on
+  chunky — back up one small model there, delete it, restore it and start it,
+  before trusting the folder with a large one.
+
 - **Starting a server while a restore writes into its repository.** Nothing stops
   `start` launching an entry whose model a restore is putting back. The server never
   sees a half-written file — a restore writes `<blob>.restoring` and gives it its

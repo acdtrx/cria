@@ -100,7 +100,7 @@ func (r Record) Counts() bool { return r.Problem == "" }
 
 // Disk is what the folder check and the free-space figure ask the operating
 // system. It is a seam: a test cannot mount a second volume, so it says which
-// paths are on which volume (docs/features/model-backup.md).
+// paths are on which volume.
 type Disk struct {
 	Volume func(path string) (uint64, error) // the device a path lives on
 	Free   func(path string) (int64, error)  // the bytes free on a path's volume
