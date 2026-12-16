@@ -199,6 +199,10 @@ type model struct {
 	// The backup job as the tick last read it (backupjob.go).
 	job    backup.Status
 	jobErr error
+	// ownJob is when the job this frame started began, until its end is
+	// announced: what lets a job that ends before any tick sees it still land on
+	// the notice line.
+	ownJob time.Time
 
 	// Each list keeps its own cursor: the entry list, the cache list and the
 	// router's model list hold different things, and coming back to one lands

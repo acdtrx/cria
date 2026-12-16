@@ -294,10 +294,11 @@ type testHost struct {
 // fakeJobs is the backup job as the frame drives it: the requests it was handed,
 // and the status, start refusal and stop answer a test sets.
 type fakeJobs struct {
-	started  []backup.Request
-	startErr error
-	status   backup.Status
-	stopped  int
+	started   []backup.Request
+	startedAt time.Time // when the job Start starts began
+	startErr  error
+	status    backup.Status
+	stopped   int
 }
 
 func (f *fakeJobs) Start(_ context.Context, request backup.Request) (*backup.Job, error) {
@@ -305,7 +306,7 @@ func (f *fakeJobs) Start(_ context.Context, request backup.Request) (*backup.Job
 		return nil, f.startErr
 	}
 	f.started = append(f.started, request)
-	return &backup.Job{Op: request.Op, Targets: request.Targets}, nil
+	return &backup.Job{Op: request.Op, Targets: request.Targets, Started: f.startedAt}, nil
 }
 func (f *fakeJobs) Status() (backup.Status, error) { return f.status, nil }
 func (f *fakeJobs) Stop() (backup.Status, bool, error) {

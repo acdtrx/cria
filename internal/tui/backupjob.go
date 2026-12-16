@@ -64,10 +64,18 @@ func (m model) jobObserved(msg jobMsg) (model, tea.Cmd) {
 	// Whether there is a job to stop is the stop key's to know.
 	m.job, m.jobErr = msg.status, nil
 	m = m.rebindContext()
-	if !before.Running || msg.status.Running || msg.status.Job == nil || before.Job == nil ||
-		!before.Job.Started.Equal(msg.status.Job.Started) {
+	if msg.status.Running || msg.status.Job == nil {
 		return m, nil
 	}
+	ended := msg.status.Job.Started
+	// A job this frame saw running, or one it started itself: that one may end
+	// before any tick sees it run, and is announced all the same.
+	seen := before.Running && before.Job != nil && before.Job.Started.Equal(ended)
+	ours := !m.ownJob.IsZero() && m.ownJob.Equal(ended)
+	if !seen && !ours {
+		return m, nil
+	}
+	m.ownJob = time.Time{}
 	m.alert = alert{text: msg.status.Describe(), bad: msg.status.State() != string(backup.Succeeded)}
 	if msg.status.State() == string(backup.Failed) {
 		m.alert.text += firstFailure(msg.status.Job)
@@ -140,6 +148,7 @@ func (m model) jobStarted(msg jobStartedMsg) (model, tea.Cmd) {
 		m.alert = alert{text: msg.err.Error(), bad: true}
 		return m, nil
 	}
+	m.ownJob = msg.job.Started
 	var total int64
 	for _, t := range msg.job.Targets {
 		total += t.Bytes

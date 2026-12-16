@@ -266,3 +266,22 @@ func TestTheDeleteGuardDoesNotWaitForATick(t *testing.T) {
 		t.Errorf("y under a job no tick has seen carried out %v, saying %q", world.surgery.executed, frame.alert.text)
 	}
 }
+
+// A job this frame started that ends before any tick sees it run still lands
+// on the notice line.
+func TestAJobThatEndsAtOnceIsAnnounced(t *testing.T) {
+	frame, world := cacheFrame(t)
+	atOneRevision(frame.cache)
+	frame.tree.Settings.BackupDir = shareDir
+	started := time.Now().Add(-time.Second).UTC()
+	world.jobs.startedAt = started
+	world.jobs.status = endedJob(started)
+
+	frame = onRow(t, frame, "Q8_0")
+	frame, cmd := press(t, frame, typed('u'))
+	frame, readJob := step(t, frame, run(t, cmd))
+	frame, asked := step(t, frame, run(t, readJob))
+	if !strings.Contains(frame.alert.text, "the last backup job failed: 1 of 2 targets") || asked == nil {
+		t.Errorf("a job that ended before a tick saw it says %q (folder asked: %v)", frame.alert.text, asked != nil)
+	}
+}
