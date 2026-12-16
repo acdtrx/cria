@@ -3,7 +3,6 @@ package tui
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -187,16 +186,20 @@ func (m model) keptConfirmPanel(width, rows int) string {
 	return pane(paneTitle(deleteScope), width, sizeLines(append(body, tail...), capacity))
 }
 
-// checksBackup says whether a cache delete's confirmation carries the backup's
-// line: a quant, a repository and a re-upload's old copies are what the folder
-// can hold a copy of; an unfinished download is not.
+// checksBackup says whether a cache delete's confirmation asks the folder: a
+// quant and a repository are what a backup holds a copy of — their current
+// revision's files. A re-upload's old copies are never backed up, so their line
+// needs no answer, and an unfinished download has none.
 func checksBackup(plan *hubcache.Plan) bool {
 	switch plan.Target.Kind {
-	case hubcache.TargetQuant, hubcache.TargetRepo, hubcache.TargetSuperseded:
+	case hubcache.TargetQuant, hubcache.TargetRepo:
 		return true
 	}
 	return false
 }
+
+// supersededNeverBacked is the line of a delete of superseded copies alone.
+const supersededNeverBacked = "superseded copies are never backed up: the backup holds no copy of what this removes"
 
 // checkBackup asks the folder about the repository a cache delete takes from,
 // as its confirmation opens.
@@ -232,7 +235,14 @@ func (m model) backupChecked(msg backupCheckedMsg) model {
 // checking until the folder answers.
 func (m model) backupLine(detail *details) {
 	plan := m.confirm.plan
-	if m.tree == nil || m.tree.Settings.BackupDir == "" || !checksBackup(plan) {
+	if m.tree == nil || m.tree.Settings.BackupDir == "" {
+		return
+	}
+	if plan.Target.Kind == hubcache.TargetSuperseded {
+		detail.add("backup", supersededNeverBacked, noticeStyle)
+		return
+	}
+	if !checksBackup(plan) {
 		return
 	}
 	checked := m.confirm.checked
@@ -260,14 +270,13 @@ func (m model) backupLine(detail *details) {
 	detail.add("backup", words, style)
 }
 
-// backupWords says what the folder holds of what a cache delete removes, and
-// whether all of it has a verified copy there.
+// backupWords says whether the folder holds a verified copy of the current
+// copy of what a cache delete removes — the only copy a backup takes. A delete
+// that also takes superseded copies takes them with no copy anywhere, and the
+// line does not claim otherwise.
 func backupWords(folder *backup.Folder, cached *hubcache.Repo, target hubcache.Target) (string, bool) {
-	switch target.Kind {
-	case hubcache.TargetQuant:
+	if target.Kind == hubcache.TargetQuant {
 		return unitWords(folder, cached, target.Quant)
-	case hubcache.TargetSuperseded:
-		return oldCopiesWords(folder, cached, target.Quant)
 	}
 	if cached.Kind != hubcache.KindGGUF {
 		return unitWords(folder, cached, "")
@@ -280,58 +289,21 @@ func backupWords(folder *backup.Folder, cached *hubcache.Repo, target hubcache.T
 	}
 	switch {
 	case len(cached.Items) == 0:
-		return "no verified copy of it is in the backup", false
+		return "no verified copy of its current copy is in the backup", false
 	case len(missing) == 0:
-		return "every quant has a verified copy in the backup", true
+		return "every quant's current copy has a verified copy in the backup", true
 	case len(missing) == len(cached.Items):
-		return "no verified copy of any quant is in the backup", false
+		return "no quant's current copy has a verified copy in the backup", false
 	}
-	return "no verified copy of " + strings.Join(missing, ", ") + " is in the backup", false
+	return "no verified copy of the current " + strings.Join(missing, ", ") + " is in the backup", false
 }
 
 // unitWords is one unit's line: the copy's revision and when it was verified.
 func unitWords(folder *backup.Folder, cached *hubcache.Repo, label string) (string, bool) {
 	held, backed := folder.CopyOf(cached, label)
 	if !backed {
-		return "no verified copy of this revision is in the backup", false
+		return "no verified copy of the current copy is in the backup", false
 	}
-	return "a verified copy is in the backup: revision " + shortRevision(held.Revision) +
+	return "a verified copy of the current copy is in the backup: revision " + shortRevision(held.Revision) +
 		detailSeparator + "verified " + day(held.Verified.Local()), true
-}
-
-// oldCopiesWords is a re-upload's old copies' line: whether the backup holds
-// each revision they are files of, whole.
-func oldCopiesWords(folder *backup.Folder, cached *hubcache.Repo, label string) (string, bool) {
-	files := cached.Superseded
-	if label != "" {
-		if item, found := cached.Item(label); found {
-			files = item.Superseded
-		}
-	}
-	byRevision := map[string][]hubcache.File{}
-	for _, file := range files {
-		for _, revision := range file.Revisions {
-			byRevision[revision] = append(byRevision[revision], file)
-		}
-	}
-	revisions := make([]string, 0, len(byRevision))
-	for revision := range byRevision {
-		revisions = append(revisions, revision)
-	}
-	slices.Sort(revisions)
-	var held, missing []string
-	for _, revision := range revisions {
-		if _, backed := folder.CopyAt(cached.ID, cached.Type, label, revision, byRevision[revision]); backed {
-			held = append(held, shortRevision(revision))
-		} else {
-			missing = append(missing, shortRevision(revision))
-		}
-	}
-	switch {
-	case len(revisions) == 0 || len(held) == 0:
-		return "no verified copy of these old copies is in the backup", false
-	case len(missing) == 0:
-		return "a verified copy of revision " + strings.Join(held, ", ") + " is in the backup", true
-	}
-	return "a verified copy of revision " + strings.Join(held, ", ") + " is in the backup; none of " + strings.Join(missing, ", "), false
 }

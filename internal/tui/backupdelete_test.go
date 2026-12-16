@@ -261,20 +261,20 @@ func TestTheCacheDeleteSaysWhetherTheBackupHoldsACopy(t *testing.T) {
 	if len(world.shelf.checked) != 1 || world.shelf.checked[0] != shareDir+" unsloth/Qwen3-30B-A3B-GGUF" {
 		t.Errorf("the confirmation read %q of the folder, want the repository's record", world.shelf.checked)
 	}
-	if drawn := plain(frame.View().Content); !strings.Contains(drawn, "a verified copy is in the backup: revision a1a1a1a1 · verified 2026-12-15") {
+	if drawn := plain(frame.View().Content); !strings.Contains(drawn, "a verified copy of the current copy is in the backup: revision a1a1a1a1 · verified 2026-12-15") {
 		t.Errorf("the confirmation does not name the backup's copy:\n%s", drawn)
 	}
 
 	frame, world, answered = cacheDeleteFrame(t, "UD-Q4_K_XL", quantPlan())
 	world.shelf.repo = &qwen
-	if drawn := plain(answered().View().Content); !strings.Contains(drawn, "no verified copy of this revision is in the backup") {
+	if drawn := plain(answered().View().Content); !strings.Contains(drawn, "no verified copy of the current copy is in the backup") {
 		t.Errorf("a quant whose copy does not count reads as backed up:\n%s", drawn)
 	}
 
 	repo := &hubcache.Plan{Target: hubcache.Target{Kind: hubcache.TargetRepo, Repo: "unsloth/Qwen3-30B-A3B-GGUF"}}
 	_, world, answered = cacheDeleteFrame(t, "unsloth/Qwen3-30B-A3B-GGUF", repo)
 	world.shelf.repo = &qwen
-	if drawn := plain(answered().View().Content); !strings.Contains(drawn, "no verified copy of UD-Q4_K_XL is in the backup") {
+	if drawn := plain(answered().View().Content); !strings.Contains(drawn, "no verified copy of the current UD-Q4_K_XL is in the backup") {
 		t.Errorf("a repository delete does not name the quant with no copy:\n%s", drawn)
 	}
 
@@ -284,9 +284,22 @@ func TestTheCacheDeleteSaysWhetherTheBackupHoldsACopy(t *testing.T) {
 		t.Errorf("an unreadable folder does not say so:\n%s", drawn)
 	}
 
+	// A delete of superseded copies alone asks the folder nothing: they are never
+	// backed up.
+	frame, world = cacheFrame(t)
+	frame.cache = revisedCache()
+	frame.tree.Settings.BackupDir = shareDir
+	world.surgery.plan = &hubcache.Plan{Target: hubcache.Target{Kind: hubcache.TargetSuperseded, Repo: "unsloth/Qwen3-30B-A3B-GGUF", Quant: "Q8_0"}}
+	frame = onRow(t, frame, "Q8_0")
+	frame, cmd := press(t, frame, typed('x'))
+	frame, check := step(t, frame, run(t, cmd))
+	if drawn := plain(frame.View().Content); check != nil || !strings.Contains(drawn, supersededNeverBacked) {
+		t.Errorf("a superseded delete asked the folder (%v) or does not say they are never backed up:\n%s", check != nil, drawn)
+	}
+
 	// y does not wait for the folder.
 	frame, world, _ = cacheDeleteFrame(t, "Q8_0", q8)
-	frame, cmd := press(t, frame, typed('y'))
+	frame, cmd = press(t, frame, typed('y'))
 	answer(t, frame, cmd)
 	if len(world.surgery.executed) != 1 {
 		t.Errorf("y while the folder had not answered carried out %d deletes", len(world.surgery.executed))
