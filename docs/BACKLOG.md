@@ -157,13 +157,15 @@ Group entries under headings as themes emerge.
 
 ## Backup
 
-- **Starting a server while a restore writes into its repository.** A restore
-  writes the cache's files in place, and nothing stops `start` launching an entry
-  whose model it is putting back: the server could open a half-written file, or
-  read the model as missing and download over the restore. (ruled 2026-12-16: out
-  of the model-backup feature; restores are manual and rare, and the person who
-  started one is the one at the keyboard.) Revisit trigger: a server started
-  during a restore loads a truncated file or downloads what was being restored.
+- **Starting a server while a restore writes into its repository.** Nothing stops
+  `start` launching an entry whose model a restore is putting back. The server never
+  sees a half-written file — a restore writes `<blob>.restoring` and gives it its
+  name only once it reads back right — but it reads the model as missing and
+  downloads it beside the restore: the same bytes fetched twice, the two writers in
+  one repository. (ruled 2026-12-16: out of the model-backup feature; restores are
+  manual and rare, and the person who started one is the one at the keyboard.)
+  Revisit trigger: a server started during a restore downloads what was being
+  restored.
 
 - **The volume test compares the folder with the cache only.** A folder is usable
   when it sits on another volume than the hub cache; with the cache moved to an
@@ -171,6 +173,12 @@ Group entries under headings as themes emerge.
   volume" and passes, and a backup would fill the system disk. (noted 2026-12-16, at
   review.) Revisit trigger: a cache moved off the system disk on any host that has
   `backup_dir` set.
+
+- **A dangling link in a repository unit's current snapshot reads as whole.** The
+  walk drops a snapshot name whose link points at nothing, by design, so a
+  repository unit (MLX, other) missing a file that way reads whole: a backup of it
+  is incomplete, yet marked backed up. (noted 2026-12-16, at review.) Revisit
+  trigger: a backed-up repository that restores without a file the Hub lists.
 
 - **A finished update that leaves files only an older snapshot names cannot be
   backed up.** A unit whose cache holds files its current revision does not name is
