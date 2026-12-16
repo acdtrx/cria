@@ -299,6 +299,16 @@ func makeCacheRoot(root string) error {
 	return nil
 }
 
+// ensureCacheDir is ensureDir inside the repository's cache folder, refusing a
+// link on the way in the cache side's words.
+func ensureCacheDir(repoDir, rel string, guard func() error) error {
+	err := ensureDir(repoDir, rel, guard)
+	if errors.Is(err, errThroughLink) {
+		return fmt.Errorf("%s: %w", filepath.Join(repoDir, filepath.FromSlash(rel)), errThroughCacheLink)
+	}
+	return err
+}
+
 // cachedAt says whether the cache holds a file under that name at that
 // revision: one a restore leaves as it is.
 func cachedAt(cached *hubcache.Repo, name, revision string) bool {
@@ -398,7 +408,7 @@ func (st *jobState) restoreFile(heldDir, repoDir string, s restoreStep) error {
 	if err != nil {
 		return fmt.Errorf("the backup's copy of %s: %w", r.Path, err)
 	}
-	if err := ensureDir(repoDir, "blobs", st.guard); err != nil {
+	if err := ensureCacheDir(repoDir, "blobs", st.guard); err != nil {
 		return err
 	}
 	restoring, info, err := cacheEntry(repoDir, "blobs/"+s.blob+hubcache.RestoringSuffix)
@@ -463,7 +473,7 @@ func (st *jobState) restoreFile(heldDir, repoDir string, s restoreStep) error {
 // names the blob, replacing a link there that leads nowhere.
 func (st *jobState) linkSnapshot(repoDir, revision string, s restoreStep) error {
 	rel := "snapshots/" + revision + "/" + s.record.Path
-	if err := ensureDir(repoDir, path.Dir(rel), st.guard); err != nil {
+	if err := ensureCacheDir(repoDir, path.Dir(rel), st.guard); err != nil {
 		return err
 	}
 	link, info, err := cacheEntry(repoDir, rel)
@@ -497,7 +507,7 @@ func (st *jobState) writeMain(repoDir, revision string) error {
 	case info != nil:
 		return nil
 	}
-	if err := ensureDir(repoDir, "refs", st.guard); err != nil {
+	if err := ensureCacheDir(repoDir, "refs", st.guard); err != nil {
 		return err
 	}
 	temp := ref + ".tmp-cria"

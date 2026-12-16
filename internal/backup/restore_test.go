@@ -392,17 +392,17 @@ func TestAnUnfinishedRestoreIsAnUnfinishedDownload(t *testing.T) {
 // name that is a link out of the cache. A blob already there under its name — a
 // real file, or a link into the cache's own store — is linked, not copied.
 func TestARestoreNeverWritesThroughALink(t *testing.T) {
-	for _, linked := range []string{"blobs", "snapshots"} {
+	for _, linked := range []string{"blobs", "snapshots", "snapshots/" + revNew} {
 		t.Run(linked+" is a link", func(t *testing.T) {
 			w, _ := flashBackedUp(t)
 			elsewhere := t.TempDir()
 			repoDir := filepath.Join(w.Cache, "models--org--Flash-GGUF")
-			mkdir(t, repoDir)
+			mkdir(t, filepath.Dir(filepath.Join(repoDir, linked)))
 			if err := os.Symlink(elsewhere, filepath.Join(repoDir, linked)); err != nil {
 				t.Fatal(err)
 			}
 			job := w.restore("org/Flash-GGUF:Q8_0")
-			if job.Outcome != Failed || !strings.Contains(job.Targets[0].Reason, "link") {
+			if reason := job.Targets[0].Reason; job.Outcome != Failed || !strings.Contains(reason, errThroughCacheLink.Error()) || strings.Contains(reason, "a backup never holds") {
 				t.Errorf("a restore through a linked %s/ ended %s:\n%s", linked, job.Outcome, outcomes(job))
 			}
 			if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
