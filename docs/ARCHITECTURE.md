@@ -18,15 +18,15 @@
 
 ## State
 
-cria writes its own two trees, writes the backup folder through its backup jobs,
-and reads the hub cache, which it does not own:
+cria writes its own two trees, writes the backup folder through its backup jobs and
+the backup view's delete, and reads the hub cache, which it does not own:
 
 | tree | who writes it | what is in it |
 | --- | --- | --- |
 | `~/.config/cria/` | people and coding agents; cria creates the root, `models/` and `AGENTS.md` when missing | `config.toml`, one `models/<id>.toml` per launchable entry, one `engines/<engine>.toml` per engine |
-| `~/.local/state/cria/` | cria alone | `servers/<id>.json` state records, `logs/<id>-<stamp>.log` (newest `logs_kept` per entry, default 3), `choices.json` picks, `engines/<engine>/` for state that belongs to an engine rather than an entry, `ui.json` UI memory, `backup/` for the one backup job: `job.json` its record, `job.lock` held for as long as it runs, `job.log` what it wrote to stderr |
+| `~/.local/state/cria/` | cria alone | `servers/<id>.json` state records, `logs/<id>-<stamp>.log` (newest `logs_kept` per entry, default 3), `choices.json` picks, `engines/<engine>/` for state that belongs to an engine rather than an entry, `ui.json` UI memory, `backup/` for the one backup job: `job.json` its record, `job.lock` held for as long as it runs — and held shared by a delete from the backup while it writes — `delete.lock` held by that delete, `job.log` what it wrote to stderr |
 | `~/.cache/huggingface/hub/` | `hf` and the servers; cria only through a delete plan or a restore | every model byte on the host — the single source of truth |
-| the folder `backup_dir` names | cria's backup jobs and the backup script it took over from; nothing reads it as a cache | one `models--<org>--<name>/` per repository: `manifest.json` and `manifest.json.prev`, a second copy of it, `files/<rev>/<path>`, `partial/` (`specs/BACKUP.md`) |
+| the folder `backup_dir` names | cria's backup jobs, the backup view's delete, and the backup script it took over from; nothing reads it as a cache | one `models--<org>--<name>/` per repository: `manifest.json` and `manifest.json.prev`, a second copy of it, `files/<rev>/<path>`, `partial/` (`specs/BACKUP.md`) |
 
 - **Fixed paths, the same on macOS and Linux** (settled 2026-08-18): neither
   `~/.config/cria/` nor `~/.local/state/cria/` consults the XDG variables. Both trees are
@@ -145,7 +145,7 @@ tree the tools write.
 | `internal/picks` | what has been chosen: the option picked on each entry's axes, and which entries the router holds and under what (`specs/CONFIG.md`) | `Load`/`Save`, `LoadRouter`/`SaveRouter` | `config` |
 | `internal/hubcache` | the cache walk, true blob-deduped sizes, entry presence, and the delete plans — carried out by cria, or by `hf cache rm` where hf's shared blob store holds the bytes (`specs/CACHE.md`) | `Read(root)`, `Plan*`/`Execute` | `config`, `engine` |
 | `internal/hubapi` | what a model comes to when complete, and the HF token | `New()`, `Token()` | `config`, `engine`, `hubcache` |
-| `internal/backup` | the backup folder: whether it is usable, what its manifests say, which copies count, and how a copy matches a cached unit; and the one job that writes it or restores from it — its request, its record and lock, the copy, read-back and manifest writes, and a restore's write into the cache in the layout the walk reads (`specs/BACKUP.md`) | `Read(ctx, dir, cacheRoot, disk)`, `Check`, `Jobs` (`Start`, `Status`, `Stop`), `Runner.Run`, `ResolveBackup`, `ResolveAll`, `ResolveRestore` | `config`, `engine`, `format`, `hubcache` |
+| `internal/backup` | the backup folder: whether it is usable, what its manifests say, which copies count, and how a copy matches a cached unit; and the one job that writes it or restores from it — its request, its record and lock, the copy, read-back and manifest writes, and a restore's write into the cache in the layout the walk reads (`specs/BACKUP.md`) | `Read(ctx, dir, cacheRoot, disk)`, `ReadRepo`, `Check`, `Jobs` (`Start`, `Status`, `Stop`, `PlanDelete`, `Delete`), `Runner.Run`, `ResolveBackup`, `ResolveAll`, `ResolveRestore` | `config`, `engine`, `format`, `hubcache` |
 | `internal/serve` | a managed server's life: compose, spawn detached, record, observe, stop (`specs/SERVE.md`) | `New(root, host)` | `config`, `tools`, `engine`, `procs`, `picks`, `hubcache`, `hubapi` |
 | `internal/cli` | parsing, ordering and output for the subcommands (`specs/CLI.md`) | `Dispatch(args, version, tui)` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `hubcache`, `backup`, `format` |
 | `internal/tui` | the program frame and its screens (`specs/TUI.md`) | `Run()` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `hubcache`, `backup`, `format` |
@@ -275,6 +275,18 @@ passes through a link, so what it leaves is what `llama-server` writes, and the
 walk, the delete plans and `hf` read it as a download. The running servers come to
 the job through `Runner.Served`, which the CLI wires from `serve`: `backup` itself
 does not import it.
+
+**A delete from the backup → the folder.** Short work, so not a job: the TUI runs
+it off its UI thread, in two steps as a cache delete is. `Jobs.PlanDelete` reads
+the repository's manifest from the share and names the records that go, the files
+no remaining record points at and the copies the cache does not hold whole.
+`Jobs.Delete` takes `backup/delete.lock`, then `job.lock` shared — no job can start
+while it writes, and a status reader, which asks the lock shared too, still reads
+no job running — reads the manifest again and refuses when the plan no longer
+matches it, saves the manifest without the records, and only then unlinks the
+files, behind the same link check and volume guard as a job. The cache view's
+delete confirmation reads the one repository's record again with `ReadRepo` as it
+opens.
 
 **The Hub API → the denominator.** `hubapi` answers how big a model is when
 complete. It is optional by construction: an unreachable Hub costs the progress
