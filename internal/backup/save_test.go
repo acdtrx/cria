@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 
 	"cria/internal/hubcache"
@@ -681,5 +682,30 @@ func TestAUnitIsWhatItsCurrentRevisionNames(t *testing.T) {
 	repo, _ := cache.Repo("mlx-community/Resharded-4bit")
 	if _, backed := readFolder(t, w.folderTree).CopyOf(repo, ""); !backed {
 		t.Error("the backed-up repository is not marked backed up")
+	}
+}
+
+// A view asking whether a job runs holds the lock shared; a request that meets
+// such a reader is not refused as if a job ran.
+func TestAReaderOfTheLockIsNotARunningJob(t *testing.T) {
+	w := newJobWorld(t)
+	w.cached("models--org--Flash-GGUF").main(revNew).file(revNew, "Flash-Q4_K_M.gguf", 2000)
+	targets := w.targets("org/Flash-GGUF:Q4_K_M")
+	if err := os.MkdirAll(filepath.Join(w.Root, jobDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := os.OpenFile(jobPath(w.Root, jobLock), os.O_RDONLY|os.O_CREATE, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if err := syscall.Flock(int(reader.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = w.jobs().Start(context.Background(), Request{Op: OpBackup, Dir: w.Dir, CacheRoot: w.Cache, Targets: targets})
+	var refused *RunningError
+	if errors.As(err, &refused) {
+		t.Errorf("a request beside a reader of the lock was refused as a running job: %v", err)
 	}
 }

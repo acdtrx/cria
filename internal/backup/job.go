@@ -266,15 +266,38 @@ func takeLock(root string) (lock *os.File, busy bool, err error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("cannot open the backup job's lock: %w", err)
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		lock.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, true, nil
+	// A view asking whether a job runs holds the lock shared for an instant
+	// (lockHeld), and taking it then fails as if a job held it. Only a job holds
+	// it exclusive, which a shared ask would be refused by: so a refusal a shared
+	// ask gets past is a reader, and the take is tried again.
+	for attempt := 0; ; attempt++ {
+		err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return lock, false, nil
 		}
-		return nil, false, fmt.Errorf("cannot take the backup job's lock: %w", err)
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			lock.Close()
+			return nil, false, fmt.Errorf("cannot take the backup job's lock: %w", err)
+		}
+		held, err := lockHeld(root)
+		switch {
+		case err != nil:
+			lock.Close()
+			return nil, false, err
+		case held:
+			lock.Close()
+			return nil, true, nil
+		case attempt == lockAttempts:
+			lock.Close()
+			return nil, false, errors.New("the backup job's lock is being read by another process the whole time; try again")
+		}
+		time.Sleep(time.Millisecond)
 	}
-	return lock, false, nil
 }
+
+// lockAttempts is how often a take that only a reader is in the way of is tried
+// again: a reader holds the lock for an instant.
+const lockAttempts = 20
 
 // lockHeld says whether a job holds the lock. It asks with a shared lock, taken
 // and let go at once, which only an exclusive holder — a job — refuses.
