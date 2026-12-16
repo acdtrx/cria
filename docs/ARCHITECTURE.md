@@ -24,7 +24,7 @@ and reads the hub cache, which it does not own:
 | tree | who writes it | what is in it |
 | --- | --- | --- |
 | `~/.config/cria/` | people and coding agents; cria creates the root, `models/` and `AGENTS.md` when missing | `config.toml`, one `models/<id>.toml` per launchable entry, one `engines/<engine>.toml` per engine |
-| `~/.local/state/cria/` | cria alone | `servers/<id>.json` state records, `logs/<id>-<stamp>.log` (newest `logs_kept` per entry, default 3), `choices.json` picks, `engines/<engine>/` for state that belongs to an engine rather than an entry, `ui.json` UI memory |
+| `~/.local/state/cria/` | cria alone | `servers/<id>.json` state records, `logs/<id>-<stamp>.log` (newest `logs_kept` per entry, default 3), `choices.json` picks, `engines/<engine>/` for state that belongs to an engine rather than an entry, `ui.json` UI memory, `backup/` for the one backup job: `job.json` its record, `job.lock` held for as long as it runs, `job.log` what it wrote to stderr |
 | `~/.cache/huggingface/hub/` | `hf` and the servers; cria only through a delete plan | every model byte on the host — the single source of truth |
 | the folder `backup_dir` names | cria's backup jobs and the backup script it took over from; nothing reads it as a cache | one `models--<org>--<name>/` per repository: `manifest.json` and `manifest.json.prev`, a second copy of it, `files/<rev>/<path>`, `partial/` (`specs/BACKUP.md`) |
 
@@ -145,7 +145,7 @@ tree the tools write.
 | `internal/picks` | what has been chosen: the option picked on each entry's axes, and which entries the router holds and under what (`specs/CONFIG.md`) | `Load`/`Save`, `LoadRouter`/`SaveRouter` | `config` |
 | `internal/hubcache` | the cache walk, true blob-deduped sizes, entry presence, and the delete plans — carried out by cria, or by `hf cache rm` where hf's shared blob store holds the bytes (`specs/CACHE.md`) | `Read(root)`, `Plan*`/`Execute` | `config`, `engine` |
 | `internal/hubapi` | what a model comes to when complete, and the HF token | `New()`, `Token()` | `config`, `engine`, `hubcache` |
-| `internal/backup` | the backup folder: whether it is usable, what its manifests say, which copies count, and how a copy matches a cached unit (`specs/BACKUP.md`) | `Read(dir, cacheRoot, disk)`, `Check` | `config`, `engine`, `format`, `hubcache` |
+| `internal/backup` | the backup folder: whether it is usable, what its manifests say, which copies count, and how a copy matches a cached unit; and the one job that writes it — its request, its record and lock, the copy, read-back and manifest writes (`specs/BACKUP.md`) | `Read(ctx, dir, cacheRoot, disk)`, `Check`, `Jobs` (`Start`, `Status`, `Stop`), `Runner.Run`, `ResolveBackup`, `ResolveAll` | `config`, `engine`, `format`, `hubcache` |
 | `internal/serve` | a managed server's life: compose, spawn detached, record, observe, stop (`specs/SERVE.md`) | `New(root, host)` | `config`, `tools`, `engine`, `procs`, `picks`, `hubcache`, `hubapi` |
 | `internal/cli` | parsing, ordering and output for the subcommands (`specs/CLI.md`) | `Dispatch(args, version, tui)` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `hubcache`, `backup`, `format` |
 | `internal/tui` | the program frame and its screens (`specs/TUI.md`) | `Run()` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `hubcache`, `backup`, `format` |
@@ -250,6 +250,19 @@ TUI when it opens, when `backup_dir` changes and when the backup view opens, one
 read at a time, so a share that stops answering costs stale marks and nothing
 else. The cache side's marks are a join: same repository, label and revision, and
 every cached file recorded at its size (`specs/BACKUP.md`).
+
+**A backup job → the folder.** A request (`cria backup save`, the cache view's
+key) checks what it can without the share, checks the folder, takes
+`backup/job.lock`, writes the record and spawns `cria backup job` detached in its
+own session, handing it the locked file. The job — the only writer of the folder —
+re-walks the cache, copies each file into `partial/` past the file cache, reads it
+back from the destination and moves it into `files/` only when it matches, writing
+the manifest after each file; before every write it checks the folder is still on
+the volume it found. Its progress goes into the record, which both faces read: the
+TUI on its tick, as it reads the servers' records. The lock, not the pid, says a
+job runs, so a record with no outcome and a free lock is an interrupted job; stop
+signals the job's process group, and the copy in hand stays for the next backup to
+continue.
 
 **The Hub API → the denominator.** `hubapi` answers how big a model is when
 complete. It is optional by construction: an unreachable Hub costs the progress

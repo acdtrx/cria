@@ -67,6 +67,9 @@ says how to install each).
   an offered kill). Both ship with macOS. Exec them with explicit field selectors
   (`ps -o ...`, `lsof -F`), never parsing the human-format tables. macOS has no
   `/proc`, so exec is the only cgo-free route (CODING-RULES §7).
+- **`caffeinate`** (macOS): a backup job holds `caffeinate -i -w <pid>` for as long
+  as it runs, so idle sleep does not cut a copy over the network short. It ships with
+  macOS; elsewhere the job runs without it.
 - Find each on `PATH`, overridable in `config.toml`. A missing tool disables features and
   is reported; `mlx_lm.server` or `splash` absent on Linux, or `vllm` on a Mac, is normal, not
   an error.
