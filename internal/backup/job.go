@@ -287,6 +287,10 @@ func takeLock(root string) (lock *os.File, busy bool, err error) {
 		case held:
 			lock.Close()
 			return nil, true, nil
+		case attempt == lockAttempts && deleting(root):
+			// A delete from the backup holds the lock shared while it writes.
+			lock.Close()
+			return nil, false, errors.New("a delete from the backup is running; start the job again when it ends")
 		case attempt == lockAttempts:
 			lock.Close()
 			return nil, false, errors.New("the backup job's lock is being read by another process the whole time; try again")

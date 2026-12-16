@@ -37,6 +37,8 @@ type Jobs struct {
 	// Terminate asks a process group to end (procs.System.TerminateGroup): the
 	// job leads one of its own.
 	Terminate func(pgid int) error
+
+	interrupt func(step string) error // a test's stop between a delete's steps; nil runs it through
 }
 
 // Request is one job asked for.

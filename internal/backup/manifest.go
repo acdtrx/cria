@@ -50,6 +50,7 @@ type record struct {
 	size     int64
 	sha256   string
 	location string
+	claims   string // where the record says its content is, malformed or not; empty when it names no plain place under files/
 	blob     string
 	verified time.Time
 
@@ -134,6 +135,7 @@ func parseRecord(fields map[string]json.RawMessage) (record, error) {
 		var named string
 		if err := json.Unmarshal(located, &named); err != nil || !plainPath(named) || !strings.HasPrefix(named, filesDir+"/") {
 			r.malformed = orFirst(r.malformed, "nas_rel")
+			r.location = ""
 		} else {
 			r.location = named
 		}
@@ -168,7 +170,9 @@ func parseRecord(fields map[string]json.RawMessage) (record, error) {
 		r.damaged = true
 	}
 	// A record that is not what a writer produces points at nothing: no later
-	// step may act on a location it states.
+	// step may act on a location it states. What it claims is still kept, so a
+	// delete never takes a file a remaining record names, however malformed.
+	r.claims = r.location
 	if r.malformed != "" {
 		r.location = ""
 	}

@@ -44,7 +44,7 @@ func (r *record) setVerified(at time.Time) {
 // newRecord is a record cria writes: one file of one revision, its content at
 // location, with the blob name the cache gave it when it had one.
 func newRecord(rev, path string, size int64, sum, location, blob string, verified time.Time) record {
-	r := record{rev: rev, path: path, size: size, sha256: sum, location: location, blob: blob}
+	r := record{rev: rev, path: path, size: size, sha256: sum, location: location, claims: location, blob: blob}
 	r.put("rev", rev)
 	r.put("path", path)
 	r.put("size", size)

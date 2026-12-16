@@ -238,6 +238,22 @@ func Read(ctx context.Context, dir, cacheRoot string, disk Disk) (*Folder, error
 	return folder, nil
 }
 
+// ReadRepo reads one repository's folder, after the same check Read makes: what
+// the cache view's delete confirmation asks for as it opens, since a claim read
+// hours ago is not one to delete on (docs/specs/CACHE.md). A folder that holds no
+// backup of it is nil.
+func ReadRepo(ctx context.Context, dir, cacheRoot string, disk Disk, id string, repoType hubcache.RepoType) (*Repo, error) {
+	if err := Check(ctx, dir, cacheRoot, disk); err != nil {
+		return nil, err
+	}
+	name := repoDirName(id, repoType)
+	repo, kept := readRepo(filepath.Join(dir, name), name, repoType, id)
+	if !kept {
+		return nil, nil
+	}
+	return &repo, nil
+}
+
 // Repo finds a repository by its Hub id and namespace. The match is exact, as
 // the cache's is: the folder is named after the id the cache named it by.
 func (f *Folder) Repo(id string, repoType hubcache.RepoType) (*Repo, bool) {
