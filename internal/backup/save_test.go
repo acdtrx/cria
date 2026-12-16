@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -625,4 +626,60 @@ func TestTheRoomCheckCountsOnlyWhatIsLeftToCopy(t *testing.T) {
 			t.Errorf("a target holding one content twice, with room for it once, ended %s:\n%s", job.Outcome, outcomes(job))
 		}
 	})
+}
+
+// A unit is the files its current revision names. An MLX repository re-sharded
+// upstream holds the old series under the old snapshot and the new one under
+// refs/main, both on disk: it is backed up as the new one, is taken by --all and
+// is marked backed up after. An update stopped half-way refuses, saying so.
+func TestAUnitIsWhatItsCurrentRevisionNames(t *testing.T) {
+	w := newJobWorld(t)
+	mlx := w.cached("models--mlx-community--Resharded-4bit").main(revNew)
+	for i := 1; i <= 4; i++ {
+		mlx.file(revOld, fmt.Sprintf("model-%05d-of-00004.safetensors", i), 1000)
+	}
+	mlx.file(revNew, "model-00001-of-00002.safetensors", 2000)
+	mlx.file(revNew, "model-00002-of-00002.safetensors", 2000)
+	config := []byte(`{"quantization": {"bits": 4}}`)
+	mlx.small(revOld, "config.json", config)
+	mlx.small(revNew, "config.json", config)
+
+	gguf := w.cached("models--org--Half-GGUF").main(revNew)
+	gguf.file(revOld, "Half-Q8_0-00001-of-00002.gguf", 2000)
+	gguf.file(revOld, "Half-Q8_0-00002-of-00002.gguf", 2000)
+	gguf.file(revNew, "Half-Q8_0-00001-of-00002.gguf", 2100)
+
+	cache, err := hubcache.Read(w.Cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refs []string
+	for _, target := range ResolveAll(cache, readFolder(t, w.folderTree)) {
+		refs = append(refs, target.Ref())
+	}
+	if want := []string{"mlx-community/Resharded-4bit"}; !reflect.DeepEqual(refs, want) {
+		t.Errorf("save --all takes %q, want %q", refs, want)
+	}
+	for _, ref := range []string{"org/Half-GGUF:Q8_0", "org/Half-GGUF"} {
+		if _, err := ResolveBackup(cache, []string{ref}); err == nil || !strings.Contains(err.Error(), "current in different revisions") || strings.Contains(err.Error(), "incomplete") {
+			t.Errorf("%s resolved as %v, want a refusal saying its files are spread over revisions", ref, err)
+		}
+	}
+
+	if job := w.backup("mlx-community/Resharded-4bit"); job.Outcome != Succeeded {
+		t.Fatalf("the re-sharded repository's backup ended %s:\n%s", job.Outcome, outcomes(job))
+	}
+	kept := filesUnder(t, filepath.Join(w.Dir, "models--mlx-community--Resharded-4bit", filesDir))
+	var names []string
+	for name := range kept {
+		names = append(names, name)
+	}
+	want := []string{revNew + "/config.json", revNew + "/model-00001-of-00002.safetensors", revNew + "/model-00002-of-00002.safetensors"}
+	if !sameSet(names, want) {
+		t.Errorf("files/ holds %q, want the current revision's files %q", names, want)
+	}
+	repo, _ := cache.Repo("mlx-community/Resharded-4bit")
+	if _, backed := readFolder(t, w.folderTree).CopyOf(repo, ""); !backed {
+		t.Error("the backed-up repository is not marked backed up")
+	}
 }

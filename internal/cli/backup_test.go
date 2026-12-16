@@ -309,12 +309,14 @@ func TestBackupListsARepositoryWithNoFinishedCopy(t *testing.T) {
 	}
 }
 
-// "both" is the one rule the views use too: the cache holds the unit complete at
-// the revision the folder holds verified. An incomplete cached unit is two
-// lines, one per place.
+// "both" is the one rule the views use too: the cache's current revision names
+// the unit whole, at the revision the folder holds verified. An incomplete
+// cached unit — here a series one shard of which has landed — is two lines, one
+// per place.
 func TestBackupSaysBothOnlyForACompleteCachedUnit(t *testing.T) {
 	cached := listedCache()
-	cached.Repos[0].Items[1].Complete = false
+	shard := hubcache.File{Name: "Fake-UD-Q2_K_XL-00001-of-00002.gguf", Bytes: 3000, Revisions: []string{listRevNew}}
+	cached.Repos[0].Items[1].Files, cached.Repos[0].Items[1].Complete = []hubcache.File{shard}, false
 	world := newBackupWorld(t, cached)
 	script := "models--unsloth--Fake-GGUF"
 	q2 := world.keep(t, script, "files/"+listRevOld+"/Fake-UD-Q2_K_XL.gguf", 3000)

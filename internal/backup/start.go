@@ -172,15 +172,17 @@ func ResolveBackup(cache *hubcache.Cache, refs []string) ([]Target, error) {
 		}
 		switch {
 		case repo.Kind == hubcache.KindGGUF && quant == "":
-			var incomplete []string
+			var incomplete, spread []string
 			for _, item := range repo.Items {
-				if !wholeUnit(repo, item.Label) {
+				switch current, _ := repo.Current(item.Label); {
+				case current.Spread:
+					spread = append(spread, item.Label)
+				case !current.Whole:
 					incomplete = append(incomplete, item.Label)
 				}
 			}
-			if len(incomplete) > 0 {
-				return nil, &TargetError{Ref: ref, Reason: fmt.Sprintf("%s %s incomplete in the cache; wait for the download, or delete what is unfinished, and back the repository up then",
-					strings.Join(incomplete, ", "), isAre(len(incomplete)))}
+			if reason := notWholeItems(incomplete, spread); reason != "" {
+				return nil, &TargetError{Ref: ref, Reason: reason}
 			}
 			if len(repo.Items) == 0 {
 				return nil, &TargetError{Ref: ref, Reason: "the repository holds no quant"}
@@ -198,15 +200,15 @@ func ResolveBackup(cache *hubcache.Cache, refs []string) ([]Target, error) {
 				return nil, &TargetError{Ref: ref, Reason: "the cache holds no such quant of it; it holds " + strings.Join(labels, ", ")}
 			}
 			item := repo.Items[at]
-			if !wholeUnit(repo, item.Label) {
-				return nil, &TargetError{Ref: ref, Reason: "it is incomplete in the cache; wait for the download, or delete the unfinished copy"}
+			if current, _ := repo.Current(item.Label); !current.Whole {
+				return nil, &TargetError{Ref: ref, Reason: notWhole(current)}
 			}
 			add(Target{Repo: repo.ID, Type: repo.Type, Label: item.Label, Bytes: unitBytes(repo, item.Label)})
 		case quant != "":
 			return nil, &TargetError{Ref: ref, Reason: "the repository is one unit, backed up whole; name it without a quant"}
 		default:
-			if !wholeUnit(repo, "") {
-				return nil, &TargetError{Ref: ref, Reason: "it is incomplete in the cache; wait for the download, or delete the unfinished copy"}
+			if current, _ := repo.Current(""); !current.Whole {
+				return nil, &TargetError{Ref: ref, Reason: notWhole(current)}
 			}
 			add(Target{Repo: repo.ID, Type: repo.Type, Bytes: unitBytes(repo, "")})
 		}
@@ -241,25 +243,59 @@ func ResolveAll(cache *hubcache.Cache, folder *Folder) []Target {
 	return targets
 }
 
-// wholeUnit says whether the cache holds a unit complete, every file of it at
-// one revision: the only unit a backup takes.
+// wholeUnit says whether the cache's current revision names the unit whole:
+// the only unit a backup takes (docs/specs/BACKUP.md, Backup).
 func wholeUnit(repo *hubcache.Repo, label string) bool {
-	files, complete, found := repo.Unit(label)
-	if !found || !complete {
-		return false
-	}
-	_, whole := repo.CurrentRevision(files)
-	return whole
+	current, found := repo.Current(label)
+	return found && current.Whole
 }
 
-// unitBytes is what a backup of the unit copies at most: each of its files.
+// unitBytes is what a backup of the unit copies at most: each file its current
+// revision names.
 func unitBytes(repo *hubcache.Repo, label string) int64 {
-	files, _, _ := repo.Unit(label)
+	current, _ := repo.Current(label)
 	var bytes int64
-	for _, file := range files {
+	for _, file := range current.Files {
 		bytes += file.Bytes
 	}
 	return bytes
+}
+
+// notWhole says why the cache holds no whole copy of a unit to back up.
+func notWhole(current hubcache.CurrentUnit) string {
+	if current.Spread {
+		return spreadWords
+	}
+	return "it is incomplete in the cache; wait for the download, or delete the unfinished copy"
+}
+
+// spreadWords is a unit whose files are current in different revisions.
+const spreadWords = "its files are current in different revisions — an update stopped half-way — so the cache holds no one copy of it to back up; let the server finish the update, or delete it and download it again"
+
+// notWholeItems is a GGUF repository's refusal, naming its items that are not
+// whole; empty when every one is.
+func notWholeItems(incomplete, spread []string) string {
+	var parts []string
+	if len(incomplete) > 0 {
+		parts = append(parts, fmt.Sprintf("%s %s incomplete in the cache", strings.Join(incomplete, ", "), isAre(len(incomplete))))
+	}
+	if len(spread) > 0 {
+		parts = append(parts, fmt.Sprintf("%s %s files current in different revisions (an update stopped half-way)", strings.Join(spread, ", "), hasHave(len(spread))))
+	}
+	switch {
+	case len(parts) == 0:
+		return ""
+	case len(spread) == 0:
+		return parts[0] + "; wait for the download, or delete what is unfinished, and back the repository up then"
+	}
+	return strings.Join(parts, "; ") + "; finish or delete what is unfinished, and back the repository up then"
+}
+
+func hasHave(n int) string {
+	if n == 1 {
+		return "has"
+	}
+	return "have"
 }
 
 // parseRef splits a target as an entry spells it.

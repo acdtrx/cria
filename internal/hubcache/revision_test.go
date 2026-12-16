@@ -1,6 +1,7 @@
 package hubcache
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -89,5 +90,47 @@ func TestCurrentRevisionFollowsTheCachesOwnRule(t *testing.T) {
 				t.Errorf("CurrentRevision is (%q, %v), want (%q, %v)", got, whole, test.want, test.wantWhole)
 			}
 		})
+	}
+}
+
+// A unit as its current revision names it: the files that revision gives a
+// name to. A series re-cut upstream leaves the old shards named only by the old
+// snapshot — not part of the unit — and the current set is whole; an update
+// interrupted half-way leaves a current set that is not, and says it is spread.
+func TestCurrentIsTheUnitItsCurrentRevisionNames(t *testing.T) {
+	config := cachedFile{name: "config.json", text: `{"model_type": "qwen3"}`}
+	var oldShards, newShards []cachedFile
+	for i := 1; i <= 4; i++ {
+		oldShards = append(oldShards, cachedFile{name: fmt.Sprintf("model-%05d-of-00004.safetensors", i), size: 1000 + i})
+	}
+	for i := 1; i <= 2; i++ {
+		newShards = append(newShards, cachedFile{name: fmt.Sprintf("model-%05d-of-00002.safetensors", i), size: 2000 + i})
+	}
+	tree := newCacheTree(t)
+	tree.repo("models--org--Resharded").
+		snapshot("revision-old", append(oldShards, config)...).
+		snapshot("revision-new", append(newShards, config)...).
+		aged("revision-old", time.Now().Add(-time.Hour)).
+		main("revision-new")
+	tree.repo("models--org--Big-GGUF").
+		snapshot("revision-old", cachedFile{name: "Big-Q2_K-00001-of-00002.gguf", size: 2000}, cachedFile{name: "Big-Q2_K-00002-of-00002.gguf", size: 2000}).
+		snapshot("revision-new", cachedFile{name: "Big-Q2_K-00001-of-00002.gguf", size: 2100}).
+		aged("revision-old", time.Now().Add(-time.Hour)).
+		main("revision-new")
+	cache := read(t, tree.Root)
+
+	resharded, _ := repoOf(t, cache, "org/Resharded").Current("")
+	var named []string
+	for _, file := range resharded.Files {
+		named = append(named, file.Name)
+	}
+	want := []string{"config.json", "model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"}
+	if resharded.Revision != "revision-new" || !reflect.DeepEqual(named, want) || !resharded.Whole || resharded.Spread {
+		t.Errorf("the re-sharded repository is current as %+v (%v), want %v whole at revision-new", resharded, named, want)
+	}
+
+	big, _ := repoOf(t, cache, "org/Big-GGUF").Current("Q2_K")
+	if big.Revision != "revision-new" || len(big.Files) != 1 || big.Whole || !big.Spread {
+		t.Errorf("the half-updated quant is current as %+v, want one shard at revision-new, not whole, spread", big)
 	}
 }

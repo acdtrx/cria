@@ -204,6 +204,43 @@ func (r *Repo) CurrentRevision(files []File) (string, bool) {
 	return "", false
 }
 
+// CurrentUnit is a unit as its current revision names it: the files of the
+// unit that revision gives a name to, which is what a backup copies and a copy
+// is compared with (docs/specs/BACKUP.md, Backup: "every file present in the
+// cache's current revision"). Files only older snapshots name — the shards of a
+// series re-cut upstream, a file the repository dropped — are not part of it.
+type CurrentUnit struct {
+	Revision string // the revision the unit is current in; empty when no snapshot names it
+	Files    []File // the unit's files that revision names, ordered by name
+	// Whole says the current revision names a unit that is all there: every
+	// shard series its files declare is present, and for a repository unit,
+	// nothing of the repository is still downloading.
+	Whole bool
+	// Spread says the unit is complete only across several revisions: its files
+	// declare whole series, but its current revision names part of them — what an
+	// update interrupted half-way leaves behind.
+	Spread bool
+}
+
+// Current is a unit as its current revision names it. found is false where
+// Unit's is.
+func (r *Repo) Current(label string) (CurrentUnit, bool) {
+	files, complete, found := r.Unit(label)
+	if !found {
+		return CurrentUnit{}, false
+	}
+	revision, _ := r.CurrentRevision(files)
+	unit := CurrentUnit{Revision: revision}
+	for _, file := range files {
+		if revision != "" && slices.Contains(file.Revisions, revision) {
+			unit.Files = append(unit.Files, file)
+		}
+	}
+	unit.Whole = len(unit.Files) > 0 && SeriesComplete(names(unit.Files)) && (label != "" || len(r.Partials) == 0)
+	unit.Spread = !unit.Whole && complete
+	return unit, true
+}
+
 // Repo finds a repository by its Hub id. The match is exact: the cache directory
 // is named after the id the download asked for, so an entry spelled with
 // different capitalisation genuinely names a different directory — and the server

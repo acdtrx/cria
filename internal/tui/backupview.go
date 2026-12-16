@@ -349,11 +349,11 @@ func (m model) cacheHolds(repo *backup.Repo, label string) (string, bool) {
 	if !found || cached.Type != repo.Type {
 		return "", false
 	}
-	files, complete, found := cached.Unit(label)
-	if !found || !complete {
+	unit, found := cached.Current(label)
+	if !found || !unit.Whole {
 		return "", false
 	}
-	return cached.CurrentRevision(files)
+	return unit.Revision, true
 }
 
 // backupDetailLines is the highlighted row in full: the revision, the files

@@ -16,23 +16,17 @@ import (
 // or a repository that is one unit — at the revision the cache holds it current
 // in. It is what marks a cache row backed up, what makes a listing say "both",
 // and what says a delete in the cache leaves a copy behind (docs/specs/CACHE.md):
-// one rule for all of them. The cache must hold the unit complete, as only a
-// complete item is backed up (docs/specs/BACKUP.md); a unit whose files are
-// current in different revisions has no such copy either, as the cache does not
-// hold it whole at any one of them.
+// one rule for all of them, the backup's own — the files the unit's current
+// revision names, whole (docs/specs/BACKUP.md, Backup).
 func (f *Folder) CopyOf(repo *hubcache.Repo, label string) (Copy, bool) {
 	if f == nil {
 		return Copy{}, false
 	}
-	files, complete, found := repo.Unit(label)
-	if !found || !complete || len(files) == 0 {
+	current, found := repo.Current(label)
+	if !found || !current.Whole {
 		return Copy{}, false
 	}
-	revision, whole := repo.CurrentRevision(files)
-	if !whole {
-		return Copy{}, false
-	}
-	return f.CopyAt(repo.ID, repo.Type, label, revision, files)
+	return f.CopyAt(repo.ID, repo.Type, label, current.Revision, current.Files)
 }
 
 // CopyAt is the folder's complete, verified copy of a unit at one revision that

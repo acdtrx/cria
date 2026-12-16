@@ -47,17 +47,14 @@ func (st *jobState) backupTarget(t *Target) error {
 	if repo == nil {
 		return errors.New("the cache no longer holds it")
 	}
-	files, complete, found := repo.Unit(t.Label)
+	current, found := repo.Current(t.Label)
 	switch {
 	case !found:
 		return errors.New("the cache no longer holds it")
-	case !complete:
-		return errors.New("it is incomplete in the cache: wait for the download, or delete the unfinished copy")
+	case !current.Whole:
+		return errors.New(notWhole(current))
 	}
-	revision, whole := repo.CurrentRevision(files)
-	if !whole {
-		return errors.New("its files are current in different revisions: an update is half-way, so it is not one copy to back up")
-	}
+	revision, files := current.Revision, current.Files
 
 	name := filepath.Base(repo.Dir)
 	dir := filepath.Join(st.job.Dir, name)
