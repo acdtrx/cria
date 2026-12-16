@@ -166,7 +166,8 @@ func (a *app) backupSave(args []string) int {
 	if err != nil {
 		return a.fail("backup save: %v", err)
 	}
-	if _, err := jobs.Start(context.Background(), backup.Request{Op: backup.OpBackup, Dir: dir, CacheRoot: root, Targets: targets}); err != nil {
+	started, err := jobs.Start(context.Background(), backup.Request{Op: backup.OpBackup, Dir: dir, CacheRoot: root, Targets: targets})
+	if err != nil {
 		return a.backupRefusal(err)
 	}
 	var total int64
@@ -179,12 +180,14 @@ func (a *app) backupSave(args []string) int {
 		a.printf("cria backup shows its progress; cria backup stop ends it\n")
 		return exitOK
 	}
-	return a.awaitJob(jobs)
+	return a.awaitJob(jobs, started)
 }
 
 // awaitJob is --wait: the record, read until the job ends, then each target's
-// outcome. Exit 0 only when every target succeeded.
-func (a *app) awaitJob(jobs backupJobs) int {
+// outcome. Exit 0 only when every target succeeded. It follows the job this
+// command started, by when it started: a record of another job means this one
+// ended and the next is not its outcome.
+func (a *app) awaitJob(jobs backupJobs, started *backup.Job) int {
 	for {
 		status, err := jobs.Status()
 		if err != nil {
@@ -192,6 +195,9 @@ func (a *app) awaitJob(jobs backupJobs) int {
 		}
 		if !status.Running && status.Job == nil {
 			return a.fail("backup: the job's record is gone; cria backup says what the folder holds now")
+		}
+		if status.Job != nil && !status.Job.Started.Equal(started.Started) {
+			return a.fail("backup: the job this command started has ended and another has started since; cria backup says what the folder holds now")
 		}
 		// The job holds its lock from the moment it is spawned, so a free lock
 		// is a job that ended — with its outcome, or interrupted without one.

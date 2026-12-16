@@ -65,6 +65,7 @@ func (w *backupWorld) realJobs(t *testing.T) string {
 // answers a test sets.
 type recordingJobs struct {
 	asked    []backup.Request
+	started  time.Time // when the job Start starts began
 	startErr error
 	status   backup.Status
 	stopped  bool
@@ -72,7 +73,7 @@ type recordingJobs struct {
 
 func (r *recordingJobs) Start(_ context.Context, request backup.Request) (*backup.Job, error) {
 	r.asked = append(r.asked, request)
-	return &backup.Job{Op: request.Op, Targets: request.Targets}, r.startErr
+	return &backup.Job{Op: request.Op, Targets: request.Targets, Started: r.started}, r.startErr
 }
 func (r *recordingJobs) Status() (backup.Status, error) { return r.status, nil }
 func (r *recordingJobs) Stop() (backup.Status, bool, error) {
@@ -238,5 +239,24 @@ func TestBackupVerbsCommandLines(t *testing.T) {
 	world.err.Reset()
 	if code := world.app.run([]string{"backup", "job"}, "dev"); code != exitFailure {
 		t.Errorf("a typed backup job exited %d, want it refused", code)
+	}
+}
+
+// --wait follows the job it started: a record of another job — this one ended,
+// and the next began before the wait looked — is not this job's outcome.
+func TestBackupSaveWaitFollowsItsOwnJob(t *testing.T) {
+	world := newBackupWorld(t, nil)
+	world.app.readCache = hubcache.Read
+	world.cacheFile(t, "models--org--Flash-GGUF", listRevNew, "Flash-Q4_K_M.gguf", 3000, false)
+	ours := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	jobs := &recordingJobs{started: ours, status: backup.Status{Job: &backup.Job{
+		Op: backup.OpBackup, Started: ours.Add(time.Minute), Outcome: backup.Succeeded, Current: -1,
+		Targets: []backup.Target{{Repo: "org/Other-GGUF", Type: hubcache.RepoModel, Label: "Q8_0", Outcome: backup.Succeeded}},
+	}}}
+	world.app.jobs = func() (backupJobs, error) { return jobs, nil }
+
+	if code := world.app.run([]string{"backup", "save", "org/Flash-GGUF:Q4_K_M", "--wait"}, "dev"); code != exitFailure ||
+		!strings.Contains(world.err.String(), "another has started since") {
+		t.Errorf("a wait that found another job's record exited %d: %q\n%s", code, world.err.String(), world.out.String())
 	}
 }
