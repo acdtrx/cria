@@ -38,6 +38,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// childLife is the longest a gated child waits at its gate.
+const childLife = 2 * time.Minute
+
 // childWorld is a child's world as the test handed it down.
 type childWorld struct {
 	root, cache, dir, gate string
@@ -83,9 +86,12 @@ func childJob() int {
 			return func() {}
 		}
 	}
+	// The gate holds for as long as a test can run and no longer, so a test that
+	// dies on -timeout leaves no child polling for a gate that never opens.
+	giveUp := time.Now().Add(childLife)
 	runner.paced = func(done int64) {
 		for c.gate != "" && done >= c.gateAt && ctx.Err() == nil {
-			if _, err := os.Stat(c.gate); err == nil {
+			if _, err := os.Stat(c.gate); err == nil || time.Now().After(giveUp) {
 				return
 			}
 			time.Sleep(5 * time.Millisecond)
