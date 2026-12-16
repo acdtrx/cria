@@ -449,3 +449,32 @@ func TestARestoreNeverWritesThroughALink(t *testing.T) {
 		}
 	})
 }
+
+// A restore makes the hub cache's own folder when it is missing, and nothing
+// above it: a cache set on a disk that is not mounted refuses, writing nothing.
+func TestARestoreBuildsNoPathToAMissingCache(t *testing.T) {
+	w, _ := flashBackedUp(t)
+	targets := w.restoreTargets("org/Flash-GGUF:Q8_0")
+	restoreInto := func(root string) *Job {
+		t.Helper()
+		if _, err := w.jobs().Start(context.Background(), Request{Op: OpRestore, Dir: w.Dir, CacheRoot: root, Targets: targets}); err != nil {
+			t.Fatal(err)
+		}
+		status, _ := ReadStatus(w.Root)
+		return status.Job
+	}
+
+	unmounted := filepath.Join(w.Cache, "Ext", "hf", "hub")
+	job := restoreInto(unmounted)
+	if job.Outcome != Failed || !strings.Contains(job.Targets[0].Reason, "is not there") {
+		t.Errorf("a restore into a cache on a missing disk ended %s:\n%s", job.Outcome, outcomes(job))
+	}
+	if _, err := os.Stat(filepath.Join(w.Cache, "Ext")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the restore built the path to the missing cache: %v", err)
+	}
+
+	fresh := filepath.Join(w.Cache, "hub")
+	if job := restoreInto(fresh); job.Outcome != Succeeded {
+		t.Errorf("a restore into a cache whose own folder is missing ended %s:\n%s", job.Outcome, outcomes(job))
+	}
+}

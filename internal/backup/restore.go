@@ -206,8 +206,8 @@ func (st *jobState) restoreTarget(t *Target) error {
 		return errors.New(reason)
 	}
 
-	if err := os.MkdirAll(st.job.CacheRoot, 0o755); err != nil {
-		return fmt.Errorf("cannot create the hub cache: %w", err)
+	if err := makeCacheRoot(st.job.CacheRoot); err != nil {
+		return err
 	}
 	repoDir := filepath.Join(st.job.CacheRoot, name)
 
@@ -272,6 +272,31 @@ func (st *jobState) restoreTarget(t *Target) error {
 		}
 	}
 	return st.writeMain(repoDir, revision)
+}
+
+// makeCacheRoot makes the hub cache's own folder when it is missing, and only
+// that one: the folder it sits in must be there. A cache set on a disk that is
+// not mounted leaves its path missing further up, and building that path would
+// put the restore on the system disk instead (docs/specs/BACKUP.md, The folder,
+// for the same reason on the backup's side).
+func makeCacheRoot(root string) error {
+	info, err := os.Stat(root)
+	switch {
+	case err == nil && info.IsDir():
+		return nil
+	case err == nil:
+		return fmt.Errorf("the hub cache %s is not a folder", root)
+	case !errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("cannot look at the hub cache %s: %w", root, err)
+	}
+	parent := filepath.Dir(root)
+	if info, err := os.Stat(parent); err != nil || !info.IsDir() {
+		return fmt.Errorf("the cache's folder %s is not there — is the disk it is on mounted? Nothing was restored", parent)
+	}
+	if err := os.Mkdir(root, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("cannot create the hub cache %s: %w", root, err)
+	}
+	return nil
 }
 
 // cachedAt says whether the cache holds a file under that name at that
