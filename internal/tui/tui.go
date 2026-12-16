@@ -91,6 +91,9 @@ type host struct {
 	// jobs is the host's one backup job: its record and lock are local state,
 	// read on the tick (backupjob.go).
 	jobs jobs
+	// shelf deletes from the backup folder, and reads one repository of it for
+	// the cache view's delete confirmation (backupdelete.go).
+	shelf shelf
 }
 
 // surgery is the deletion half of hubcache as the cache view drives it: one
@@ -276,15 +279,27 @@ func Run() error {
 // lives, where the hub cache lives — is this wiring's job rather than a
 // subsystem's.
 func machine(root string) host {
+	jobs := &backup.Jobs{
+		Root: root, Disk: backup.SystemDisk(), Now: time.Now,
+		Spawn: backup.SpawnSelf, Terminate: procs.System{}.TerminateGroup,
+	}
 	return host{
 		servers: serve.New(root, procs.System{}),
 		entries: readTree,
 		tools:   tools.Check,
 		cache:   readCache,
 		backup:  readBackup,
-		jobs: &backup.Jobs{
-			Root: root, Disk: backup.SystemDisk(), Now: time.Now,
-			Spawn: backup.SpawnSelf, Terminate: procs.System{}.TerminateGroup,
+		jobs:    jobs,
+		shelf: shelf{
+			plan: func(dir, cacheRoot string, cache *hubcache.Cache, target backup.DeleteTarget) (*backup.DeletePlan, error) {
+				return jobs.PlanDelete(context.Background(), dir, cacheRoot, cache, target)
+			},
+			delete: func(plan *backup.DeletePlan) (backup.Deleted, error) {
+				return jobs.Delete(context.Background(), plan)
+			},
+			repo: func(dir, cacheRoot, id string, repoType hubcache.RepoType) (*backup.Repo, error) {
+				return backup.ReadRepo(context.Background(), dir, cacheRoot, backup.SystemDisk(), id, repoType)
+			},
 		},
 		surgery: surgery{
 			quant:      hubcache.PlanQuant,
@@ -384,9 +399,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case holderKilledMsg:
 		return m.holderKilled(msg), nil
 	case plannedMsg:
-		return m.planned(msg), nil
+		return m.planned(msg)
 	case deletedMsg:
 		return m.deleted(msg)
+	case keptPlannedMsg:
+		return m.keptPlanned(msg), nil
+	case keptDeletedMsg:
+		return m.keptDeleted(msg)
+	case backupCheckedMsg:
+		return m.backupChecked(msg), nil
 	case toolsMsg:
 		m.report, m.reported = msg.report, true
 		return m, nil
@@ -691,7 +712,10 @@ func (m model) rebindContext() model {
 	// starting one is: the key that would sort it under a group is exactly the
 	// key that could not be read (groups.go).
 	m.keys.moveEntry.SetEnabled(onEntryList && entry.broken == nil)
-	m.keys.remove.SetEnabled(onCacheList)
+	// x deletes in both lists: from the cache in its view, from the folder in
+	// the backup's, where a repository that could not be read offers nothing to
+	// delete — its manifest is the only record of what the files are.
+	m.keys.remove.SetEnabled(onCacheList || (onBackupList && kept.repo.Err == nil))
 	m.keys.backUp.SetEnabled(onCacheList && (cached.kind == itemRow || cached.kind == repoRow))
 	m.keys.stopJob.SetEnabled(m.view == viewBackup && m.job.Running)
 	// Only an item's current copy is restored: never an older copy, nor a

@@ -289,6 +289,8 @@ type testHost struct {
 
 	// The backup job's request side: what was asked of it and what it answers.
 	jobs *fakeJobs
+	// The backup folder's delete, and its read of one repository.
+	shelf *fakeShelf
 }
 
 // fakeJobs is the backup job as the frame drives it: the requests it was handed,
@@ -323,6 +325,7 @@ func newTestHost(fake *fakeServers) *testHost {
 		cache:   &hubcache.Cache{},
 		surgery: &fakeSurgery{},
 		jobs:    &fakeJobs{},
+		shelf:   &fakeShelf{},
 	}
 }
 
@@ -343,7 +346,8 @@ func (h *testHost) host() host {
 			}
 			return h.folder, h.folderErr
 		},
-		jobs: h.jobs,
+		jobs:  h.jobs,
+		shelf: h.shelf.shelf(),
 	}
 }
 

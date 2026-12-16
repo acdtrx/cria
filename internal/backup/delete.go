@@ -102,7 +102,7 @@ func (j *Jobs) PlanDelete(ctx context.Context, dir, cacheRoot string, cache *hub
 	if err != nil && status.Running {
 		return nil, fmt.Errorf("a backup job is running and its record cannot be read (%w); a delete from the backup waits for it to end", err)
 	}
-	if err := deleteRefusal(target, status); err != nil {
+	if err := status.DeleteRefusal(target.Repo, target.Type); err != nil {
 		return nil, err
 	}
 	if err := Check(ctx, dir, cacheRoot, j.Disk); err != nil {
@@ -122,17 +122,19 @@ func (j *Jobs) PlanDelete(ctx context.Context, dir, cacheRoot string, cache *hub
 	return plan, nil
 }
 
-// deleteRefusal is the refusal a running job gives a delete: one that works on
-// the repository, in the spec's words, and any other because the delete takes
-// the job's lock while it writes, so a job cannot start mid-delete.
-func deleteRefusal(target DeleteTarget, status Status) error {
+// DeleteRefusal is the refusal a running job gives a delete from the backup:
+// one that works on the repository, in the spec's words, and any other because
+// the delete takes the job's lock while it writes, so a job cannot start
+// mid-delete. It reads the status it is asked of, local state, so a key asks it
+// as it is pressed and again at the confirmation.
+func (s Status) DeleteRefusal(id string, repoType hubcache.RepoType) error {
 	switch {
-	case !status.Running:
+	case !s.Running:
 		return nil
-	case status.Job != nil && status.Job.WorksOn(target.Repo, target.Type):
-		return fmt.Errorf("%s: the running backup job works on it (%s); wait for it, or stop it", target.Repo, status.Describe())
+	case s.Job != nil && s.Job.WorksOn(id, repoType):
+		return fmt.Errorf("%s: the running backup job works on it (%s); wait for it, or stop it", id, s.Describe())
 	}
-	return fmt.Errorf("a backup job is running (%s); a delete from the backup waits for it to end", status.Describe())
+	return fmt.Errorf("a backup job is running (%s); a delete from the backup waits for it to end", s.Describe())
 }
 
 // manifestForDelete is the repository's manifest as a delete reads it: the one
@@ -485,7 +487,7 @@ func (j *Jobs) lockForDelete(target DeleteTarget) (release func(), err error) {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			status, _ := ReadStatus(j.Root)
 			status.Running = true
-			return nil, deleteRefusal(target, status)
+			return nil, status.DeleteRefusal(target.Repo, target.Type)
 		}
 		return nil, fmt.Errorf("cannot take the backup job's lock: %w", err)
 	}

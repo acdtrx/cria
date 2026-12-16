@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
+	"cria/internal/backup"
 	"cria/internal/format"
 	"cria/internal/hubcache"
 	"cria/internal/serve"
@@ -25,11 +26,17 @@ import (
 // off the UI thread: planning reads every snapshot of a repository, and an
 // execute can unlink tens of gigabytes.
 
-// deletion is a delete waiting for its answer: the plan the user is being shown,
-// and what the last keypress in it did.
+// deletion is a delete waiting for its answer: the plan the user is being shown
+// — the cache's, or the backup folder's (backupdelete.go) — and what the last
+// keypress in it did.
 type deletion struct {
-	plan *hubcache.Plan
-	note string // empty until the delete is running
+	plan *hubcache.Plan     // a delete from the cache
+	kept *backup.DeletePlan // a delete from the backup
+	note string             // empty until the delete is running
+
+	// checked is the backup's answer for a cache delete: whether a verified copy
+	// of what it removes is there. nil until the folder answers.
+	checked *backupCheckedMsg
 }
 
 // The answers the two steps come back with.
@@ -56,6 +63,9 @@ type (
 // refusal is one line rather than a modal: what it asks for is a stop, and the
 // key that does that is already on the bar (docs/specs/CACHE.md).
 func (m model) deleteSelected() (tea.Model, tea.Cmd) {
+	if m.view == viewBackup {
+		return m.deleteKeptSelected()
+	}
 	selected, ok := m.selectedCacheRow()
 	if !ok {
 		return m, nil
@@ -121,15 +131,16 @@ func (m model) servedNow() []hubcache.Served {
 }
 
 // planned takes a plan's answer: the confirmation, or the reason there is
-// nothing to confirm.
-func (m model) planned(msg plannedMsg) model {
+// nothing to confirm. The confirmation asks the backup folder about what it
+// removes as it opens, and y works while the folder has not answered.
+func (m model) planned(msg plannedMsg) (model, tea.Cmd) {
 	if msg.err != nil {
 		m.alert = alert{text: msg.err.Error(), bad: true}
-		return m
+		return m, nil
 	}
 	m.confirm = &deletion{plan: msg.plan}
 	m.alert = alert{}
-	return m
+	return m, m.checkBackup(msg.plan)
 }
 
 // pressInConfirm is the keyboard while a delete is being confirmed: do it, or
@@ -157,6 +168,9 @@ func (m model) pressInConfirm(pressed tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m model) executeConfirmed() (tea.Model, tea.Cmd) {
 	if m.confirm == nil {
 		return m, nil
+	}
+	if m.confirm.kept != nil {
+		return m.executeKept()
 	}
 	// A job may have started on this repository while the confirmation was up.
 	if repo := m.confirmedRepo(); repo != nil {
@@ -221,6 +235,9 @@ func (m model) deleted(msg deletedMsg) (model, tea.Cmd) {
 // gives way when the pane is short: the entries a delete costs a download and
 // the question it asks always stay on screen.
 func (m model) confirmPanel(width, rows int) string {
+	if m.confirm.kept != nil {
+		return m.keptConfirmPanel(width, rows)
+	}
 	plan := m.confirm.plan
 	inner := width - 4
 
@@ -243,6 +260,7 @@ func (m model) confirmPanel(width, rows int) string {
 		head.add("reclaims", format.Bytes(plan.Bytes), factStyle)
 	}
 	head.add("removes", removalWords(plan), factStyle)
+	m.backupLine(head)
 
 	kept := &details{inner: inner}
 	for i, words := range sharedWords(plan.Shared) {
