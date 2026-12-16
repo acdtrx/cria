@@ -53,9 +53,8 @@ func (j *Jobs) Start(ctx context.Context, request Request) (*Job, error) {
 	if len(request.Targets) == 0 {
 		return nil, errors.New("nothing to " + string(request.Op))
 	}
-	if err := Check(ctx, request.Dir, request.CacheRoot, j.Disk); err != nil {
-		return nil, err
-	}
+	// The lock first: it is local, where the folder's check asks the share, and a
+	// share that hangs must not hang a request a running job refuses anyway.
 	lock, busy, err := takeLock(j.Root)
 	if err != nil {
 		return nil, err
@@ -68,6 +67,9 @@ func (j *Jobs) Start(ctx context.Context, request Request) (*Job, error) {
 	// The lock goes to the job; this process lets go of its own copy of it once
 	// the job holds it, or at once when it could not be started.
 	defer lock.Close()
+	if err := Check(ctx, request.Dir, request.CacheRoot, j.Disk); err != nil {
+		return nil, err
+	}
 
 	job := &Job{
 		Op: request.Op, Started: j.Now().UTC(), Dir: request.Dir, CacheRoot: request.CacheRoot,

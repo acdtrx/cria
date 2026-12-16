@@ -459,10 +459,18 @@ func TestASecondJobRefusesWhileOneRuns(t *testing.T) {
 	}
 	defer lock.Close()
 
-	_, err = w.jobs().Start(context.Background(), Request{Op: OpBackup, Dir: w.Dir, CacheRoot: w.Cache, Targets: targets})
+	// The share is not asked: one that hangs must not hang a request the
+	// running job refuses anyway.
+	jobs := w.jobs()
+	asked := false
+	jobs.Disk.Volume = func(string) (uint64, error) { asked = true; return 0, errors.New("the share hangs") }
+	_, err = jobs.Start(context.Background(), Request{Op: OpBackup, Dir: w.Dir, CacheRoot: w.Cache, Targets: targets})
 	var refused *RunningError
 	if !errors.As(err, &refused) || !strings.Contains(err.Error(), "backing up org/Flash-GGUF:Q4_K_M") {
 		t.Errorf("a second request answered %v, want a refusal naming the running job", err)
+	}
+	if asked {
+		t.Error("a request a running job refuses asked the share first")
 	}
 	if record, _ := readRecord(w.Root); record.PID != 4242 {
 		t.Error("the refused request touched the running job's record")
