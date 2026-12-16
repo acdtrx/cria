@@ -208,8 +208,12 @@ func (r *Repo) CurrentRevision(files []File) (string, bool) {
 // CurrentUnit is a unit as its current revision names it: the files of the
 // unit that revision gives a name to, which is what a backup copies and a copy
 // is compared with (docs/specs/BACKUP.md, Backup: "every file present in the
-// cache's current revision"). Files only older snapshots name — the shards of a
-// series re-cut upstream, a file the repository dropped — are not part of it.
+// cache's current revision"). A file of the unit that only older snapshots name
+// is left out only as a shard of a series the current revision replaces with a
+// complete series of its own — a series re-cut upstream (-of-00004 now
+// -of-00002). Any other file left out — weights an update has not fetched yet,
+// beside a config it has — means the current revision does not hold the unit
+// whole, however complete its own files look: the unit is Spread.
 type CurrentUnit struct {
 	Revision string // the revision the unit is current in; empty when no snapshot names it
 	Files    []File // the unit's files that revision names, ordered by name
@@ -237,8 +241,24 @@ func (r *Repo) Current(label string) (CurrentUnit, bool) {
 			unit.Files = append(unit.Files, file)
 		}
 	}
-	unit.Whole = len(unit.Files) > 0 && SeriesComplete(names(unit.Files)) && (label != "" || len(r.Partials) == 0)
-	unit.Spread = !unit.Whole && complete
+	// The series the current revision holds, by the name they share.
+	recut := map[string]bool{}
+	for _, file := range unit.Files {
+		if base, _, _, sharded := splitShard(file.Name); sharded {
+			recut[base] = true
+		}
+	}
+	leftOut := false
+	for _, file := range files {
+		if revision != "" && slices.Contains(file.Revisions, revision) {
+			continue
+		}
+		if base, _, _, sharded := splitShard(file.Name); !sharded || !recut[base] {
+			leftOut = true
+		}
+	}
+	unit.Whole = !leftOut && len(unit.Files) > 0 && SeriesComplete(names(unit.Files)) && (label != "" || len(r.Partials) == 0)
+	unit.Spread = !unit.Whole && (complete || leftOut)
 	return unit, true
 }
 

@@ -739,3 +739,22 @@ func TestAMismatchedCopyIsNotRemovedFromAnotherVolume(t *testing.T) {
 		t.Error("the job removed the copy after the folder's volume changed")
 	}
 }
+
+// A repository whose current revision names its config and not its weights —
+// the weights only the old snapshot names — is not backed up as the config
+// alone, and --all does not take it either.
+func TestAHalfFetchedRepositoryIsNotBackedUpAsItsConfig(t *testing.T) {
+	w := newJobWorld(t)
+	repo := w.cached("models--org--Weights").main(revNew)
+	repo.small(revOld, "config.json", []byte(`{"v": 1}`))
+	repo.file(revOld, "model.safetensors", 4000)
+	repo.small(revNew, "config.json", []byte(`{"v": 2}`))
+
+	cache := w.cachedNow()
+	if _, err := ResolveBackup(cache, []string{"org/Weights"}); err == nil || !strings.Contains(err.Error(), "current in different revisions") {
+		t.Errorf("the half-fetched repository resolved as %v, want a refusal", err)
+	}
+	if all := ResolveAll(cache, readFolder(t, w.folderTree)); len(all) != 0 {
+		t.Errorf("save --all takes %v", all)
+	}
+}

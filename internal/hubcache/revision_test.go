@@ -134,3 +134,23 @@ func TestCurrentIsTheUnitItsCurrentRevisionNames(t *testing.T) {
 		t.Errorf("the half-updated quant is current as %+v, want one shard at revision-new, not whole, spread", big)
 	}
 }
+
+// An update that fetched a config and not the weights leaves the weights named
+// only by the old snapshot: the current revision names part of the unit, which
+// is spread, never whole — a backup of it would keep the config alone.
+func TestCurrentIsNotWholeWithoutFilesOnlyAnOlderSnapshotNames(t *testing.T) {
+	tree := newCacheTree(t)
+	tree.repo("models--org--Weights").
+		snapshot("revision-old", cachedFile{name: "config.json", text: `{"v": 1}`}, cachedFile{name: "model.safetensors", size: 4000}).
+		snapshot("revision-new", cachedFile{name: "config.json", text: `{"v": 2}`}).
+		aged("revision-old", time.Now().Add(-time.Hour)).
+		main("revision-new")
+	repo := repoOf(t, read(t, tree.Root), "org/Weights")
+	if !repo.Complete {
+		t.Fatalf("the walk reads the repository incomplete; the case needs it complete")
+	}
+	current, _ := repo.Current("")
+	if current.Whole || !current.Spread || current.Revision != "revision-new" {
+		t.Errorf("the half-fetched repository is current as %+v, want it spread, not whole", current)
+	}
+}
