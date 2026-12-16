@@ -84,6 +84,10 @@ One folder per repository, named as the cache names it:
   script marked as copied from a damaged file (its `note`) never counts either: its
   recorded hash is not the file's own name, and restoring it would put a damaged
   file back.
+- **A manifest whose records cannot be placed is unreadable as a whole** (settled
+  2026-12-16): a record whose revision or path is not a plain relative name. A
+  record that is wrong in itself — a location outside `files/`, a blob name that
+  is another SHA-256 than its own — only does not count.
 
 ## What a row is
 
@@ -91,6 +95,16 @@ One folder per repository, named as the cache names it:
   repository, an "other" repository whole. A GGUF repository row stands for every item
   in it. The same naming rules that read a quant off a cached file's name read it off a
   manifest's path.
+- **A unit is the files its current revision names** (settled 2026-12-16, from
+  review). A file the cache counts as the unit's and that revision does not name
+  may be left out only as a shard of a series the revision replaces with a complete
+  series of its own — a model re-cut upstream. Any other such file (an update that
+  stopped half-way, a file dropped upstream that an older snapshot still names)
+  makes the unit one cria cannot back up: it refuses, naming the files, and the row
+  never reads as backed up. Deleting the model and fetching it again gives a cache
+  that can be. The rule errs toward refusing because the looser one marked a model
+  as backed up when only its config was (`docs/BACKLOG.md` holds the cases it
+  turns away).
 - **The current copy** of an item follows the cache's own rule for superseded files,
   read off the manifest: the revision the manifest's `refs/main` names when it holds
   that item, else the most recently verified revision that does. Copies of the item in
@@ -118,6 +132,8 @@ One folder per repository, named as the cache names it:
   with 1 GiB to spare (settled 2026-12-16, user; the script's reserve).
 - An interrupted copy is continued by the next backup of the same item, and is always
   read back whole.
+- A backup with nothing to copy writes nothing: a script's manifest stays format 1
+  until cria has a record to add.
 - **A backup deletes nothing**, in the cache or in the folder. After an update the
   earlier copy stays as an older copy until the user deletes it.
 - **A backup runs whatever is being served.** It only reads the cache. Whether an hour
@@ -151,6 +167,14 @@ One folder per repository, named as the cache names it:
   which neither `hf` nor `llama-server` would continue as a download of theirs. It is
   read back and compared with the record before it takes its real name. The cache view
   counts it as an unfinished download (`docs/specs/CACHE.md`).
+- **A file under the right blob name with the wrong size is damaged, and the
+  verified copy replaces it** (settled 2026-12-16). Blob names are content hashes
+  and every tool writes under an unfinished name first, so nothing can be writing
+  it; no server runs from the repository while a restore does.
+- An item the cache already holds whole succeeds with nothing copied. A GGUF
+  repository row restores every item in it, and refuses whole when any would.
+- A restore creates the cache's own folder when it is missing and nothing above
+  it: a missing parent is what an unmounted disk looks like, and it refuses.
 - `refs/main` is written when the repository has none, naming the restored revision.
   Other refs and hf's file listings are their tools' to rebuild.
 - **A restore puts back the revision that was backed up.** Whether a server then
@@ -171,7 +195,21 @@ One folder per repository, named as the cache names it:
   reclaimed after, as cache deletion does.
 - **The confirmation says when this is the only copy**: when the cache does not hold
   that item, complete, at that revision.
-- A delete refuses while a job is working on that repository.
+- **A delete refuses while any job runs** (settled 2026-12-16; first written as "a
+  job working on that repository"). It runs in the cria that asked, one delete at a
+  time per host, and holds the job's own lock while it writes — which is what keeps
+  a job from starting in the middle of it.
+- **A delete removes what was confirmed or nothing**: it reads the manifest and the
+  cache again as it executes, and refuses when what it would remove has changed.
+- **Two records that reach one file share it**, however each spells it (case,
+  Unicode form, a hard link): the file stays while either remains. A remaining
+  record cria cannot look at refuses the delete — it keeps the file when it cannot
+  tell.
+- A repository row deletes the repository whole, older copies and unfinished copies
+  included. Anything in its folder cria does not recognise stays, and the folder
+  with it; the confirmation and the outcome name what stays.
+- A repository whose manifest cannot be read offers no delete: the manifest is the
+  only record of what its files are.
 
 ## The job
 
@@ -194,6 +232,11 @@ One folder per repository, named as the cache names it:
   record of the last job stays until the next one starts, so a job that ended while no
   cria was open is still reported. A record whose process is gone and that carries no
   outcome reads as *interrupted*.
+- **A lock says a job runs, not a pid** (settled 2026-12-16): the job holds a lock
+  file under the state tree for as long as it lives. The kernel frees it when the
+  process ends, however it ends, so a job that died is told from one that runs
+  without trusting a recorded pid, and two requests cannot both start. The job's
+  own error output is kept beside its record, for the last job only.
 - **Stop** asks the job to end. The copy in hand stays as an unfinished copy and the
   next job on that item continues it.
 - On macOS the job holds off idle sleep for as long as it runs (`caffeinate -i`), since

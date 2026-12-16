@@ -123,7 +123,15 @@ its subsystem.
     blocks until it ends and exits 0 only when every target succeeded. A refusal
     that started nothing (a job already running, an unknown target, an unusable
     folder) exits 1 and names the reason.
-  - `stop` ends the running job and reports whether there was one.
+  - `stop` ends the running job and reports whether there was one; it exits 0
+    either way.
+  - `--wait` follows the job it started: it exits 1 when that job's record is gone
+    or another job's has taken its place.
+  - The listing's lines (settled 2026-12-16): a header with the folder, what it
+    holds and what is free; a `job:` line once a job has run; then
+    `<repo[:quant]>  <size>  cache|backup|both  <verified date, or why not>`.
+    `both` means the same revision, whole on both sides. An older copy, a
+    repository with no finished copy and an unreadable one have lines of their own.
   - Deleting from the backup is the TUI's alone, like deleting from the cache: both
     confirm, and nothing here speaks confirmation.
   - `cria backup job` is the job's own command line: internal, absent from help, and

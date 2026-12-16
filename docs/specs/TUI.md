@@ -95,6 +95,19 @@ keybinds get detailed as they are built.
     lands on the notice line in whichever view is up, failures with their reason.
   - Restore and backup start at the keypress, unconfirmed: nothing is destroyed
     and a job can be stopped. Delete confirms in the cache view's confirm panel.
+  - **Keys** (settled 2026-12-16): `n` opens the backup view and `c` the cache
+    view, each from the other too; esc returns to the entries. In the cache view
+    `u` backs up the row. In the backup view ⏎ restores the row, `x` deletes it,
+    and `z` stops the job — drawn only while one runs. ⏎ is not offered on an
+    older copy, and neither key on a repository cria cannot read.
+  - **Marks** (settled 2026-12-16): `◐` is "a verified copy is in the backup" —
+    alone on an entry that is not cached, as `◐ backed up` on a cache row. In the
+    backup view `● cached` marks a row the cache also holds, `⚠ incomplete` a copy
+    that does not count and `⚠ unreadable` a repository whose manifest cannot be
+    read. The backed-up mark and the job's line are drawn in Sapphire: Blue is the
+    mlx backend's.
+  - A job's end is announced in a cria that started it or saw it run; one opened
+    later reads the outcome in the header.
 - **The notice line is one permanently reserved row** under the status box
   (settled 2026-08-18): it carries only what the boxes cannot show — refusals,
   errors, outcomes with information (bytes reclaimed, a freed port), and the

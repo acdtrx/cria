@@ -59,7 +59,11 @@ ideas wait in `docs/BACKLOG.md`.
     the backup, so "delete to make room" reads as safe or not before the keypress.
     It reads that repository's record in the folder again as it opens, and says it
     is checking until the folder answers: a claim from hours ago is not one to
-    delete on.
+    delete on. `y` does not wait for the answer — the line says it is still
+    checking, and a share that never answers must not hold a delete hostage. The
+    line speaks of the current copy; a delete of superseded copies alone says they
+    are never backed up.
+  - A GGUF repository's own row is marked only when every item in it is.
   Backing up and deleting stay two keys: there is no combined move.
 
 ## Sizes
