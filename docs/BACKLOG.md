@@ -172,6 +172,15 @@ Group entries under headings as themes emerge.
   review.) Revisit trigger: a cache moved off the system disk on any host that has
   `backup_dir` set.
 
+- **A finished update that leaves files only an older snapshot names cannot be
+  backed up.** A unit whose cache holds files its current revision does not name is
+  refused as spread: an update stopped half-way looks so, and so do updates that
+  finished — a single file upstream re-cut into shards or the reverse, a file
+  upstream dropped and still named by an older snapshot. Refusing is the safe side,
+  and the refusal says deleting the model and fetching it again gives a cache that
+  can be backed up; that costs a re-download. (noted 2026-12-16, at review.) Revisit
+  trigger: a model the user wants backed up is refused this way.
+
 - **A restore's leftover is guarded as a server's download.** `PlanPartials` refuses
   to delete a `.restoring` leftover while any server runs from its repository, as it
   does for a server's `.incomplete`, though no server ever writes a `.restoring`

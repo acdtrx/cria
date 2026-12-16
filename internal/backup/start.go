@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -189,7 +190,7 @@ func ResolveBackup(cache *hubcache.Cache, refs []string) ([]Target, error) {
 			for _, item := range repo.Items {
 				switch current, _ := repo.Current(item.Label); {
 				case current.Spread:
-					spread = append(spread, item.Label)
+					spread = append(spread, item.Label+" ("+leftOutNames(current)+")")
 				case !current.Whole:
 					incomplete = append(incomplete, item.Label)
 				}
@@ -275,15 +276,35 @@ func unitBytes(repo *hubcache.Repo, label string) int64 {
 }
 
 // notWhole says why the cache holds no whole copy of a unit to back up.
+//
+// A spread unit is refused in the words of what cria can tell: the cache holds
+// files of it its current revision does not name. An update stopped half-way
+// looks so, and so do updates that finished — a file upstream re-cut into
+// shards or back, a file upstream dropped and still named by an older
+// snapshot — and refusing them all is the safe side: a backup of the current
+// revision alone could leave out a file the model needs.
 func notWhole(current hubcache.CurrentUnit) string {
 	if current.Spread {
-		return spreadWords
+		return fmt.Sprintf("the cache holds files of it that its current revision %s does not name (%s), so cria cannot tell which copy of it is the model; %s",
+			shortRev(current.Revision), leftOutNames(current), refetchWords)
 	}
 	return "it is incomplete in the cache; wait for the download, or delete the unfinished copy"
 }
 
-// spreadWords is a unit whose files are current in different revisions.
-const spreadWords = "its files are current in different revisions — an update stopped half-way — so the cache holds no one copy of it to back up; let the server finish the update, or delete it and download it again"
+// refetchWords is what clears a spread refusal.
+const refetchWords = "delete it and download it again, and the fresh copy can be backed up"
+
+// leftOutNames is the files a spread unit's current revision does not name, each
+// name once.
+func leftOutNames(current hubcache.CurrentUnit) string {
+	var names []string
+	for _, file := range current.LeftOut {
+		if !slices.Contains(names, file.Name) {
+			names = append(names, file.Name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
 
 // notWholeItems is a GGUF repository's refusal, naming its items that are not
 // whole; empty when every one is.
@@ -293,7 +314,7 @@ func notWholeItems(incomplete, spread []string) string {
 		parts = append(parts, fmt.Sprintf("%s %s incomplete in the cache", strings.Join(incomplete, ", "), isAre(len(incomplete))))
 	}
 	if len(spread) > 0 {
-		parts = append(parts, fmt.Sprintf("%s %s files current in different revisions (an update stopped half-way)", strings.Join(spread, ", "), hasHave(len(spread))))
+		parts = append(parts, fmt.Sprintf("the cache holds files of %s that %s current revision does not name", strings.Join(spread, ", "), itsTheir(len(spread))))
 	}
 	switch {
 	case len(parts) == 0:
@@ -301,14 +322,14 @@ func notWholeItems(incomplete, spread []string) string {
 	case len(spread) == 0:
 		return parts[0] + "; wait for the download, or delete what is unfinished, and back the repository up then"
 	}
-	return strings.Join(parts, "; ") + "; finish or delete what is unfinished, and back the repository up then"
+	return strings.Join(parts, "; ") + "; delete those quants and download them again, and the fresh copies can be backed up"
 }
 
-func hasHave(n int) string {
+func itsTheir(n int) string {
 	if n == 1 {
-		return "has"
+		return "its"
 	}
-	return "have"
+	return "their"
 }
 
 // parseRef splits a target as an entry spells it.

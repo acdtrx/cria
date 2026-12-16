@@ -670,7 +670,9 @@ func TestAUnitIsWhatItsCurrentRevisionNames(t *testing.T) {
 		t.Errorf("save --all takes %q, want %q", refs, want)
 	}
 	for _, ref := range []string{"org/Half-GGUF:Q8_0", "org/Half-GGUF"} {
-		if _, err := ResolveBackup(cache, []string{ref}); err == nil || !strings.Contains(err.Error(), "current in different revisions") || strings.Contains(err.Error(), "incomplete") {
+		if _, err := ResolveBackup(cache, []string{ref}); err == nil || !strings.Contains(err.Error(), "current revision") ||
+			!strings.Contains(err.Error(), "does not name") || !strings.Contains(err.Error(), "Half-Q8_0-00002-of-00002.gguf") ||
+			!strings.Contains(err.Error(), "download") || strings.Contains(err.Error(), "incomplete") {
 			t.Errorf("%s resolved as %v, want a refusal saying its files are spread over revisions", ref, err)
 		}
 	}
@@ -751,7 +753,7 @@ func TestAHalfFetchedRepositoryIsNotBackedUpAsItsConfig(t *testing.T) {
 	repo.small(revNew, "config.json", []byte(`{"v": 2}`))
 
 	cache := w.cachedNow()
-	if _, err := ResolveBackup(cache, []string{"org/Weights"}); err == nil || !strings.Contains(err.Error(), "current in different revisions") {
+	if _, err := ResolveBackup(cache, []string{"org/Weights"}); err == nil || !strings.Contains(err.Error(), "its current revision "+shortRev(revNew)+" does not name (model.safetensors)") {
 		t.Errorf("the half-fetched repository resolved as %v, want a refusal", err)
 	}
 	if all := ResolveAll(cache, readFolder(t, w.folderTree)); len(all) != 0 {

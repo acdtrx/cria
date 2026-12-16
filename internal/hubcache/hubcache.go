@@ -221,10 +221,14 @@ type CurrentUnit struct {
 	// shard series its files declare is present, and for a repository unit,
 	// nothing of the repository is still downloading.
 	Whole bool
-	// Spread says the unit is complete only across several revisions: its files
-	// declare whole series, but its current revision names part of them — what an
-	// update interrupted half-way leaves behind.
+	// Spread says the cache holds files of the unit that its current revision
+	// does not name, other than the shards of a series it re-cut: an update
+	// interrupted half-way, a file upstream dropped or re-cut into another shape —
+	// what cria cannot tell apart, so it takes no one copy for the unit.
 	Spread bool
+	// LeftOut is the unit's files the current revision does not name, ordered by
+	// name: what a Spread unit is refused over.
+	LeftOut []File
 }
 
 // Current is a unit as its current revision names it. found is false where
@@ -253,6 +257,7 @@ func (r *Repo) Current(label string) (CurrentUnit, bool) {
 		if revision != "" && slices.Contains(file.Revisions, revision) {
 			continue
 		}
+		unit.LeftOut = append(unit.LeftOut, file)
 		if base, _, _, sharded := splitShard(file.Name); !sharded || !recut[base] {
 			leftOut = true
 		}
