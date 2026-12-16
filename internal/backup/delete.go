@@ -176,19 +176,20 @@ func planDelete(repoDir string, m *manifest, target DeleteTarget) (*DeletePlan, 
 	}
 
 	plan := &DeletePlan{Target: target, RepoDir: repoDir}
-	claimed := map[string]bool{}
+	var remaining []string
 	for at, r := range m.records {
 		if taken[at] {
 			plan.Records = append(plan.Records, r.rev+"/"+r.path)
 			continue
 		}
-		claimed[r.claims] = true
+		remaining = append(remaining, r.claims)
 	}
 	plan.Whole = len(plan.Records) == len(m.records)
 
+	claimed := claimsOf(repoDir, remaining)
 	files := map[string]bool{}
 	for at, r := range m.records {
-		if taken[at] && r.claims != "" && !claimed[r.claims] {
+		if taken[at] && r.claims != "" && !claimed.names(repoDir, r.claims) {
 			files[r.claims] = true
 		}
 	}
@@ -219,6 +220,49 @@ func planDelete(repoDir string, m *manifest, target DeleteTarget) (*DeletePlan, 
 		}
 	}
 	return plan, nil
+}
+
+// claims is what the remaining records point at: by name, by name with case
+// folded, and by the files themselves. Two names are one file wherever the
+// folder's disk says so — a share that folds case, or Unicode form, or a hard
+// link — and a file any remaining record reaches by any of its names stays.
+type claims struct {
+	exact  map[string]bool
+	folded map[string]bool
+	files  []fs.FileInfo
+}
+
+func claimsOf(repoDir string, locations []string) claims {
+	c := claims{exact: map[string]bool{}, folded: map[string]bool{}}
+	for _, location := range locations {
+		if location == "" || c.exact[location] {
+			continue
+		}
+		c.exact[location], c.folded[strings.ToLower(location)] = true, true
+		if at, err := underRepo(repoDir, location); err == nil {
+			if info, err := os.Lstat(at); err == nil && info.Mode().IsRegular() {
+				c.files = append(c.files, info)
+			}
+		}
+	}
+	return c
+}
+
+// names says whether location is a file a remaining record points at, under
+// whichever name.
+func (c claims) names(repoDir, location string) bool {
+	if c.exact[location] || c.folded[strings.ToLower(location)] {
+		return true
+	}
+	at, err := underRepo(repoDir, location)
+	if err != nil {
+		return false
+	}
+	info, err := os.Lstat(at)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(c.files, func(claimed fs.FileInfo) bool { return os.SameFile(claimed, info) })
 }
 
 // takenRecords is which of the manifest's records the target takes, by their

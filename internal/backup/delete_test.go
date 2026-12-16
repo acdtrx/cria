@@ -368,3 +368,58 @@ func TestAFileAMalformedRecordNamesStays(t *testing.T) {
 		t.Errorf("the file a malformed record names was removed (kept %v, reclaimed %d)", kept, done.Reclaimed)
 	}
 }
+
+// caseFolds says whether the disk under dir takes two names that differ only in
+// case for one file, as APFS and SMB shares do by default.
+func caseFolds(t *testing.T, dir string) bool {
+	t.Helper()
+	probe := filepath.Join(dir, "CaseProbe")
+	write(t, probe, []byte("probe"))
+	defer os.Remove(probe)
+	_, err := os.Lstat(filepath.Join(dir, "caseprobe"))
+	return err == nil
+}
+
+// On a disk that folds case, a record whose location differs from another's
+// only in case names the same file: deleting the other's copy keeps it.
+func TestADeleteKeepsAFileARecordNamesInAnotherCase(t *testing.T) {
+	w := newJobWorld(t)
+	if !caseFolds(t, w.Dir) {
+		t.Skip("the temp dir's disk is case-sensitive: two spellings are two files there, so this case cannot arise")
+	}
+	held := w.repo(flashRepo, criaFormat).main(revNew)
+	older := held.kept(revOld, q4File, 1500, verifiedEarly)
+	current := held.alias(revNew, q4File, older)
+	current["nas_rel"] = filesDir + "/" + revOld + "/" + strings.ToLower(q4File)
+	held.save()
+
+	_, done := w.deleteNow(flashTarget(DeleteOlder, "Q4_K_M", revOld))
+	q4 := itemIn(t, repoIn(t, readFolder(t, w.folderTree), "org/Flash-GGUF"), "Q4_K_M")
+	if !q4.Current.Complete || done.Reclaimed != 0 {
+		t.Errorf("the current copy reads %+v after the older copy went, reclaiming %d; want it whole and nothing reclaimed", q4.Current, done.Reclaimed)
+	}
+}
+
+// A record whose file is a hard link to the file another record names keeps
+// that file: one file, two names, and the bytes are not freed by either going.
+func TestADeleteKeepsAFileHardLinkedUnderAnotherName(t *testing.T) {
+	w := newJobWorld(t)
+	held := w.repo(flashRepo, criaFormat).main(revNew)
+	held.kept(revOld, q4File, 1500, verifiedEarly)
+	current := held.kept(revNew, q4File, 1500, verifiedLate)
+	older := filepath.Join(held.dir, filesDir, revOld, q4File)
+	linked := filepath.Join(held.dir, filepath.FromSlash(current["nas_rel"].(string)))
+	if err := os.Remove(linked); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(older, linked); err != nil {
+		t.Fatal(err)
+	}
+	current["sha256"], current["blob"] = sha(content(q4File, 1500)), sha(content(q4File, 1500))
+	held.save()
+
+	plan, done := w.deleteNow(flashTarget(DeleteOlder, "Q4_K_M", revOld))
+	if _, err := os.Lstat(older); err != nil || len(plan.Files) != 0 || done.Reclaimed != 0 {
+		t.Errorf("the older name of a hard-linked file went (%v), planned %q, reclaimed %d", err, plan.Files, done.Reclaimed)
+	}
+}
