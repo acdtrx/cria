@@ -234,3 +234,35 @@ func atOneRevision(cache *hubcache.Cache) {
 		}
 	}
 }
+
+// The guard asks the state tree at the key and again at the confirmation, not
+// the last tick: a job started a moment ago, which no tick has seen yet, still
+// refuses the delete.
+func TestTheDeleteGuardDoesNotWaitForATick(t *testing.T) {
+	frame, world := cacheFrame(t)
+	frame = onRow(t, frame, "UD-Q4_K_XL")
+	world.jobs.status = runningJob(time.Now())
+
+	frame, cmd := press(t, frame, typed('x'))
+	if cmd != nil {
+		frame = answer(t, frame, cmd)
+	}
+	if len(world.surgery.asked) != 0 || !strings.Contains(frame.alert.text, "the running backup job works on it") {
+		t.Errorf("x under a job no tick has seen planned %v, saying %q", world.surgery.asked, frame.alert.text)
+	}
+
+	world.jobs.status = backup.Status{}
+	frame, cmd = press(t, frame, typed('x'))
+	frame = answer(t, frame, cmd)
+	if frame.confirm == nil {
+		t.Fatal("the plan raised no confirmation")
+	}
+	world.jobs.status = runningJob(time.Now())
+	frame, cmd = press(t, frame, typed('y'))
+	if cmd != nil {
+		frame = answer(t, frame, cmd)
+	}
+	if len(world.surgery.executed) != 0 || !strings.Contains(frame.alert.text, "the running backup job works on it") {
+		t.Errorf("y under a job no tick has seen carried out %v, saying %q", world.surgery.executed, frame.alert.text)
+	}
+}

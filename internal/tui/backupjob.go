@@ -185,13 +185,19 @@ func (m model) jobStopped(msg jobStoppedMsg) (model, tea.Cmd) {
 
 // jobWorksOn is the refusal a cache-view delete meets while the running job
 // works on that repository: a backup is reading those files, a restore writing
-// them (docs/specs/CACHE.md).
+// them (docs/specs/CACHE.md). It asks the state tree now rather than trusting
+// the last tick: the record and the lock are local, and a job started a second
+// ago is the one that matters.
 func (m model) jobWorksOn(repo *hubcache.Repo) error {
-	if !m.job.Running || m.job.Job == nil || !m.job.Job.WorksOn(repo.ID, repo.Type) {
+	status, err := m.host.jobs.Status()
+	switch {
+	case status.Running && status.Job == nil:
+		return fmt.Errorf("%s: a backup job is running and its record cannot be read (%v); wait for it, or stop it with z in the backup view", repo.ID, err)
+	case !status.Running || !status.Job.WorksOn(repo.ID, repo.Type):
 		return nil
 	}
 	return fmt.Errorf("%s: the running backup job works on it (%s); wait for it, or stop it with z in the backup view",
-		repo.ID, m.job.Describe())
+		repo.ID, status.Describe())
 }
 
 // jobHeaderLines is the backup view's header line for the job: what it is
