@@ -308,3 +308,26 @@ func TestBackupRestorePutsTheQuantBack(t *testing.T) {
 		t.Error("the restored quant does not read as cached")
 	}
 }
+
+// A request that reads the share — save --all, a restore — asks the local lock
+// first: while a job runs it refuses at once, never reading the share.
+func TestARequestThatReadsTheShareAsksTheLockFirst(t *testing.T) {
+	world := newBackupWorld(t, nil)
+	jobs := &recordingJobs{status: backup.Status{Running: true, Job: &backup.Job{
+		Op: backup.OpBackup, PID: 4242, Targets: []backup.Target{{Repo: "org/Big-GGUF", Type: hubcache.RepoModel, Label: "Q4_K_M"}},
+	}}}
+	world.app.jobs = func() (backupJobs, error) { return jobs, nil }
+	read := false
+	world.app.backupDisk.Volume = func(string) (uint64, error) { read = true; return 2, nil }
+	world.app.backupDisk.Free = func(string) (int64, error) { read = true; return 3 << 40, nil }
+
+	for _, args := range [][]string{{"backup", "save", "--all"}, {"backup", "restore", "org/Flash-GGUF:Q4_K_M"}} {
+		world.err.Reset()
+		if code := world.app.run(args, "dev"); code != exitFailure || !strings.Contains(world.err.String(), "already running — backing up org/Big-GGUF:Q4_K_M") {
+			t.Errorf("%q while a job runs exited %d saying %q", args, code, world.err.String())
+		}
+	}
+	if read || len(jobs.asked) != 0 {
+		t.Errorf("a request refused on the lock read the share (%v) or started a job (%d)", read, len(jobs.asked))
+	}
+}

@@ -167,6 +167,9 @@ func (a *app) backupSave(args []string) int {
 
 	var targets []backup.Target
 	if all {
+		if code := a.noJobRunning("save"); code != exitOK {
+			return code
+		}
 		folder, err := backup.Read(context.Background(), dir, root, a.backupDisk)
 		if code := a.backupRefusal(err); code != exitOK {
 			return code
@@ -210,6 +213,24 @@ func (a *app) startJob(request backup.Request, wait bool) int {
 	return a.awaitJob(jobs, started)
 }
 
+// noJobRunning refuses a request that would read the share while a job runs,
+// on the local lock alone: a request that cannot start never waits on the
+// share to say so. Start asks the lock again, as it takes it.
+func (a *app) noJobRunning(op string) int {
+	jobs, err := a.jobs()
+	if err != nil {
+		return a.fail("backup %s: %v", op, err)
+	}
+	status, err := jobs.Status()
+	if err != nil {
+		return a.fail("backup %s: cannot tell whether a job runs: %v", op, err)
+	}
+	if status.Running {
+		return a.backupRefusal(&backup.RunningError{Status: status})
+	}
+	return exitOK
+}
+
 // backupRestore is `cria backup restore <repo[:quant]>... [--wait]`: start a
 // restore job. It reads the folder, as a restore's targets are what the folder
 // holds, and refuses on what that read, the cache and the running servers can
@@ -233,6 +254,9 @@ func (a *app) backupRestore(args []string) int {
 
 	dir, root, code := a.backupPlaces()
 	if code != exitOK {
+		return code
+	}
+	if code := a.noJobRunning("restore"); code != exitOK {
 		return code
 	}
 	folder, err := backup.Read(context.Background(), dir, root, a.backupDisk)
