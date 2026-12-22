@@ -44,7 +44,7 @@ const (
 // page presents it: the server lifecycle, then the config tree, then the two
 // generators, then the binary's own upkeep. Bare `cria` opens the TUI instead
 // of naming a subcommand.
-var subcommands = []string{"start", "stop", "status", "router", "validate", "bench", "backup", "list", "new", "edit", "docs", "wired-limit", "update"}
+var subcommands = []string{"start", "stop", "status", "router", "validate", "bench", "backup", "remote", "list", "new", "edit", "docs", "wired-limit", "update"}
 
 // The flags the surface has, all booleans (docs/specs/CLI.md). `cria new` takes
 // one per backend besides these; they are the engines' own ids rather than a
@@ -97,6 +97,12 @@ type servers interface {
 	Running(entryID string) (serve.Server, bool, error)
 	Snapshot(record serve.Record) (serve.Status, error)
 	Snapshots() (serve.StatusListing, error)
+
+	// What the listener asks beyond those (remote.go): an observation over a
+	// cache it reads itself, and the model ids a server lists.
+	SnapshotOver(server serve.Server, cache func() (*hubcache.Cache, error)) (serve.Status, error)
+	ServedModels(record serve.Record) serve.ServedModels
+
 	PortUse(port int) (serve.PortUse, error)
 	ListensOn(record serve.Record) (bool, []int, error)
 	Warm(record serve.Record) error
@@ -180,6 +186,11 @@ type app struct {
 	// suite runs in.
 	interrupts func() (interrupted func() bool, disarm func())
 
+	// The listener's own: where the state tree is, and the context its signals
+	// end (remote.go).
+	stateRoot func() (string, error)
+	signalled func() (context.Context, context.CancelFunc)
+
 	// The --wait windows, held rather than read from the constants and the
 	// engines so a test can drive a whole wait — including its timeout — without
 	// waiting one out. startWindow answers for the engine a start runs under.
@@ -217,6 +228,8 @@ func newApp(tui func() error) *app {
 		runJob:           runBackupJob,
 		tui:              tui,
 		interrupts:       watchInterrupt,
+		stateRoot:        serve.Root,
+		signalled:        watchSignals,
 		poll:             waitPoll,
 		startWindow:      engine.Engine.StartWithin,
 		downloadWindow:   waitDownloadWindow,
@@ -251,6 +264,8 @@ func (a *app) run(args []string, version string) int {
 		return a.bench(args[1:])
 	case "backup":
 		return a.backup(args[1:])
+	case "remote":
+		return a.remote(args[1:], version)
 	case "list":
 		return a.list(args[1:])
 	case "new":

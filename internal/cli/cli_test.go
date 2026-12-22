@@ -12,6 +12,7 @@ import (
 	"cria/internal/backup"
 	"cria/internal/config"
 	"cria/internal/engine"
+	"cria/internal/hubcache"
 	"cria/internal/picks"
 	"cria/internal/procs"
 	"cria/internal/serve"
@@ -143,6 +144,12 @@ func (f *fakeServers) Snapshots() (serve.StatusListing, error) {
 	}
 	return f.snapshots, nil
 }
+
+func (f *fakeServers) SnapshotOver(server serve.Server, _ func() (*hubcache.Cache, error)) (serve.Status, error) {
+	return f.Snapshot(server.Record)
+}
+
+func (f *fakeServers) ServedModels(serve.Record) serve.ServedModels { return serve.ServedModels{} }
 
 // Snapshot walks the phases a test scripted, one per observation, and repeats
 // the last one forever — which is what a start that never settles looks like.
@@ -353,6 +360,8 @@ func newTestApp(tree *config.Tree, fake *fakeServers) (*app, *bytes.Buffer, *byt
 		memoryMB:         func() (int, error) { return 16384, nil }, // a 16 GiB machine
 		tui:              func() error { return nil },
 		interrupts:       func() (func() bool, func()) { return uninterrupted, func() {} }, // nobody hits Ctrl-C in a test unless it says so
+		stateRoot:        func() (string, error) { return "", errors.New("this test gave no state root") },
+		signalled:        func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) },
 		poll:             time.Millisecond,
 		startWindow:      testStartWindow,
 		downloadWindow:   400 * time.Millisecond,
@@ -469,7 +478,7 @@ func TestRouting(t *testing.T) {
 	}{
 		{name: "the version is printed", args: []string{"--version"}, want: exitOK, contains: "cria 9.9.9-test"},
 		{name: "docs prints the config schema", args: []string{"docs"}, want: exitOK, contains: "backend"},
-		{name: "an unknown subcommand names the valid set", args: []string{"serve"}, want: exitUsage, contains: "valid subcommands are: start, stop, status, router, validate, bench, backup, list, new, edit, docs, wired-limit, update"},
+		{name: "an unknown subcommand names the valid set", args: []string{"serve"}, want: exitUsage, contains: "valid subcommands are: start, stop, status, router, validate, bench, backup, remote, list, new, edit, docs, wired-limit, update"},
 		{name: "start needs an entry id", args: []string{"start"}, want: exitUsage, contains: "usage: cria start <id> [choice=option ...] [--wait]"},
 		{name: "start takes one entry id", args: []string{"start", "a", "b"}, want: exitUsage, contains: "one entry at a time (got a, b)"},
 		{name: "start refuses a flag it does not know", args: []string{"start", "qwen", "--now"}, want: exitUsage, contains: "unknown flag --now"},
@@ -480,6 +489,7 @@ func TestRouting(t *testing.T) {
 		{name: "stop refuses a flag it does not know", args: []string{"stop", "--all"}, want: exitUsage, contains: "unknown flag --all"},
 		{name: "status takes no arguments", args: []string{"status", "qwen"}, want: exitUsage, contains: "takes no arguments (got qwen)"},
 		{name: "status refuses a flag it does not know", args: []string{"status", "--yaml"}, want: exitUsage, contains: "unknown flag --yaml"},
+		{name: "remote refuses a verb it does not have", args: []string{"remote", "rotate"}, want: exitUsage, contains: "usage: cria remote [token]"},
 		{name: "new needs an entry id", args: []string{"new"}, want: exitUsage, contains: "usage: cria new <id> [--llama|--mlx|--vllm|--splash]"},
 		{name: "new takes one entry id", args: []string{"new", "a", "b"}, want: exitUsage, contains: "one entry at a time (got a, b)"},
 		{name: "new refuses both backends at once", args: []string{"new", "a", "--llama", "--mlx"}, want: exitUsage, contains: "name different backends"},

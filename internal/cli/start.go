@@ -258,15 +258,19 @@ func portRefusal(entry config.Entry, use serve.PortUse) string {
 // A validation refuses over the same processes for a second reason on top of the
 // busy port: a server cria has no record of is one it could never put back.
 func foreignRefusal(entry config.Entry, holders []serve.Holder) string {
-	var message strings.Builder
-	fmt.Fprintf(&message, "port %d is held by a process cria did not start:", entry.Port)
+	return fmt.Sprintf("port %d is held by a process cria did not start:%s\nstop that process, or give %s a port of its own in %s, and try again",
+		entry.Port, holderLines(holders), entry.ID, entry.Path)
+}
+
+// holderLines describes the processes on a port, one block each: the pid, what
+// it runs and where.
+func holderLines(holders []serve.Holder) string {
+	var lines strings.Builder
 	for _, holder := range holders {
-		fmt.Fprintf(&message, "\n  pid %d  %s", holder.PID, orUnknown(holder.Command, "command unreadable"))
-		fmt.Fprintf(&message, "\n          working directory %s", orUnknown(holder.WorkingDir, "unreadable"))
+		fmt.Fprintf(&lines, "\n  pid %d  %s", holder.PID, orUnknown(holder.Command, "command unreadable"))
+		fmt.Fprintf(&lines, "\n          working directory %s", orUnknown(holder.WorkingDir, "unreadable"))
 	}
-	fmt.Fprintf(&message, "\nstop that process, or give %s a port of its own in %s, and try again",
-		entry.ID, entry.Path)
-	return message.String()
+	return lines.String()
 }
 
 // orUnknown keeps a refusal readable when one of a holder's two details could
