@@ -147,10 +147,7 @@ func (m model) launch(entry config.Entry) tea.Cmd {
 
 // launchWith is that sequence under a selection the caller settled — the stored
 // picks for a start, a record's own picks for a replay (restartServer). The
-// sequence itself is docs/specs/SERVE.md's, in the order `cria start` asks it:
-// the tool gate before the port check — a host without llama-server has to hear
-// about llama-server, not about a busy port — and the port before anything is
-// spawned.
+// sequence itself is the one every face goes through (serve.StartEntry).
 func (m model) launchWith(entry config.Entry, selection config.Selection) tea.Cmd {
 	settings := m.settings()
 	check, servers := m.host.tools, m.host.servers
@@ -175,42 +172,24 @@ func (m model) picks(entry config.Entry) config.Selection {
 	return selection
 }
 
-// startEntry runs that sequence off the UI thread.
+// startEntry runs that sequence off the UI thread, and says what it was refused
+// over the way this frame answers it: a process cria did not start is the
+// modal's to describe, and a server of cria's is one keypress on something
+// already on screen.
 func startEntry(entry config.Entry, selection config.Selection, settings config.Settings, check func(config.Settings) tools.Report, servers servers) startedMsg {
-	// Already running comes first (docs/specs/SERVE.md): it costs a record
-	// read, where the gates behind it exec programs — pressing ⏎ on the server
-	// that is already up must answer instantly and run nothing.
-	if held, running, err := servers.Running(entry.ID); err != nil {
+	record, err := serve.StartEntry(servers, entry, selection, func() tools.Report { return check(settings) })
+	var refused *serve.StartRefusal
+	switch {
+	case err == nil:
+		return startedMsg{entry: entry, record: record}
+	case !errors.As(err, &refused):
 		return startedMsg{entry: entry, err: err}
-	} else if running {
-		return startedMsg{entry: entry, err: managedRefusal(entry, held)}
+	case len(refused.Use.Holders) > 0:
+		return startedMsg{entry: entry, holders: refused.Use.Holders}
+	case refused.Use.Managed != nil:
+		return startedMsg{entry: entry, err: managedRefusal(entry, *refused.Use.Managed)}
 	}
-
-	served, err := engine.For(entry.Backend)
-	if err != nil {
-		return startedMsg{entry: entry, err: err}
-	}
-	report := check(settings)
-	if _, err := engine.LaunchTool(served, report); err != nil {
-		return startedMsg{entry: entry, err: err}
-	}
-
-	use, err := servers.PortUse(entry.Port)
-	if err != nil {
-		return startedMsg{entry: entry, err: err}
-	}
-	if held := use.Managed; held != nil {
-		return startedMsg{entry: entry, err: managedRefusal(entry, *held)}
-	}
-	if len(use.Holders) > 0 {
-		return startedMsg{entry: entry, holders: use.Holders}
-	}
-
-	record, err := servers.Start(entry, selection, report)
-	if err != nil {
-		return startedMsg{entry: entry, err: err}
-	}
-	return startedMsg{entry: entry, record: record}
+	return startedMsg{entry: entry, err: refused}
 }
 
 // startRouter is ⏎ in the router's view while nothing is routing: start this
