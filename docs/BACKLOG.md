@@ -326,14 +326,6 @@ Group entries under headings as themes emerge.
 
 ## Reach
 
-- **`cria remote` across a logout, live.** The listener, its four requests and its
-  launchd agent ran on a serving host on 2026-12-22: status and entries from
-  another machine, every refusal, a stop and a start back to back, an interrupt
-  during a start, the agent's install, restart and uninstall, each with the
-  model server keeping its pid. One check is left, and it needs a person at the
-  screen: log out and in, and see the listener answer again and a server started
-  through it keep its pid — launchd's manual settles a stop of the agent, not a
-  logout. (noted 2026-12-22.) Remove when it has been run.
 - **Remote-host backend.** One TUI driving other hosts over SSH instead of copying
   the binary per host. Revisit trigger: cria runs on 3+ machines and per-host SSH
   sessions become a felt daily friction. (ruled 2026-08-18: v1 is single-host; keep
