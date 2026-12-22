@@ -89,6 +89,17 @@ func ResolveUnder(entry Entry, selection Selection, engineArgs []string) (Launch
 	return launch, nil
 }
 
+// PickError is a selection an entry cannot be launched under: a pick naming no
+// choice or option of it, or a choice nothing was picked for. It names what
+// could have been picked.
+type PickError struct{ reason string }
+
+func (e *PickError) Error() string { return e.reason }
+
+func pickErrorf(format string, args ...any) *PickError {
+	return &PickError{fmt.Sprintf(format, args...)}
+}
+
 // refuseUnknownPicks answers a selection naming something the entry does not
 // have. It runs before any pick is read so that a misspelled choice is reported
 // as the misspelling it is: read in file order first, the same selection would
@@ -109,10 +120,10 @@ func refuseUnknownPicks(entry Entry, selection Selection) error {
 	slices.Sort(unknown)
 
 	if len(entry.Choices) == 0 {
-		return fmt.Errorf("entry %s has no choices, so there is nothing to pick; drop %s from the selection",
+		return pickErrorf("entry %s has no choices, so there is nothing to pick; drop %s from the selection",
 			entry.ID, strings.Join(unknown, ", "))
 	}
-	return fmt.Errorf("entry %s has no choice named %q; its choices are: %s",
+	return pickErrorf("entry %s has no choice named %q; its choices are: %s",
 		entry.ID, unknown[0], entry.choiceNames())
 }
 
@@ -120,7 +131,7 @@ func refuseUnknownPicks(entry Entry, selection Selection) error {
 func pickedOption(entry Entry, choice Choice, selection Selection) (ChoiceOption, error) {
 	name, picked := selection[choice.Name]
 	if !picked {
-		return ChoiceOption{}, fmt.Errorf("entry %s: nothing picked for choice %q; its options are: %s",
+		return ChoiceOption{}, pickErrorf("entry %s: nothing picked for choice %q; its options are: %s",
 			entry.ID, choice.Name, choice.optionNames())
 	}
 	for _, option := range choice.Options {
@@ -128,7 +139,7 @@ func pickedOption(entry Entry, choice Choice, selection Selection) (ChoiceOption
 			return option, nil
 		}
 	}
-	return ChoiceOption{}, fmt.Errorf("entry %s: choice %q has no option named %q; its options are: %s",
+	return ChoiceOption{}, pickErrorf("entry %s: choice %q has no option named %q; its options are: %s",
 		entry.ID, choice.Name, name, choice.optionNames())
 }
 

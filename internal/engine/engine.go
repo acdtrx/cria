@@ -158,6 +158,13 @@ func Programs() []tools.Name {
 	return programs
 }
 
+// ToolError is a program cria may not launch with, carrying the check's verdict.
+type ToolError struct{ Tool tools.Tool }
+
+func (e *ToolError) Error() string {
+	return fmt.Sprintf("%s is %s, which disables %s; %s", e.Tool.Name, e.Tool.Status, e.Tool.Disables, e.Tool.Fix)
+}
+
 // LaunchTool is the start gate: an entry can only be launched by a tool the host
 // has and cria may use (docs/specs/TOOLS.md). The refusal carries the tool's own
 // verdict — what its state disables and the one action that clears it — because
@@ -176,7 +183,7 @@ func LaunchTool(engine Engine, report tools.Report) (tools.Tool, error) {
 		return tools.Tool{}, nil
 	}
 	if !tool.Usable() {
-		return tools.Tool{}, fmt.Errorf("%s is %s, which disables %s; %s", tool.Name, tool.Status, tool.Disables, tool.Fix)
+		return tools.Tool{}, &ToolError{Tool: tool}
 	}
 	return tool, nil
 }
