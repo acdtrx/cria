@@ -996,6 +996,21 @@ func TestAnEntryMayNotDeclareTheRouter(t *testing.T) {
 	}
 }
 
+// A key given a value of the wrong type is refused in the file's own words for
+// it, dates and times included.
+func TestAWrongTypeIsNamedAsTOMLNamesIt(t *testing.T) {
+	for value, want := range map[string]string{
+		`"8080"`: "string", "8080.5": "float", "true": "boolean", "[8080]": "array", "{ a = 1 }": "table",
+		"2026-12-22T18:04:11Z": "datetime", "2026-12-22T18:04:11": "local datetime",
+		"2026-12-22": "local date", "18:04:11": "local time",
+	} {
+		_, err := loadOne(t, "", "backend = \"llama\"\nrepo = \"org/name\"\nport = "+value+"\n")
+		if want := `key "port": want integer, got ` + want; err == nil || err.Error() != want {
+			t.Errorf("port = %s was refused with %v, want %s", value, err, want)
+		}
+	}
+}
+
 func TestKindNames(t *testing.T) {
 	tests := []struct {
 		kind kind

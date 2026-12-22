@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 // kind classifies a config key's TOML type. It decides what the parser must find
@@ -620,6 +622,12 @@ func tomlType(value any) string {
 		return "table"
 	case time.Time:
 		return "datetime"
+	case toml.LocalDateTime:
+		return "local datetime"
+	case toml.LocalDate:
+		return "local date"
+	case toml.LocalTime:
+		return "local time"
 	default:
 		return fmt.Sprintf("%T", value)
 	}
