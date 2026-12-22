@@ -200,8 +200,8 @@ func TestRemoteRefusesATokenFileThatIsNotOne(t *testing.T) {
 }
 
 // The whole command, as a process: it generates the token and says where, never
-// what; answers a status for a server that runs on this host; and ends on
-// SIGTERM with exit code 0, leaving that server running.
+// what; answers a status for a server that runs on this host; starts one of its
+// own; and ends on SIGTERM with exit code 0, leaving both running.
 func TestSIGTERMEndsTheListenerAndNoServer(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts real processes")
@@ -217,15 +217,17 @@ func TestSIGTERMEndsTheListenerAndNoServer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	put(filepath.Join(home, ".config", "cria", "config.toml"), fmt.Sprintf("[remote]\nport = %d\nhost = \"127.0.0.1\"\n", port), 0o644)
+	program := filepath.Join(home, "llama-server")
+	put(program, "#!/bin/sh\ncase \"$1\" in --version) echo 'version: 9000 (abc)'; exit;; --help) exit;; esac\nsleep 60\nexit 1\n", 0o755)
+	configRoot := filepath.Join(home, ".config", "cria")
+	put(filepath.Join(configRoot, "config.toml"), fmt.Sprintf("[remote]\nport = %d\nhost = \"127.0.0.1\"\n[tools]\nllama_server = %q\n", port, program), 0o644)
+	put(filepath.Join(configRoot, "models", "second.toml"), fmt.Sprintf("backend = \"llama\"\nrepo = \"org/Model-GGUF\"\nquant = \"Q8_0\"\nhost = \"127.0.0.1\"\nport = %d\n", freePort(t)), 0o644)
 
 	// The model is whole in this host's cache, so nothing asks the Hub about it.
 	repo := filepath.Join(hub, "models--org--Model-GGUF")
 	put(filepath.Join(repo, "refs", "main"), "abc", 0o644)
 	put(filepath.Join(repo, "snapshots", "abc", "Model-Q8_0.gguf"), "weights", 0o644)
 
-	program := filepath.Join(home, "llama-server")
-	put(program, "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'version: 9000 (abc)'; exit; fi\nsleep 60\nexit 1\n", 0o755)
 	stateRoot := filepath.Join(home, ".local", "state", "cria")
 	manager := serve.New(stateRoot, procs.System{})
 	record, err := manager.Start(
@@ -271,23 +273,27 @@ func TestSIGTERMEndsTheListenerAndNoServer(t *testing.T) {
 	token := strings.TrimSpace(string(data))
 
 	client := &http.Client{Timeout: 20 * time.Second}
-	ask := func(authorization string) (int, map[string]any) {
+	send := func(method, path, body, authorization string) (int, map[string]any) {
 		t.Helper()
-		request, err := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/v1/status", port), nil)
+		request, err := http.NewRequest(method, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
 		request.Header.Set("Authorization", authorization)
 		response, err := client.Do(request)
 		if err != nil {
-			t.Fatalf("asking for the status: %v", err)
+			t.Fatalf("%s %s: %v", method, path, err)
 		}
 		defer response.Body.Close()
 		var document map[string]any
 		if err := json.NewDecoder(response.Body).Decode(&document); err != nil {
-			t.Fatalf("the status is not JSON: %v", err)
+			t.Fatalf("%s %s answered no document: %v", method, path, err)
 		}
 		return response.StatusCode, document
+	}
+	ask := func(authorization string) (int, map[string]any) {
+		t.Helper()
+		return send(http.MethodGet, "/v1/status", "", authorization)
 	}
 	if status, _ := ask("Bearer wrong"); status != http.StatusUnauthorized {
 		t.Errorf("a wrong token was answered %d, want 401", status)
@@ -300,6 +306,15 @@ func TestSIGTERMEndsTheListenerAndNoServer(t *testing.T) {
 	if server["entry"] != "model" || server["phase"] != "starting" || server["backend_version"] != "version: 9000 (abc)" || server["pid"] != float64(record.PID) {
 		t.Errorf("the status reports %v, want the running server, starting, with its version", server)
 	}
+
+	if status, answered := send(http.MethodPost, "/v1/start", `{"id":"second"}`, "Bearer "+token); status != http.StatusOK || answered["entry"] != "second" {
+		t.Fatalf("the start was answered %d %v", status, answered)
+	}
+	second, running, err := manager.Running("second")
+	if err != nil || !running {
+		t.Fatalf("the started server runs=%v (%v), want it running", running, err)
+	}
+	t.Cleanup(func() { _ = manager.Kill(second.Record) })
 
 	if err := listener.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatalf("signalling the listener: %v", err)
@@ -314,7 +329,9 @@ func TestSIGTERMEndsTheListenerAndNoServer(t *testing.T) {
 	if said := started + string(rest) + complaints.String(); strings.Contains(said, token) {
 		t.Error("the listener wrote its token")
 	}
-	if live, err := manager.Live(record); err != nil || !live {
-		t.Errorf("after the listener ended the server is live=%v (%v), want it running", live, err)
+	for _, record := range []serve.Record{record, second.Record} {
+		if live, err := manager.Live(record); err != nil || !live {
+			t.Errorf("after the listener ended %s is live=%v (%v), want it running", record.EntryID, live, err)
+		}
 	}
 }
