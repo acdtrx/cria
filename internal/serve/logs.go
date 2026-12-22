@@ -11,6 +11,11 @@ import (
 	"time"
 )
 
+// logTailBytes is how far back a tail reaches for its lines. Nothing in a
+// server's log wraps anywhere near this, so it is the last few hundred lines
+// with margin, and a gigabyte log costs one seek.
+const logTailBytes = 256 * 1024
+
 // logPath names the file one launch of an entry writes to. Everything the server
 // prints lands there raw and is never parsed — the tail is what a person reads
 // when a server dies (docs/cria.md, principle 6).
@@ -114,4 +119,49 @@ func launchStamp(name, entryID string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return at, true
+}
+
+// LogTail reads the last count lines of a server's log, raw: what a face shows
+// when a server died, never a source of facts (docs/cria.md, principle 6).
+//
+// The read starts at most logTailBytes from the end, so following a log costs
+// the same whatever it has grown to, and the first line of that window is
+// dropped when the window began mid-line — half a line is not something a server
+// printed.
+func LogTail(path string, count int) ([]string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+
+	at, size := int64(0), info.Size()
+	if size > logTailBytes {
+		at = size - logTailBytes
+	}
+	data := make([]byte, size-at)
+	read, err := file.ReadAt(data, at)
+	// A short read is what a file being appended to while it is read looks like;
+	// what came back is still what the server printed.
+	if err != nil && read == 0 {
+		return nil, err
+	}
+
+	printed := strings.TrimRight(string(data[:read]), "\n")
+	if printed == "" {
+		return nil, nil
+	}
+	lines := strings.Split(printed, "\n")
+	if at > 0 && len(lines) > 0 {
+		lines = lines[1:]
+	}
+	if len(lines) > count {
+		lines = lines[len(lines)-count:]
+	}
+	return lines, nil
 }

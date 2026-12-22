@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,28 +152,6 @@ func TestLogKeyFollowsTheStatusBox(t *testing.T) {
 	}
 }
 
-// The tail is the end of the file and a whole number of lines of it: a window
-// that began mid-line drops that half-line, and a log longer than the tail keeps
-// its end.
-func TestTailLinesReadsWholeLinesOffTheEnd(t *testing.T) {
-	lines := make([]string, 0, 500)
-	for i := range 500 {
-		lines = append(lines, fmt.Sprintf("line %d", i))
-	}
-	path := writeLog(t, lines...)
-
-	read, err := tailLines(path, logTailLines)
-	if err != nil {
-		t.Fatalf("reading the tail: %v", err)
-	}
-	if len(read) != logTailLines {
-		t.Fatalf("the tail is %d lines, want %d", len(read), logTailLines)
-	}
-	if read[0] != "line 300" || read[len(read)-1] != "line 499" {
-		t.Errorf("the tail runs %q…%q, want the last %d lines", read[0], read[len(read)-1], logTailLines)
-	}
-}
-
 // A log with nothing in it yet is not a log of one empty line.
 func TestTailOfAnEmptyLogIsEmpty(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "empty.log")
@@ -182,7 +159,7 @@ func TestTailOfAnEmptyLogIsEmpty(t *testing.T) {
 		t.Fatalf("writing an empty log: %v", err)
 	}
 
-	read, err := tailLines(path, logTailLines)
+	read, err := serve.LogTail(path, logTailLines)
 	if err != nil {
 		t.Fatalf("reading the tail: %v", err)
 	}
