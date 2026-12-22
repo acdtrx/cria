@@ -88,8 +88,8 @@ In practice, adding a model is one prompt to your coding agent:
 ## From another machine
 
 `cria remote` listens on the LAN so that a program on another machine can ask this
-host, over HTTP, what it is serving and what it could serve. It runs in the
-foreground, on the port you give it:
+host, over HTTP, what it is serving and what it could serve, and start and stop its
+models. It runs in the foreground, on the port you give it:
 
 ```toml
 # ~/.config/cria/config.toml
@@ -104,10 +104,16 @@ cria remote token             # prints the token every request has to carry
 # from the other machine
 curl -H "Authorization: Bearer $TOKEN" http://host.local:8070/v1/status
 curl -H "Authorization: Bearer $TOKEN" http://host.local:8070/v1/entries
+curl -H "Authorization: Bearer $TOKEN" -d '{"id": "qwen3-30b"}' http://host.local:8070/v1/start
+curl -H "Authorization: Bearer $TOKEN" -d '{"id": "qwen3-30b"}' http://host.local:8070/v1/stop
 ```
 
-It is plain HTTP, meant for a network you trust. The documents it answers with are in
-[docs/specs/REMOTE.md](docs/specs/REMOTE.md).
+A start answers once the server is spawned, and status says when it is running. It
+never downloads: a model that is not in the cache is refused, and so is a port that is
+taken.
+
+It is plain HTTP, meant for a network you trust. The requests, the documents and the
+refusals are in [docs/specs/REMOTE.md](docs/specs/REMOTE.md).
 
 ## What it deliberately is not
 

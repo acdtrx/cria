@@ -17,7 +17,9 @@
   stops none.
 - **No daemon** (`docs/cria.md`, principle 3). cria spawns servers detached, in their
   own session: cria may exit at any moment, and the next invocation re-attaches by
-  reading its state records back. Closing the TUI stops nothing.
+  reading its state records back. Closing the TUI stops nothing. A cria that stays —
+  the TUI, the listener — collects the servers it spawned as they die, so none lingers
+  in the process table, and keeps nothing of how they ended.
 - The host provides `llama-server`, `mlx_lm.server`, `vllm`, `splash` and `hf`. cria detects them,
   reports what a missing or unfit one disables, and installs nothing.
 
@@ -152,9 +154,9 @@ tree the tools write.
 | `internal/hubcache` | the cache walk, true blob-deduped sizes, entry presence, and the delete plans — carried out by cria, or by `hf cache rm` where hf's shared blob store holds the bytes (`specs/CACHE.md`) | `Read(root)`, `Plan*`/`Execute` | `config`, `engine` |
 | `internal/hubapi` | what a model comes to when complete, and the HF token | `New()`, `Token()` | `config`, `engine`, `hubcache` |
 | `internal/backup` | the backup folder: whether it is usable, what its manifests say, which copies count, and how a copy matches a cached unit; and the one job that writes it or restores from it — its request, its record and lock, the copy, read-back and manifest writes, and a restore's write into the cache in the layout the walk reads (`specs/BACKUP.md`) | `Read(ctx, dir, cacheRoot, disk)`, `ReadRepo`, `Check`, `Jobs` (`Start`, `Status`, `Stop`, `PlanDelete`, `Delete`), `Runner.Run`, `ResolveBackup`, `ResolveAll`, `ResolveRestore` | `config`, `engine`, `format`, `hubcache` |
-| `internal/serve` | a managed server's life: compose, spawn detached, record, observe, stop (`specs/SERVE.md`) | `New(root, host)` | `config`, `tools`, `engine`, `procs`, `picks`, `hubcache`, `hubapi` |
+| `internal/serve` | a managed server's life: compose, spawn detached, record, observe, stop, and the one start sequence every face goes through (`specs/SERVE.md`) | `New(root, host)`, `StartEntry` | `config`, `tools`, `engine`, `procs`, `picks`, `hubcache`, `hubapi` |
 | `internal/statusdoc` | the servers and the router as one JSON document: what `cria status --json` prints and `cria remote` answers with, plus its own keys (`specs/SERVE.md`) | `Of`, `ServerOf`, `RouterOf`, `ObserveRouter` | `serve` |
-| `internal/remote` | the listener: the token, the requests, the refusals and the documents they answer with (`specs/REMOTE.md`) | `ReadToken(root)`, `Handler(host)`, `Serve(ctx, socket, handler)` | `config`, `picks`, `serve`, `hubcache`, `statusdoc` |
+| `internal/remote` | the listener: the token, the requests, the refusals and the documents they answer with (`specs/REMOTE.md`) | `ReadToken(root)`, `Handler(host)`, `Serve(ctx, socket, handler)` | `config`, `tools`, `engine`, `picks`, `serve`, `hubcache`, `statusdoc` |
 | `internal/cli` | parsing, ordering and output for the subcommands (`specs/CLI.md`) | `Dispatch(args, version, tui)` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `statusdoc`, `remote`, `hubcache`, `backup`, `format` |
 | `internal/tui` | the program frame and its screens (`specs/TUI.md`) | `Run()` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `hubcache`, `backup`, `format` |
 
@@ -206,6 +208,8 @@ graph BT
     statusdoc --> serve
 
     remote --> config
+    remote --> tools
+    remote --> engine
     remote --> picks
     remote --> serve
     remote --> hubcache
@@ -339,6 +343,14 @@ over one walk of the cache; an entries read loads the config tree, the picks and
 cache. Nothing is kept between two requests but what `serve` remembers of which
 servers answered green, so the document is the host as it is when it was asked. Each
 question is bounded where it is asked, which is what bounds the answer.
+
+**A change asked of `cria remote` → the lifecycle, one at a time.** A start loads the
+tree, the picks and the cache as `cria start` does and goes through the same
+`serve.StartEntry`, whose typed refusals become the contract's codes; its one condition
+more is that the model is whole in the cache, so the listener never causes a download.
+A stop reads the records alone. The two take turns, in the order they arrived, while
+reads are answered beside them; one whose client leaves before its turn is dropped, and
+the one in hand always finishes.
 
 **Server logs flow one way: to whoever is reading.** They are tailed raw — on the
 TUI's log screen, and as a crashed server's last lines in a remote status — and never
