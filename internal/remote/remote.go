@@ -95,6 +95,7 @@ type listener struct {
 	log          *log.Logger
 	answerWithin time.Duration
 	turn         chan struct{} // held by the one changing request in hand
+	waiting      func()        // told of each changing request that has to wait for its turn
 }
 
 // answerer works out one request's document.
@@ -113,6 +114,7 @@ func Handler(host Host) http.Handler {
 		log:          log.New(host.Out, "", 0),
 		answerWithin: answerWithin,
 		turn:         make(chan struct{}, 1),
+		waiting:      func() {},
 	}
 }
 

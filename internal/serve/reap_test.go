@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"net"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -10,6 +11,17 @@ import (
 	"cria/internal/procs"
 	"cria/internal/tools"
 )
+
+// freePort is a port nothing listens on.
+func freePort(t *testing.T) int {
+	t.Helper()
+	socket, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("finding a free port: %v", err)
+	}
+	defer socket.Close()
+	return socket.Addr().(*net.TCPAddr).Port
+}
 
 // A server that dies while the cria that spawned it lives on leaves no row
 // behind in the process table, however it died, and reads as exited.
@@ -21,7 +33,7 @@ func TestADeadServerLeavesNoRowUnderALivingCria(t *testing.T) {
 	program(t, path, `if [ "$1" = --version ]; then echo 1; exit; fi; sleep 0.3; exit 3`)
 	manager := New(t.TempDir(), procs.System{})
 	entry := llamaEntry()
-	entry.Port = 18098
+	entry.Port = freePort(t)
 
 	record, err := manager.Start(entry, nil, tools.Report{LlamaServer: tools.Tool{Name: tools.LlamaServer, Status: tools.StatusFound, Path: path}})
 	if err != nil {

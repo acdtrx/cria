@@ -100,9 +100,15 @@ var errDropped = refusal{refused, "the request was dropped before its turn came,
 func (l *listener) inTurn(ctx context.Context, act func() (any, error)) (any, error) {
 	select {
 	case l.turn <- struct{}{}:
-		defer func() { <-l.turn }()
-	case <-ctx.Done():
+	default:
+		l.waiting()
+		select {
+		case l.turn <- struct{}{}:
+		case <-ctx.Done():
+			return nil, errDropped
+		}
 	}
+	defer func() { <-l.turn }()
 	if ctx.Err() != nil {
 		return nil, errDropped
 	}

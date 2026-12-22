@@ -509,7 +509,7 @@ func TestAStartWaitsForTheStopInHand(t *testing.T) {
 		defer inHand.Add(-1)
 		return launched(entry, selection)
 	}
-	handler, arrived := arrivals(h)
+	handler, queued := queueing(h)
 	address, end := serving(t, handler)
 	defer end()
 
@@ -523,8 +523,7 @@ func TestAStartWaitsForTheStopInHand(t *testing.T) {
 	<-stopping
 	asking.Go(func() { ask("/v1/start", `{"id":"qwen"}`) })
 
-	<-arrived
-	time.Sleep(50 * time.Millisecond)
+	<-queued
 	if status, _ := over(t, address, http.MethodGet, "/v1/status", ""); status != http.StatusOK {
 		t.Errorf("a status asked meanwhile answered %d", status)
 	}
@@ -578,15 +577,11 @@ func blocked(t *testing.T) (h *testHost, lifecycle *driven, stopping, release ch
 	return h, lifecycle, stopping, release
 }
 
-// arrivals is the host's listener, telling when a start has reached it.
-func arrivals(h *testHost) (http.Handler, chan struct{}) {
-	handler, arrived := Handler(h.Host), make(chan struct{}, 1)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/start" {
-			arrived <- struct{}{}
-		}
-		handler.ServeHTTP(w, r)
-	}), arrived
+// queueing is the host's listener, telling of each request that waits its turn.
+func queueing(h *testHost) (http.Handler, chan struct{}) {
+	handler, queued := Handler(h.Host).(*listener), make(chan struct{}, 1)
+	handler.waiting = func() { queued <- struct{}{} }
+	return handler, queued
 }
 
 // eventually waits for what another goroutine is about to make true.
@@ -603,7 +598,7 @@ func eventually(t *testing.T, what string, holds func() bool) {
 // later; one that gave up on the request in hand does not cut it off.
 func TestAWaitingRequestWhoseClientHasGoneIsDropped(t *testing.T) {
 	h, lifecycle, stopping, release := blocked(t)
-	handler, arrived := arrivals(h)
+	handler, queued := queueing(h)
 	address, end := serving(t, handler)
 	defer end()
 
@@ -625,8 +620,7 @@ func TestAWaitingRequestWhoseClientHasGoneIsDropped(t *testing.T) {
 	leaveStop, leftStop := give("/v1/stop", `{"id":"gemma"}`)
 	<-stopping
 	leaveStart, leftStart := give("/v1/start", `{"id":"qwen"}`)
-	<-arrived
-	time.Sleep(50 * time.Millisecond) // for its body to be read, and its turn to be waited for
+	<-queued
 	leaveStart()
 	leaveStop()
 	<-leftStart
@@ -645,7 +639,8 @@ func TestAWaitingRequestWhoseClientHasGoneIsDropped(t *testing.T) {
 // having gone.
 func TestAWaitOutlastsTheTimeToSendARequest(t *testing.T) {
 	h, _, stopping, release := blocked(t)
-	server := httptest.NewUnstartedServer(Handler(h.Host))
+	handler, queued := queueing(h)
+	server := httptest.NewUnstartedServer(handler)
 	server.Config.ReadTimeout = 100 * time.Millisecond
 	server.Start()
 	defer server.Close()
@@ -659,7 +654,8 @@ func TestAWaitOutlastsTheTimeToSendARequest(t *testing.T) {
 			t.Errorf("the start that waited answered %d %v, want it started", status, answered)
 		}
 	})
-	time.Sleep(400 * time.Millisecond)
+	<-queued
+	time.Sleep(4 * server.Config.ReadTimeout) // the wait this test is about
 	close(release)
 	asking.Wait()
 }
@@ -667,7 +663,7 @@ func TestAWaitOutlastsTheTimeToSendARequest(t *testing.T) {
 // Told to stop, the listener finishes the request in hand and begins no other.
 func TestAListenerToldToStopBeginsNothingElse(t *testing.T) {
 	h, lifecycle, stopping, release := blocked(t)
-	handler, arrived := arrivals(h)
+	handler, queued := queueing(h)
 	address, end := serving(t, handler)
 
 	var asking sync.WaitGroup
@@ -682,8 +678,7 @@ func TestAListenerToldToStopBeginsNothingElse(t *testing.T) {
 			t.Errorf("the start that waited answered %d %v, want it refused", status, answered)
 		}
 	})
-	<-arrived
-	time.Sleep(50 * time.Millisecond)
+	<-queued
 
 	ended := make(chan struct{})
 	go func() { defer close(ended); end() }()
