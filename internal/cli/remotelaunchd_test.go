@@ -5,8 +5,10 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,17 +16,31 @@ import (
 	"cria/internal/remote"
 )
 
+// The paths the agent is made of hold what XML has to escape, and the shell holds
+// a secret that is no business of a file's.
+const (
+	agentHome   = "/Users/u&<v>"
+	agentBinary = agentHome + "/R&D <bin>/cria"
+	agentOutput = agentHome + "/.local/state/cria/remote/remote.log"
+	shellToken  = "hf_a_token_that_stays_in_the_shell"
+)
+
 // launchdApp is `cria remote launchd` on a Mac with the test's own home and
 // environment.
 func launchdApp(t *testing.T, env map[string]string) (int, string, string) {
 	t.Helper()
-	t.Setenv("HOME", "/Users/u")
-	for _, name := range agentEnvironment {
+	t.Setenv("HOME", agentHome)
+	t.Setenv("HF_TOKEN", shellToken)
+	for _, name := range []string{"PATH", "HF_HOME", "HF_HUB_CACHE", "XDG_CACHE_HOME"} {
 		t.Setenv(name, env[name])
 	}
 	app, out, errOut := newTestApp(testTree(), &fakeServers{})
-	app.stateRoot = func() (string, error) { return "/Users/u/.local/state/cria", nil }
+	app.stateRoot = func() (string, error) { return agentHome + "/.local/state/cria", nil }
+	app.executable = func() (string, error) { return agentBinary, nil }
 	code := app.run([]string{"remote", "launchd"}, "9.9.9-test")
+	if strings.Contains(out.String()+errOut.String(), shellToken) {
+		t.Error("the shell's HF_TOKEN was printed")
+	}
 	return code, out.String(), errOut.String()
 }
 
@@ -148,11 +164,11 @@ func TestRemoteLaunchdPrintsTheAgent(t *testing.T) {
 			}
 			want := map[string]any{
 				"Label":                "local.cria-remote",
-				"ProgramArguments":     []any{"/Users/u/.local/bin/cria", "remote"},
+				"ProgramArguments":     []any{agentBinary, "remote"},
 				"EnvironmentVariables": environment,
-				"WorkingDirectory":     "/Users/u",
-				"StandardOutPath":      "/Users/u/.local/state/cria/remote/remote.log",
-				"StandardErrorPath":    "/Users/u/.local/state/cria/remote/remote.log",
+				"WorkingDirectory":     agentHome,
+				"StandardOutPath":      agentOutput,
+				"StandardErrorPath":    agentOutput,
 				"RunAtLoad":            true,
 				"KeepAlive":            true,
 				"ExitTimeOut":          int(remote.FinishWithin.Seconds()),
@@ -191,11 +207,11 @@ func TestRemoteLaunchdSaysTheStepsOnStderr(t *testing.T) {
 	_, plist, help := launchdApp(t, map[string]string{"PATH": "/usr/bin"})
 
 	for _, step := range []string{
-		`mkdir -p ~/Library/LaunchAgents "/Users/u/.local/state/cria/remote"`,
+		`mkdir -p ~/Library/LaunchAgents "` + filepath.Dir(agentOutput) + `"`,
 		"cria remote launchd > ~/Library/LaunchAgents/local.cria-remote.plist",
 		"launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.cria-remote.plist",
 		"launchctl print gui/$(id -u)/local.cria-remote",
-		"\n  /Users/u/.local/state/cria/remote/remote.log\n",
+		"\n  " + agentOutput + "\n",
 		"HF_TOKEN is not in it", "hf auth login",
 		"PATH, HF_HOME, HF_HUB_CACHE and\nXDG_CACHE_HOME",
 		"starts at login and not at boot", "automatic login",
@@ -251,5 +267,55 @@ func TestRemoteLaunchdRefusesAValueAPlistCannotCarry(t *testing.T) {
 	app.executable = func() (string, error) { return "/a\x1bb/cria", nil }
 	if code := app.run([]string{"remote", "launchd"}, "9.9.9-test"); code != exitFailure || out.Len() != 0 || !strings.Contains(errOut.String(), "this binary's path holds") {
 		t.Errorf("a binary with an ESC in its path exited %d, printing %q and %q, want it refused", code, out, errOut)
+	}
+}
+
+// The real wiring, through Dispatch in a process of its own under a temporary
+// home: on a Mac the agent runs the file this process was started from, its
+// symlink resolved, and anywhere else the platform is refused by name.
+func TestRemoteLaunchdOverTheRealHost(t *testing.T) {
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if binary, err = filepath.EvalSymlinks(binary); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	link := filepath.Join(home, "linked-cria")
+	if err := os.Symlink(binary, link); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(link)
+	command.Env = append(os.Environ(), dispatchRole+"=remote launchd", "HOME="+home)
+	var plist, help strings.Builder
+	command.Stdout, command.Stderr = &plist, &help
+
+	err = command.Run()
+
+	if runtime.GOOS != "darwin" {
+		if command.ProcessState.ExitCode() != exitFailure || plist.Len() != 0 || !strings.Contains(help.String(), runtime.GOOS) {
+			t.Errorf("it ended with %v, printing %q and %q, want 1 and the platform", err, &plist, &help)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("it ended with %v; stderr: %s", err, &help)
+	}
+	agent := plistOf(t, plist.String()).(map[string]any)
+	if want := []any{binary, "remote"}; !reflect.DeepEqual(agent["ProgramArguments"], want) {
+		t.Errorf("the agent runs %q, want %q", agent["ProgramArguments"], want)
+	}
+	if want := filepath.Join(home, ".local", "state", "cria", "remote", "remote.log"); agent["StandardOutPath"] != want {
+		t.Errorf("the agent writes to %q, want %q", agent["StandardOutPath"], want)
+	}
+}
+
+// On a Mac a check that always passes behaves as the real one does, so what the
+// real app holds is compared with it outright.
+func TestTheRealAppAsksTheRealPlatform(t *testing.T) {
+	held := reflect.ValueOf(newApp(nil).launchd).Pointer()
+	if held != reflect.ValueOf(launchdHere).Pointer() {
+		t.Error("the real app does not ask launchdHere whether this host has a launchd")
 	}
 }

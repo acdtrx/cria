@@ -24,13 +24,13 @@ import (
 	"cria/internal/tools"
 )
 
-// listenerRole turns a re-exec of this test binary into `cria remote`, wired to
-// the real world under whatever HOME it was given.
-const listenerRole = "CRIA_CLI_LISTENER"
+// dispatchRole turns a re-exec of this test binary into the `cria` command line
+// it holds, wired to the real world under whatever HOME it was given.
+const dispatchRole = "CRIA_CLI_DISPATCH"
 
 func TestMain(m *testing.M) {
-	if os.Getenv(listenerRole) == "1" {
-		os.Exit(Dispatch([]string{"remote"}, "9.9.9-test", nil))
+	if line := os.Getenv(dispatchRole); line != "" {
+		os.Exit(Dispatch(strings.Fields(line), "9.9.9-test", nil))
 	}
 	os.Exit(m.Run())
 }
@@ -243,7 +243,7 @@ func TestSIGTERMEndsTheListenerAndNoServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	listener := exec.Command(binary)
-	listener.Env = append(os.Environ(), listenerRole+"=1", "HOME="+home, "HF_HUB_CACHE="+hub)
+	listener.Env = append(os.Environ(), dispatchRole+"=remote", "HOME="+home, "HF_HUB_CACHE="+hub)
 	var complaints strings.Builder
 	listener.Stderr = &complaints
 	stdout, err := listener.StdoutPipe()
