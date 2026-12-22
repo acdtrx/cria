@@ -76,8 +76,10 @@ says how to install each).
 
 ## HTTP
 
-- **`net/http`** only, as a client: server health checks, the router's API, and the
-  Hugging Face Hub API (repo file listings with sizes). cria serves no HTTP of its own.
+- **`net/http`** only. As a client: server health checks, the servers' own endpoints,
+  the router's API, and the Hugging Face Hub API (repo file listings with sizes). As a
+  server: `cria remote` alone (`docs/specs/REMOTE.md`), with no router or framework —
+  it has a handful of fixed paths.
 
 ## Build & lint
 

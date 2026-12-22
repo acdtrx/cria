@@ -85,6 +85,30 @@ In practice, adding a model is one prompt to your coding agent:
 > maker's recommended parameters for coding-agent use. Run `cria docs` to see
 > how entries work, then prove yours serves with `cria start <id> --wait`.
 
+## From another machine
+
+`cria remote` listens on the LAN so that a program on another machine can ask this
+host, over HTTP, what it is serving and what it could serve. It runs in the
+foreground, on the port you give it:
+
+```toml
+# ~/.config/cria/config.toml
+[remote]
+port = 8070
+```
+
+```sh
+cria remote                   # on the host; servers keep running when it ends
+cria remote token             # prints the token every request has to carry
+
+# from the other machine
+curl -H "Authorization: Bearer $TOKEN" http://host.local:8070/v1/status
+curl -H "Authorization: Bearer $TOKEN" http://host.local:8070/v1/entries
+```
+
+It is plain HTTP, meant for a network you trust. The documents it answers with are in
+[docs/specs/REMOTE.md](docs/specs/REMOTE.md).
+
 ## What it deliberately is not
 
 Not a daemon, not a proxy or auto-swapper, not a model registry, not a chat

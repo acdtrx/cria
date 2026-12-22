@@ -6,10 +6,15 @@
 
 ## Run shape
 
-- **A local tool with no listener of its own.** Bare `cria` opens the TUI; the
-  subcommands drive the same subsystems scriptably (`docs/specs/CLI.md`). `install.sh`
+- **A local tool with three faces over the same subsystems.** Bare `cria` opens the
+  TUI; the subcommands drive them scriptably (`docs/specs/CLI.md`); `cria remote`
+  answers a coordinator on the LAN over HTTP (`docs/specs/REMOTE.md`). `install.sh`
   puts the binary in `~/.local/bin`, and `cria update` replaces it (`AGENTS.md`,
   Deployability).
+- **It listens only where it was asked to.** `cria remote` is a foreground process on
+  the port `[remote]` names, and the one place cria takes a connection. It is a face,
+  not a daemon: it holds no serving state, no server needs it to run, and killing it
+  stops none.
 - **No daemon** (`docs/cria.md`, principle 3). cria spawns servers detached, in their
   own session: cria may exit at any moment, and the next invocation re-attaches by
   reading its state records back. Closing the TUI stops nothing.
@@ -24,7 +29,7 @@ the backup view's delete, and reads the hub cache, which it does not own:
 | tree | who writes it | what is in it |
 | --- | --- | --- |
 | `~/.config/cria/` | people and coding agents; cria creates the root, `models/` and `AGENTS.md` when missing | `config.toml`, one `models/<id>.toml` per launchable entry, one `engines/<engine>.toml` per engine |
-| `~/.local/state/cria/` | cria alone | `servers/<id>.json` state records, `logs/<id>-<stamp>.log` (newest `logs_kept` per entry, default 3), `choices.json` picks, `engines/<engine>/` for state that belongs to an engine rather than an entry, `ui.json` UI memory, `backup/` for the one backup job: `job.json` its record, `job.lock` held for as long as it runs — and held shared by a delete from the backup while it writes — `delete.lock` held by that delete, `job.log` what it wrote to stderr |
+| `~/.local/state/cria/` | cria alone | `servers/<id>.json` state records, `logs/<id>-<stamp>.log` (newest `logs_kept` per entry, default 3), `choices.json` picks, `engines/<engine>/` for state that belongs to an engine rather than an entry, `ui.json` UI memory, `backup/` for the one backup job: `job.json` its record, `job.lock` held for as long as it runs — and held shared by a delete from the backup while it writes — `delete.lock` held by that delete, `job.log` what it wrote to stderr; `remote/token` what a request to `cria remote` has to carry, mode 0600 |
 | `~/.cache/huggingface/hub/` | `hf` and the servers; cria only through a delete plan or a restore | every model byte on the host — the single source of truth |
 | the folder `backup_dir` names | cria's backup jobs, the backup view's delete, and the backup script it took over from; nothing reads it as a cache | one `models--<org>--<name>/` per repository: `manifest.json` and `manifest.json.prev`, a second copy of it, `files/<rev>/<path>`, `partial/` (`specs/BACKUP.md`) |
 
@@ -56,6 +61,7 @@ named can collide with it:
 ├── logs/<entry-id>-<stamp>.log      newest logs_kept per entry
 ├── choices.json                     the option picked on each entry's axes
 ├── ui.json                          the TUI's own memory
+├── remote/token                     this host's token for `cria remote`, mode 0600
 └── engines/router/                  the one engine that has state of its own
     ├── models.json                  which entries it holds, and under what
     ├── preset.ini                   composed at every start, never edited
@@ -91,7 +97,7 @@ tree the tools write.
   subsystem. A package's exported identifiers are its entry point, and the compiler
   rejects import cycles, so the lint only fences capabilities (CODING-RULES §7).
 - The graph is acyclic and layered: leaves that only read the world, then the lifecycle
-  over them, then the two faces. The "may import" column below is the intended fence;
+  over them, then the three faces. The "may import" column below is the intended fence;
   nothing checks it yet (`docs/BACKLOG.md`, Code against the rules).
 - **A subsystem is reached through its entry point and nothing else.** Composing
   two of them — where the config tree lives *and* where the cache lives — is the
@@ -147,7 +153,9 @@ tree the tools write.
 | `internal/hubapi` | what a model comes to when complete, and the HF token | `New()`, `Token()` | `config`, `engine`, `hubcache` |
 | `internal/backup` | the backup folder: whether it is usable, what its manifests say, which copies count, and how a copy matches a cached unit; and the one job that writes it or restores from it — its request, its record and lock, the copy, read-back and manifest writes, and a restore's write into the cache in the layout the walk reads (`specs/BACKUP.md`) | `Read(ctx, dir, cacheRoot, disk)`, `ReadRepo`, `Check`, `Jobs` (`Start`, `Status`, `Stop`, `PlanDelete`, `Delete`), `Runner.Run`, `ResolveBackup`, `ResolveAll`, `ResolveRestore` | `config`, `engine`, `format`, `hubcache` |
 | `internal/serve` | a managed server's life: compose, spawn detached, record, observe, stop (`specs/SERVE.md`) | `New(root, host)` | `config`, `tools`, `engine`, `procs`, `picks`, `hubcache`, `hubapi` |
-| `internal/cli` | parsing, ordering and output for the subcommands (`specs/CLI.md`) | `Dispatch(args, version, tui)` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `hubcache`, `backup`, `format` |
+| `internal/statusdoc` | the servers and the router as one JSON document: what `cria status --json` prints and `cria remote` answers with, plus its own keys (`specs/SERVE.md`) | `Of`, `ServerOf`, `RouterOf`, `ObserveRouter` | `serve` |
+| `internal/remote` | the listener: the token, the requests, the refusals and the documents they answer with (`specs/REMOTE.md`) | `ReadToken(root)`, `Handler(host)`, `Serve(ctx, socket, handler)` | `config`, `picks`, `serve`, `hubcache`, `statusdoc` |
+| `internal/cli` | parsing, ordering and output for the subcommands (`specs/CLI.md`) | `Dispatch(args, version, tui)` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `statusdoc`, `remote`, `hubcache`, `backup`, `format` |
 | `internal/tui` | the program frame and its screens (`specs/TUI.md`) | `Run()` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `hubcache`, `backup`, `format` |
 
 `serve` never imports `hubcache`'s delete side and `hubcache` never imports
@@ -166,6 +174,8 @@ graph BT
     hubapi[hubapi]
     backup[backup]
     serve[serve]
+    statusdoc[statusdoc]
+    remote[remote]
     cli[cli]
     tui[tui]
     main["main.go"]
@@ -193,7 +203,17 @@ graph BT
     serve --> hubcache
     serve --> hubapi
 
+    statusdoc --> serve
+
+    remote --> config
+    remote --> picks
+    remote --> serve
+    remote --> hubcache
+    remote --> statusdoc
+
     cli --> picks
+    cli --> statusdoc
+    cli --> remote
     cli --> serve
     cli --> config
     cli --> tools
@@ -312,13 +332,23 @@ reported rather than turned into an error. Which entries the router is *asked* t
 hold comes from the other direction entirely: cria's own store, composed against
 the config tree into the preset the router reads (`docs/specs/SERVE.md`).
 
-**Server logs flow one way: to the screen.** They are tailed raw and never parsed
-for data (`docs/cria.md`, principle 6).
+**A request to `cria remote` → one reading of the host.** The token is checked
+before anything else. A status then reads the state records and asks, side by side,
+each server for its phase, its slots and its model list and the router for its own,
+over one walk of the cache; an entries read loads the config tree, the picks and the
+cache. Nothing is kept between two requests but what `serve` remembers of which
+servers answered green, so the document is the host as it is when it was asked. Each
+question is bounded where it is asked, which is what bounds the answer.
+
+**Server logs flow one way: to whoever is reading.** They are tailed raw — on the
+TUI's log screen, and as a crashed server's last lines in a remote status — and never
+parsed for data (`docs/cria.md`, principle 6).
 
 Observation is a derivation, not a state machine: liveness, this moment's health
 probe, whether the server has answered green during this cria invocation, cache
 presence and whether a copy of the model is landing go in, one phase comes out.
-`cria status` takes one such observation; the TUI takes one per tick.
+`cria status` takes one such observation, the TUI one per tick, and `cria remote` one
+per status it is asked for. The servers of one listing are observed side by side.
 
 ```mermaid
 graph LR
