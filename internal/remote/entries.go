@@ -122,7 +122,7 @@ func entryOf(entry config.Entry, stored config.Selection, cache *hubcache.Cache)
 		Host:    entry.Host,
 		Port:    entry.Port,
 		Args:    orEmpty(entry.Args),
-		Client:  map[string]any{},
+		Client:  orEmptyTable(entry.Client),
 		Choices: make([]choiceDocument, 0, len(entry.Choices)),
 		Models:  models,
 	}
@@ -136,7 +136,7 @@ func entryOf(entry config.Entry, stored config.Selection, cache *hubcache.Cache)
 		}
 		for _, option := range choice.Options {
 			described.Options = append(described.Options, optionDocument{
-				Name: option.Name, Repo: option.Repo, Quant: option.Quant, Args: orEmpty(option.Args), Client: map[string]any{},
+				Name: option.Name, Repo: option.Repo, Quant: option.Quant, Args: orEmpty(option.Args), Client: orEmptyTable(option.Client),
 			})
 		}
 		document.Choices = append(document.Choices, described)

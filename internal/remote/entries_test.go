@@ -13,7 +13,8 @@ import (
 )
 
 // The whole document of a tree with an entry that has choices, a flat one and a
-// broken one, key for key (docs/specs/REMOTE.md, GET /v1/entries).
+// broken one, key for key (docs/specs/REMOTE.md, GET /v1/entries). Each client
+// table is as the file wrote it: the stored pick's is not laid over the entry's.
 func TestEntriesIsTheDocumentTheContractSpells(t *testing.T) {
 	h := newTestHost(t)
 	h.cached(modelRepo, modelFile, modelBlob, "the weights")
@@ -26,6 +27,13 @@ name = "Qwen4 35B"
 host = "127.0.0.1"
 args = ["--jinja", "-c", "4096"]
 
+[client]
+context_window = 4096
+reasoning = true
+released = 2026-12-22
+unlimited = inf
+thinking = { flag = "--effort", levels = ["high", "xhigh"] }
+
 [[choice]]
 name = "effort"
   [[choice.option]]
@@ -34,6 +42,7 @@ name = "effort"
   [[choice.option]]
   name = "xhigh"
   args = ["--effort", "xhigh"]
+  client = { context_window = 2048, thinking = { flag = "--think" } }
 
 [[choice]]
 name = "quant"
@@ -71,11 +80,12 @@ name = "quant"
 		},
 		{
 			"id": "qwen", "name": "Qwen4 35B", "backend": "llama", "repo": "org/Qwen4-35B-GGUF", "quant": "Q8_0",
-			"host": "127.0.0.1", "port": 8080, "args": ["--jinja", "-c", "4096"], "client": {},
+			"host": "127.0.0.1", "port": 8080, "args": ["--jinja", "-c", "4096"],
+			"client": {"context_window": 4096, "reasoning": true, "released": "2026-12-22", "unlimited": "inf", "thinking": {"flag": "--effort", "levels": ["high", "xhigh"]}},
 			"choices": [
 				{"name": "effort", "default": "high", "pick": "xhigh", "options": [
 					{"name": "high", "repo": "", "quant": "", "args": ["--effort", "high"], "client": {}},
-					{"name": "xhigh", "repo": "", "quant": "", "args": ["--effort", "xhigh"], "client": {}}
+					{"name": "xhigh", "repo": "", "quant": "", "args": ["--effort", "xhigh"], "client": {"context_window": 2048, "thinking": {"flag": "--think"}}}
 				]},
 				{"name": "quant", "default": "as-is", "pick": "as-is", "options": [
 					{"name": "as-is", "repo": "", "quant": "", "args": [], "client": {}},

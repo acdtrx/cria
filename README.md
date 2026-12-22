@@ -112,6 +112,14 @@ A start answers once the server is spawned, and status says when it is running. 
 never downloads: a model that is not in the cache is refused, and so is a port that is
 taken.
 
+What a program needs to know to use a model — its context window, its output limit,
+whether it reasons — goes in the entry's `client` table. cria reads none of it and
+hands it on, in the entries and in the status of the server it started:
+
+```toml
+client = { context_window = 16384, reasoning = true }
+```
+
 It is plain HTTP, meant for a network you trust. The requests, the documents and the
 refusals are in [docs/specs/REMOTE.md](docs/specs/REMOTE.md).
 

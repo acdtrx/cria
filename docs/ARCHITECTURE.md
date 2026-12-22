@@ -252,6 +252,9 @@ and coding agents; `config.Load` reads it into resolved entries (port and host
 already folded in from `config.toml`) and reports the files it refused. `serve`
 composes one command line per entry and spawns it; the TUI re-reads the tree every
 tick, because an agent writing a new entry while cria is open is the expected flow.
+An entry's `client` table rides along unread: resolved with the picks, written into
+the server's record at the launch, and handed on by `cria remote` alone
+(`docs/specs/CONFIG.md`, The client table).
 Nothing writes back — `cria docs` prints the schema from the same definitions the
 parser uses, so the documentation an agent writes against cannot drift from the
 binary.

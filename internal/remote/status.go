@@ -138,7 +138,7 @@ func serverOf(status serve.Status, busy serve.Generation, models serve.ServedMod
 	document := serverDocument{
 		Server:         statusdoc.ServerOf(status),
 		BackendVersion: status.BackendVersion,
-		Client:         map[string]any{},
+		Client:         orEmptyTable(status.Client),
 		Busy:           busyWord(busy.Busy),
 		BusyDetail:     busy.Detail,
 		Endpoint: endpointDocument{
@@ -228,4 +228,13 @@ func orEmpty(list []string) []string {
 		return []string{}
 	}
 	return list
+}
+
+// orEmptyTable is a client table a document may hold: an entry that declares
+// none has an empty one.
+func orEmptyTable(table map[string]any) map[string]any {
+	if table == nil {
+		return map[string]any{}
+	}
+	return table
 }
