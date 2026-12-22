@@ -483,7 +483,7 @@ func TestAnIDIsWrittenSafely(t *testing.T) {
 }
 
 // One changing request at a time: a start that arrives while a stop is in hand
-// is answered after it, and a status asked meanwhile is answered at once.
+// is begun after it, and a status asked meanwhile is answered at once.
 func TestAStartWaitsForTheStopInHand(t *testing.T) {
 	h, lifecycle := startable(t)
 	h.record(func(r *serve.Record) { r.EntryID, r.PID = "gemma", 4343 })
@@ -510,14 +510,11 @@ func TestAStartWaitsForTheStopInHand(t *testing.T) {
 	address, end := serving(t, handler)
 	defer end()
 
-	var order []string
-	var ordering sync.Mutex
 	var asking sync.WaitGroup
 	ask := func(path, body string) {
-		status, document := over(t, address, http.MethodPost, path, body)
-		ordering.Lock()
-		defer ordering.Unlock()
-		order = append(order, fmt.Sprintf("%s %d %v", path, status, document["entry"]))
+		if status, document := over(t, address, http.MethodPost, path, body); status != http.StatusOK {
+			t.Errorf("%s answered %d %v", path, status, document)
+		}
 	}
 	asking.Go(func() { ask("/v1/stop", `{"id":"gemma"}`) })
 	<-stopping
@@ -534,8 +531,9 @@ func TestAStartWaitsForTheStopInHand(t *testing.T) {
 	close(release)
 	asking.Wait()
 
-	if want := []string{"/v1/stop 200 gemma", "/v1/start 200 qwen"}; !reflect.DeepEqual(order, want) {
-		t.Errorf("the answers came as %q, want %q", order, want)
+	lines := strings.Split(h.out.String(), "\n")
+	if len(lines) != 3 || !strings.HasSuffix(lines[0], `stop "gemma": stopped`) || !strings.HasSuffix(lines[1], `start "qwen": started`) {
+		t.Errorf("the listener wrote %q, want the stop's line and then the start's", lines)
 	}
 	if overlapped.Load() != 0 {
 		t.Error("the two ran at once")

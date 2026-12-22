@@ -53,15 +53,21 @@ func (l *listener) changing(verb, done string, keys []string, act func(change) (
 			return nil, err
 		}
 
-		document, err := l.inTurn(r.Context(), func() (any, error) { return act(asked) })
-		outcome := done
-		if err != nil {
-			outcome = string(refusalOf(err).code)
-		}
+		wrote := func(outcome string) { l.log.Printf("%s %s %s: %s", now(), verb, l.quoted(asked.id), outcome) }
+		document, err := l.inTurn(r.Context(), func() (any, error) {
+			document, err := act(asked)
+			// Written before the turn is given up, so the lines stand in the order
+			// the changes were made.
+			if err != nil {
+				wrote(string(refusalOf(err).code))
+			} else {
+				wrote(done)
+			}
+			return document, err
+		})
 		if errors.Is(err, errDropped) {
-			outcome = "dropped, no longer wanted when its turn came"
+			wrote("dropped, no longer wanted when its turn came")
 		}
-		l.log.Printf("%s %s %s: %s", now(), verb, l.quoted(asked.id), outcome)
 		return document, err
 	}
 }
