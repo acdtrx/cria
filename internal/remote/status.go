@@ -1,0 +1,221 @@
+package remote
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"strings"
+	"sync"
+
+	"cria/internal/hubcache"
+	"cria/internal/serve"
+	"cria/internal/statusdoc"
+)
+
+// crashLines is how much of a dead server's log a status carries.
+const crashLines = 50
+
+// hasExited is why there is no answer from a server whose process is gone.
+const hasExited = "the server has exited"
+
+// The status document: `cria status --json`'s, with the host's facts and each
+// server's added ones (docs/specs/REMOTE.md, GET /v1/status). Every key is
+// always present but `picks`, and no list is ever null.
+type statusDocument struct {
+	Cria    string             `json:"cria"`
+	Host    hostDocument       `json:"host"`
+	Servers []serverDocument   `json:"servers"`
+	Broken  []statusdoc.Broken `json:"broken"`
+	Router  *statusdoc.Router  `json:"router"`
+}
+
+type hostDocument struct {
+	Name        string `json:"name"`
+	OS          string `json:"os"`
+	Arch        string `json:"arch"`
+	MemoryBytes int64  `json:"memory_bytes"`
+}
+
+type serverDocument struct {
+	statusdoc.Server
+	BackendVersion string           `json:"backend_version"`
+	Client         map[string]any   `json:"client"`
+	Busy           string           `json:"busy"`
+	BusyDetail     string           `json:"busy_detail"`
+	Endpoint       endpointDocument `json:"endpoint"`
+	Cache          cacheDocument    `json:"cache"`
+	LogTail        string           `json:"log_tail"`
+}
+
+type endpointDocument struct {
+	Port         int      `json:"port"`
+	BasePath     string   `json:"base_path"`
+	API          string   `json:"api"`
+	Models       []string `json:"models"`
+	ModelsDetail string   `json:"models_detail"`
+}
+
+type cacheDocument struct {
+	Revision string         `json:"revision"`
+	Whole    bool           `json:"whole"`
+	Files    []fileDocument `json:"files"`
+	Detail   string         `json:"detail"`
+}
+
+type fileDocument struct {
+	Name  string `json:"name"`
+	Bytes int64  `json:"bytes"`
+	OID   string `json:"oid"`
+}
+
+// status observes every server this host records, and the router. Everything is
+// asked side by side, so a status costs its slowest question and not the sum of
+// them, and the cache is walked once for all of it.
+func (l *listener) status() (any, error) {
+	listing, err := l.Servers.List()
+	if err != nil {
+		return nil, err
+	}
+	cache := sync.OnceValues(l.Cache)
+
+	servers := make([]serverDocument, len(listing.Servers))
+	failures := make([]error, len(listing.Servers))
+	var router statusdoc.RouterObservation
+	var routerFailure error
+
+	var asking sync.WaitGroup
+	for i, server := range listing.Servers {
+		asking.Go(func() { servers[i], failures[i] = l.server(server, cache) })
+	}
+	asking.Go(func() { router, routerFailure = statusdoc.ObserveRouter(l.Servers) })
+	asking.Wait()
+
+	for _, err := range append(failures, routerFailure) {
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// A machine whose name cannot be read has none: it labels a result, and
+	// nothing addresses the host by it.
+	name, _ := os.Hostname()
+	document := statusDocument{
+		Cria:    l.Version,
+		Host:    hostDocument{Name: name, OS: runtime.GOOS, Arch: runtime.GOARCH, MemoryBytes: l.MemoryBytes},
+		Servers: servers,
+		Broken:  statusdoc.BrokenOf(serve.StatusListing{Broken: listing.Broken}),
+		Router:  statusdoc.RouterOf(router),
+	}
+	if document.Router != nil {
+		document.Router.LaunchedAt = document.Router.LaunchedAt.UTC()
+	}
+	return document, nil
+}
+
+// server is one server's document: its snapshot, whether it is busy and what it
+// lists, asked at once, then what the cache holds for it.
+func (l *listener) server(server serve.Server, cache func() (*hubcache.Cache, error)) (serverDocument, error) {
+	var status serve.Status
+	var failure error
+	busy := serve.Generation{Busy: serve.BusyUnverifiable, Detail: hasExited}
+	models := serve.ServedModels{Detail: hasExited}
+
+	var asking sync.WaitGroup
+	asking.Go(func() { status, failure = l.Servers.SnapshotOver(server, cache) })
+	if server.Live {
+		asking.Go(func() { busy = l.Servers.Generating(server.Record) })
+		asking.Go(func() { models = l.Servers.ServedModels(server.Record) })
+	}
+	asking.Wait()
+	if failure != nil {
+		return serverDocument{}, failure
+	}
+
+	document := serverDocument{
+		Server:         statusdoc.ServerOf(status),
+		BackendVersion: server.BackendVersion,
+		Client:         map[string]any{},
+		Busy:           busyWord(busy.Busy),
+		BusyDetail:     busy.Detail,
+		Endpoint: endpointDocument{
+			Port:         server.Port,
+			BasePath:     serve.APIPath,
+			API:          "openai",
+			Models:       orEmpty(models.IDs),
+			ModelsDetail: models.Detail,
+		},
+		Cache: cacheOf(server.Record, cache),
+	}
+	document.LaunchedAt = document.LaunchedAt.UTC()
+	if status.Phase == serve.PhaseExited {
+		document.LogTail = crashTail(server.LogPath)
+	}
+	return document, nil
+}
+
+// busyWord is the lifecycle's judgement in this document's words: they are the
+// same but for a server that is answering somebody.
+func busyWord(busy serve.Busy) string {
+	if busy == serve.BusyGenerating {
+		return "busy"
+	}
+	return string(busy)
+}
+
+// crashTail is the end of a dead server's log. A log that is gone or cannot be
+// read has no last words to give, and the phase beside it already says the
+// server died.
+func crashTail(path string) string {
+	lines, err := serve.LogTail(path, crashLines)
+	if err != nil {
+		return ""
+	}
+	return strings.Join(lines, "\n")
+}
+
+// cacheOf is what the cache holds for the repo and quant one server was launched
+// to serve: the unit's files as its current revision names them.
+func cacheOf(record serve.Record, cache func() (*hubcache.Cache, error)) cacheDocument {
+	none := func(format string, args ...any) cacheDocument {
+		return cacheDocument{Files: []fileDocument{}, Detail: fmt.Sprintf(format, args...)}
+	}
+
+	read, err := cache()
+	if err != nil {
+		return none("%v", err)
+	}
+	repo, held := read.Repo(record.Repo)
+	if !held {
+		return none("the cache holds nothing of %s", record.Repo)
+	}
+	label := ""
+	switch {
+	case record.Quant != "":
+		item, held := repo.Item(record.Quant)
+		if !held {
+			return none("the cache holds no whole file of %s:%s", record.Repo, record.Quant)
+		}
+		label = item.Label
+	case repo.Kind == hubcache.KindGGUF:
+		return none("%s holds GGUF files and this server was launched with no quant, so cria cannot tell which of them it serves", record.Repo)
+	}
+	unit, held := repo.Current(label)
+	if !held || len(unit.Files) == 0 {
+		return none("the cache holds no whole file of %s", record.Repo)
+	}
+
+	document := cacheDocument{Revision: unit.Revision, Whole: unit.Whole, Files: make([]fileDocument, 0, len(unit.Files))}
+	for _, file := range unit.Files {
+		document.Files = append(document.Files, fileDocument{Name: file.Name, Bytes: file.Bytes, OID: repo.BlobName(file)})
+	}
+	return document
+}
+
+// orEmpty is a list a document may hold: a coordinator iterates `[]` and
+// crashes on `null`.
+func orEmpty(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
+}
