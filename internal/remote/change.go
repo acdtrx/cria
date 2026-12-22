@@ -30,6 +30,10 @@ const changeLimit = 16 << 10
 type change struct {
 	id    string
 	picks config.Selection
+
+	// note is what the host is told on the change's own line and the caller cannot
+	// see from the answer.
+	note string
 }
 
 type startedDocument struct {
@@ -45,7 +49,7 @@ type stoppedDocument struct {
 
 // changing is an endpoint that changes what this host runs: its body read, its
 // turn waited for, and one line written of what came of it.
-func (l *listener) changing(verb, done string, keys []string, act func(change) (any, error)) answerer {
+func (l *listener) changing(verb, done string, keys []string, act func(*change) (any, error)) answerer {
 	return func(w http.ResponseWriter, r *http.Request) (any, error) {
 		asked, err := readChange(w, r, keys)
 		if err != nil {
@@ -53,9 +57,11 @@ func (l *listener) changing(verb, done string, keys []string, act func(change) (
 			return nil, err
 		}
 
-		wrote := func(outcome string) { l.log.Printf("%s %s %s: %s", now(), verb, l.quoted(asked.id), outcome) }
+		wrote := func(outcome string) {
+			l.log.Printf("%s %s %s: %s%s", now(), verb, l.quoted(asked.id), outcome, asked.note)
+		}
 		document, err := l.inTurn(r.Context(), func() (any, error) {
-			document, err := act(asked)
+			document, err := act(&asked)
 			// Written before the turn is given up, so the lines stand in the order
 			// the changes were made.
 			if err != nil {
@@ -165,7 +171,7 @@ func readPicks(sent json.RawMessage) (config.Selection, error) {
 
 // start starts an entry the way every face does, with one condition of its own:
 // it never fetches a model.
-func (l *listener) start(asked change) (any, error) {
+func (l *listener) start(asked *change) (any, error) {
 	tree, err := l.tree()
 	if err != nil {
 		return nil, err
@@ -178,7 +184,7 @@ func (l *listener) start(asked change) (any, error) {
 	// coordinator cannot see that they are what it got, so the host is told.
 	stored, err := l.Picks()
 	if err != nil {
-		l.log.Printf("%s the stored picks could not be read, so this start takes the config defaults: %v", now(), err)
+		asked.note = fmt.Sprintf(" (under the config defaults, since the stored picks could not be read: %v)", err)
 	}
 	selection, err := picks.Merge(entry, stored[entry.ID], asked.picks)
 	if err != nil {
@@ -251,7 +257,7 @@ func startRefusal(err error, selection config.Selection) error {
 
 // stop ends an entry's live server. It asks the records alone: an entry whose
 // file is gone can still be stopped, and one that crashed keeps its record.
-func (l *listener) stop(asked change) (any, error) {
+func (l *listener) stop(asked *change) (any, error) {
 	listing, err := l.Servers.List()
 	if err != nil {
 		return nil, err

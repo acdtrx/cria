@@ -240,8 +240,8 @@ func TestAStartWithAnUnreadablePicksStoreTakesTheDefaultsAndSaysSo(t *testing.T)
 	if want := map[string]any{"quant": "full", "effort": "high"}; status != http.StatusOK || !reflect.DeepEqual(answered["picks"], want) {
 		t.Errorf("answered %d %v, want a start under %v", status, answered, want)
 	}
-	if !strings.Contains(h.out.String(), filepath.Join(h.state, "choices.json")) {
-		t.Errorf("the listener wrote %q, want the store's file named", h.out)
+	if line := h.out.String(); strings.Count(line, "\n") != 1 || !strings.Contains(line, `start "qwen": started`) || !strings.Contains(line, filepath.Join(h.state, "choices.json")) {
+		t.Errorf("the listener wrote %q, want the start's one line, naming the store's file", line)
 	}
 }
 
