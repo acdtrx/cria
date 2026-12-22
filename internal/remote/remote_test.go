@@ -187,6 +187,60 @@ func TestServeLetsTheRequestInHandFinish(t *testing.T) {
 	}
 }
 
+// A client that has stopped reading its answer is cut off, so a listener told to
+// stop still ends, and with nothing to report.
+func TestServeEndsWhenAClientHasStoppedReading(t *testing.T) {
+	h := newTestHost(t)
+	h.Version = strings.Repeat("x", 64<<20) // more than the two sockets hold between them
+	handler := Handler(h.Host).(*listener)
+	handler.answerWithin = 300 * time.Millisecond
+	address, stop := serving(t, handler)
+
+	connection, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatalf("connecting: %v", err)
+	}
+	defer connection.Close()
+	fmt.Fprintf(connection, "GET /v1/status HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\n\r\n", address, testToken)
+	if _, err := io.ReadFull(connection, make([]byte, 1)); err != nil {
+		t.Fatalf("reading the start of the answer: %v", err)
+	}
+
+	began := time.Now()
+	stop()
+	if took := time.Since(began); took > 10*time.Second {
+		t.Errorf("the listener took %s to end, want the client's time to read and no more", took)
+	}
+}
+
+// One connection carries many answers, and the time given to read one of them
+// is not held against the next.
+func TestAConnectionOutlivesTheTimeToReadAnAnswer(t *testing.T) {
+	h := newTestHost(t)
+	handler := Handler(h.Host).(*listener)
+	handler.answerWithin = 100 * time.Millisecond
+	address, stop := serving(t, handler)
+	defer stop()
+
+	connection, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatalf("connecting: %v", err)
+	}
+	defer connection.Close()
+	answers := bufio.NewReader(connection)
+	for range 2 {
+		fmt.Fprintf(connection, "GET /v1/status HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\n\r\n", address, testToken)
+		response, err := http.ReadResponse(answers, nil)
+		if err != nil {
+			t.Fatalf("reading the answer: %v", err)
+		}
+		if _, err := io.Copy(io.Discard, response.Body); err != nil || response.StatusCode != http.StatusOK {
+			t.Errorf("answered %s (%v), want a status", response.Status, err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
 // A socket that fails under the listener is its failure, not a silent end.
 func TestServeReportsASocketThatFailed(t *testing.T) {
 	socket, err := net.Listen("tcp", "127.0.0.1:0")

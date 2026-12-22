@@ -24,6 +24,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,19 +37,23 @@ import (
 
 const (
 	// headerWithin and requestWithin bound how long a client may take to send its
-	// request, idleWithin how long a connection may wait for its next one. How
-	// long an answer takes is not bounded here: each probe behind it is.
+	// request, idleWithin how long a connection may wait for its next one, and
+	// answerWithin how long the client may take to read what it asked for: a
+	// megabyte, which is more than either document comes to, over a link that
+	// carries a third of a megabit a second. How long an answer takes to work out
+	// is not bounded here: everything behind one is.
 	headerWithin  = 5 * time.Second
 	requestWithin = 10 * time.Second
 	idleWithin    = 2 * time.Minute
+	answerWithin  = 30 * time.Second
 
 	// headerLimit is as much of a request's headers as is read: a token, a path
 	// and what an HTTP client adds.
 	headerLimit = 16 << 10
 
 	// finishWithin is how long the requests in hand are given once the listener
-	// was told to stop. Everything behind one is bounded well under it, so only a
-	// client that never reads its answer is cut off.
+	// was told to stop. Everything behind one is bounded well under it, a client
+	// that has stopped reading included.
 	finishWithin = time.Minute
 )
 
@@ -81,13 +86,19 @@ type Host struct {
 // listener answers the requests, over one Host.
 type listener struct {
 	Host
-	token [sha256.Size]byte
-	log   *log.Logger
+	token        [sha256.Size]byte
+	log          *log.Logger
+	answerWithin time.Duration
 }
 
 // Handler is the listener's whole surface as an http.Handler.
 func Handler(host Host) http.Handler {
-	return &listener{Host: host, token: sha256.Sum256([]byte(host.Token)), log: log.New(host.Out, "", 0)}
+	return &listener{
+		Host:         host,
+		token:        sha256.Sum256([]byte(host.Token)),
+		log:          log.New(host.Out, "", 0),
+		answerWithin: answerWithin,
+	}
 }
 
 // Serve answers on one socket until ctx ends, then lets the requests in hand
@@ -179,17 +190,29 @@ func (l *listener) refuse(w http.ResponseWriter, refused refusal) {
 	l.answer(w, statusOf[refused.code], refused.document())
 }
 
-// answer writes one document. A client that went away before reading it is not
-// this host's failure, and there is nobody left to tell.
+// answer writes one document. A client that went away before reading it, or that
+// takes too long to, is not this host's failure, and there is nobody left to
+// tell.
+//
+// The time to read it is counted from here and not from the request, which is
+// all http.Server.WriteTimeout can do: what an answer takes to work out is not
+// the client's slowness. So it is sent whole while the deadline stands, and the
+// deadline is lifted for whatever the connection carries next.
 func (l *listener) answer(w http.ResponseWriter, status int, document any) {
 	body, err := json.Marshal(document)
 	if err != nil {
 		status = statusOf[internal]
 		body = []byte(`{"error":"internal","detail":"cria could not encode its answer"}`)
 	}
+	body = append(body, '\n')
+	connection := http.NewResponseController(w)
+	_ = connection.SetWriteDeadline(time.Now().Add(l.answerWithin))
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(status)
-	_, _ = w.Write(append(body, '\n'))
+	_, _ = w.Write(body)
+	_ = connection.Flush()
+	_ = connection.SetWriteDeadline(time.Time{})
 }
 
 // now is the moment a line on the listener's output is stamped with: UTC, as
