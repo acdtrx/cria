@@ -3,6 +3,7 @@ package remote
 import (
 	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -130,6 +131,45 @@ name = "quant"
 	want := []string{"org/Base-GGUF:Q4_K_M", "org/Base-GGUF:Q8_0", "org/Coder-GGUF:Q4_K_M", "org/Coder-GGUF:Q8_0"}
 	if !reflect.DeepEqual(models, want) {
 		t.Errorf("the models are %q, want %q", models, want)
+	}
+}
+
+// A model's size is its own files': another quant's unfinished download, and a
+// copy a newer one superseded, are in the repo and are not it.
+func TestAModelsBytesAreItsOwnFiles(t *testing.T) {
+	const newer = "aaaa0d1e9f2c0d1e9f2c0d1e9f2c0d1e9f2c0d1e"
+	h := newTestHost(t)
+	h.cached(modelRepo, modelFile, modelBlob, "the weights as they were published first")
+	h.cached("org/Whole-MLX", "model.safetensors", strings.Repeat("a", 64), "the first weights")
+	for repo, file := range map[string]string{modelRepo: modelFile, "org/Whole-MLX": "model.safetensors"} {
+		dir := filepath.Join(h.cache, "models--"+strings.ReplaceAll(repo, "/", "--"))
+		blob := h.write(dir, "blobs/"+strings.Repeat("b", 64), "the weights")
+		h.write(dir, "refs/main", newer)
+		h.write(dir, "blobs/"+strings.Repeat("c", 64)+".incomplete", "somebody else's bytes, still landing")
+		link := filepath.Join(dir, "snapshots", newer, file)
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(blob, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.write(h.config, "models/gguf.toml", "backend = \"llama\"\nrepo = \"org/Qwen4-35B-GGUF\"\nquant = \"Q8_0\"\nport = 8080\n")
+	h.write(h.config, "models/missing.toml", "backend = \"llama\"\nrepo = \"org/Qwen4-35B-GGUF\"\nquant = \"Q4_K_M\"\nport = 8080\n")
+	h.write(h.config, "models/whole.toml", "backend = \"mlx\"\nrepo = \"org/Whole-MLX\"\nport = 8080\n")
+
+	_, document := h.ask(http.MethodGet, "/v1/entries")
+
+	want := map[string]float64{"gguf": 11, "missing": 0, "whole": 11}
+	listed := document["entries"].([]any)
+	if len(listed) != len(want) {
+		t.Fatalf("the entries are\n%s\nwant three", inFull(document))
+	}
+	for _, row := range listed {
+		entry := row.(map[string]any)
+		if model := entry["models"].([]any)[0].(map[string]any); model["bytes"] != want[entry["id"].(string)] {
+			t.Errorf("%v is %v bytes, want %v", entry["id"], model["bytes"], want[entry["id"].(string)])
+		}
 	}
 }
 

@@ -174,34 +174,40 @@ func crashTail(path string) string {
 }
 
 // cacheOf is what the cache holds for the repo and quant one server was launched
-// to serve: the unit's files as its current revision names them.
+// to serve.
 func cacheOf(record serve.Record, cache func() (*hubcache.Cache, error)) cacheDocument {
+	read, err := cache()
+	if err != nil {
+		return cacheDocument{Files: []fileDocument{}, Detail: err.Error()}
+	}
+	return modelFiles(read, record.Repo, record.Quant)
+}
+
+// modelFiles is one model's own files in the cache, as its current revision
+// names them, or why cria cannot name them.
+func modelFiles(cache *hubcache.Cache, id, quant string) cacheDocument {
 	none := func(format string, args ...any) cacheDocument {
 		return cacheDocument{Files: []fileDocument{}, Detail: fmt.Sprintf(format, args...)}
 	}
 
-	read, err := cache()
-	if err != nil {
-		return none("%v", err)
-	}
-	repo, held := read.Repo(record.Repo)
+	repo, held := cache.Repo(id)
 	if !held {
-		return none("the cache holds nothing of %s", record.Repo)
+		return none("the cache holds nothing of %s", id)
 	}
 	label := ""
 	switch {
-	case record.Quant != "":
-		item, held := repo.Item(record.Quant)
+	case quant != "":
+		item, held := repo.Item(quant)
 		if !held {
-			return none("the cache holds no whole file of %s:%s", record.Repo, record.Quant)
+			return none("the cache holds no whole file of %s:%s", id, quant)
 		}
 		label = item.Label
 	case repo.Kind == hubcache.KindGGUF:
-		return none("%s holds GGUF files and this server was launched with no quant, so cria cannot tell which of them it serves", record.Repo)
+		return none("%s holds GGUF files and no quant is named, so cria cannot tell which of them is served", id)
 	}
 	unit, held := repo.Current(label)
 	if !held || len(unit.Files) == 0 {
-		return none("the cache holds no whole file of %s", record.Repo)
+		return none("the cache holds no whole file of %s", id)
 	}
 
 	document := cacheDocument{Revision: unit.Revision, Whole: unit.Whole, Files: make([]fileDocument, 0, len(unit.Files))}

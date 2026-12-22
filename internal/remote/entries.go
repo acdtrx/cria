@@ -178,7 +178,13 @@ func modelsOf(entry config.Entry, cache *hubcache.Cache) ([]modelDocument, error
 		}
 		seen[model] = true
 		present := cache.Presence(config.Entry{ID: entry.ID, Backend: entry.Backend, Repo: launch.Repo, Quant: launch.Quant})
-		models = append(models, modelDocument{Repo: launch.Repo, Quant: launch.Quant, Cached: present.Cached, Bytes: present.Bytes})
+		// The size is of the files a status lists, not what a presence counts: that
+		// is a download's progress, with whatever else the repo is receiving in it.
+		var bytes int64
+		for _, file := range modelFiles(cache, launch.Repo, launch.Quant).Files {
+			bytes += file.Bytes
+		}
+		models = append(models, modelDocument{Repo: launch.Repo, Quant: launch.Quant, Cached: present.Cached, Bytes: bytes})
 	}
 	return models, nil
 }
