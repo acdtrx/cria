@@ -125,14 +125,15 @@ func plistOf(t *testing.T, text string) any {
 // takes for itself (docs/specs/REMOTE.md, Keeping it running).
 func TestRemoteLaunchdPrintsTheAgent(t *testing.T) {
 	const path = `/opt/homebrew/bin:/Users/u/R&D <tools> "x":/usr/bin`
-	for name, test := range map[string]struct{ set, carried map[string]string }{
-		"a PATH alone":   {map[string]string{"PATH": path}, map[string]string{"PATH": path}},
-		"a moved cache":  {map[string]string{"PATH": path, "HF_HUB_CACHE": "/Volumes/m/hub"}, map[string]string{"PATH": path, "HF_HUB_CACHE": "/Volumes/m/hub"}},
-		"a moved home":   {map[string]string{"PATH": path, "HF_HOME": "/Volumes/m"}, map[string]string{"PATH": path, "HF_HOME": "/Volumes/m"}},
-		"both of the HF": {map[string]string{"PATH": path, "HF_HOME": "/a", "HF_HUB_CACHE": "/b"}, map[string]string{"PATH": path, "HF_HOME": "/a", "HF_HUB_CACHE": "/b"}},
+	for name, set := range map[string]map[string]string{
+		"a PATH alone":              {"PATH": path},
+		"a cache moved by itself":   {"PATH": path, "HF_HUB_CACHE": "/Volumes/m/hub"},
+		"a moved Hugging Face home": {"PATH": path, "HF_HOME": "/Volumes/m"},
+		"a moved cache folder":      {"PATH": path, "XDG_CACHE_HOME": "/Volumes/m/cache"},
+		"every one of them":         {"PATH": path, "HF_HOME": "/a", "HF_HUB_CACHE": "/b", "XDG_CACHE_HOME": "/c"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			code, plist, help := launchdApp(t, test.set)
+			code, plist, help := launchdApp(t, set)
 			if code != exitOK {
 				t.Fatalf("exited %d, want %d; stderr: %s", code, exitOK, help)
 			}
@@ -140,7 +141,7 @@ func TestRemoteLaunchdPrintsTheAgent(t *testing.T) {
 				t.Errorf("stdout is not one whole plist:\n%s", plist)
 			}
 			environment := map[string]any{}
-			for variable, value := range test.carried {
+			for variable, value := range set {
 				environment[variable] = value
 			}
 			want := map[string]any{
@@ -173,6 +174,7 @@ func TestRemoteLaunchdSaysTheStepsOnStderr(t *testing.T) {
 		"launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.cria-remote.plist",
 		"launchctl print gui/$(id -u)/local.cria-remote",
 		"\n  /Users/u/.local/state/cria/remote/remote.log\n",
+		"PATH, HF_HOME, HF_HUB_CACHE and\nXDG_CACHE_HOME",
 		"starts at login and not at boot", "automatic login",
 		"After cria update", "launchctl kill SIGTERM gui/$(id -u)/local.cria-remote",
 		"launchctl bootout gui/$(id -u)/local.cria-remote",

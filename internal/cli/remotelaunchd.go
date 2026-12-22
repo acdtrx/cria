@@ -84,8 +84,8 @@ After cria update, restart it, or it goes on running the old binary; the request
 hand is finished first:
   launchctl kill SIGTERM gui/$(id -u)/local.cria-remote
 
-The file holds this binary's path and this shell's PATH, HF_HOME and HF_HUB_CACHE: when
-one of them changes, uninstall it, then save and install a new one.
+The file holds this binary's path and this shell's PATH, HF_HOME, HF_HUB_CACHE and
+XDG_CACHE_HOME: when one of them changes, uninstall it, then save and install a new one.
 
 Uninstall; the model servers it started stay up:
   launchctl bootout gui/$(id -u)/local.cria-remote
@@ -95,7 +95,7 @@ Uninstall; the model servers it started stay up:
 // agentEnvironment is what the agent carries of the shell that printed it:
 // launchd gives an agent a bare environment, in which neither Homebrew's programs
 // nor a moved cache would be found.
-var agentEnvironment = []string{"PATH", "HF_HOME", "HF_HUB_CACHE"}
+var agentEnvironment = []string{"PATH", "HF_HOME", "HF_HUB_CACHE", "XDG_CACHE_HOME"}
 
 // remoteLaunchd runs `cria remote launchd`: the agent to stdout, so a redirect
 // yields a clean file, and the steps to stderr.
