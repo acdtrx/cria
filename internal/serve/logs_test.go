@@ -45,6 +45,17 @@ func TestLogTailDropsTheLineItsWindowCuts(t *testing.T) {
 	}
 }
 
+// A log with nothing in it yet is not a log of one empty line.
+func TestLogTailOfAnEmptyLogIsEmpty(t *testing.T) {
+	read, err := LogTail(writeLogFile(t, ""), 200)
+	if err != nil {
+		t.Fatalf("reading the tail: %v", err)
+	}
+	if len(read) != 0 {
+		t.Errorf("an empty log read as %q, want nothing", read)
+	}
+}
+
 func TestLogTailOfAMissingFileSaysSo(t *testing.T) {
 	if _, err := LogTail(filepath.Join(t.TempDir(), "gone.log"), 200); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("reading a log that is gone answered %v, want that it does not exist", err)

@@ -152,19 +152,11 @@ func TestLogKeyFollowsTheStatusBox(t *testing.T) {
 	}
 }
 
-// A log with nothing in it yet is not a log of one empty line.
-func TestTailOfAnEmptyLogIsEmpty(t *testing.T) {
+// A log with nothing in it yet says so.
+func TestAnEmptyLogSaysNothingWasPrinted(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "empty.log")
 	if err := os.WriteFile(path, nil, 0o644); err != nil {
 		t.Fatalf("writing an empty log: %v", err)
-	}
-
-	read, err := serve.LogTail(path, logTailLines)
-	if err != nil {
-		t.Fatalf("reading the tail: %v", err)
-	}
-	if len(read) != 0 {
-		t.Errorf("an empty log read as %q, want nothing", read)
 	}
 	if drawn := plain(logScreen{open: true, path: path}.panel(60, 6)); !strings.Contains(drawn, "nothing printed yet") {
 		t.Errorf("an empty log draws as %q, want it to say so", drawn)
