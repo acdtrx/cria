@@ -122,6 +122,11 @@ type BrokenRecord struct {
 	Err     error
 }
 
+// Error is the refusal as a caller meets it that asked for this one record.
+func (b *BrokenRecord) Error() string { return fmt.Sprintf("%s: %v", b.Path, b.Err) }
+
+func (b *BrokenRecord) Unwrap() error { return b.Err }
+
 // writeRecord saves one entry's record.
 func (m *Manager) writeRecord(record Record) error {
 	return writeRecordAt(m.recordPath(record.EntryID), record)
@@ -234,7 +239,7 @@ func (m *Manager) loadRecord(entryID string) (Record, bool, error) {
 		return Record{}, false, nil
 	}
 	if err != nil {
-		return Record{}, false, fmt.Errorf("%s: %w", m.recordPath(entryID), err)
+		return Record{}, false, &BrokenRecord{EntryID: entryID, Path: m.recordPath(entryID), Err: err}
 	}
 	return record, true, nil
 }

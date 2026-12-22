@@ -391,6 +391,28 @@ func TestStatusReportsTheRouter(t *testing.T) {
 	}
 }
 
+// A router record cria refuses costs the router and nothing else.
+func TestAnUnreadableRouterRecordIsListedAsBroken(t *testing.T) {
+	h := newTestHost(t)
+	h.cached(modelRepo, modelFile, modelBlob, "the weights")
+	h.record(nil)
+	h.write(h.state, "servers/other.json", "not json")
+	path := h.write(h.state, "engines/router/server.json", `{"entry_id":"router","surprise":1}`)
+
+	status, document := h.ask(http.MethodGet, "/v1/status")
+
+	if status != http.StatusOK || len(servers(t, document)) != 1 || document["router"] != nil {
+		t.Fatalf("answered %d:\n%s\nwant the one server, and no router", status, inFull(document))
+	}
+	broken := document["broken"].([]any)
+	if len(broken) != 2 {
+		t.Fatalf("broken is %v, want both refused records", broken)
+	}
+	if refused := broken[1].(map[string]any); refused["entry"] != "router" || refused["path"] != path || !strings.Contains(refused["error"].(string), "surprise") {
+		t.Errorf("the router's record reads %v, want its name, its file and the key", refused)
+	}
+}
+
 // A process table that cannot be read is this host's failure and says so: every
 // server would otherwise read as exited.
 func TestAStatusThatCannotBeTakenIsInternal(t *testing.T) {

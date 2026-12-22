@@ -69,7 +69,8 @@ func (m *Manager) RouterServer() (Server, bool, error) {
 		return Server{}, false, nil
 	}
 	if err != nil {
-		return Server{}, false, fmt.Errorf("%s: %w; delete that file once the pid it names is gone", m.routerRecordPath(), err)
+		broken := &BrokenRecord{EntryID: string(config.BackendRouter), Path: m.routerRecordPath(), Err: err}
+		return Server{}, false, fmt.Errorf("%w; delete that file once the pid it names is gone", broken)
 	}
 	live, err := m.Live(record)
 	if err != nil {

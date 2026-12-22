@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -90,6 +91,13 @@ func (l *listener) status() (any, error) {
 	asking.Go(func() { router, routerFailure = statusdoc.ObserveRouter(l.Servers) })
 	asking.Wait()
 
+	// A router record cria refused is reported like any other it refused: every
+	// server would otherwise go out of sight over the one this face cannot
+	// address.
+	var refused *serve.BrokenRecord
+	if errors.As(routerFailure, &refused) {
+		listing.Broken, routerFailure = append(listing.Broken, *refused), nil
+	}
 	for _, err := range append(failures, routerFailure) {
 		if err != nil {
 			return nil, err
