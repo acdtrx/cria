@@ -52,10 +52,11 @@ const (
 	// and what an HTTP client adds.
 	headerLimit = 16 << 10
 
-	// finishWithin is how long the requests in hand are given once the listener
+	// FinishWithin is how long the requests in hand are given once the listener
 	// was told to stop. Everything behind one is bounded well under it, a client
-	// that has stopped reading included.
-	finishWithin = 2 * time.Minute
+	// that has stopped reading included. Whoever stops the listener has to wait as
+	// long before killing it.
+	FinishWithin = 2 * time.Minute
 )
 
 // Servers is the part of the lifecycle the listener reads and drives.
@@ -142,12 +143,12 @@ func Serve(ctx context.Context, socket net.Listener, handler http.Handler) error
 	case <-ctx.Done():
 	}
 
-	finishing, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishWithin)
+	finishing, cancel := context.WithTimeout(context.WithoutCancel(ctx), FinishWithin)
 	defer cancel()
 	err := server.Shutdown(finishing)
 	if err != nil {
 		_ = server.Close()
-		err = fmt.Errorf("a request was still in hand after %s and was cut off: %w", finishWithin, err)
+		err = fmt.Errorf("a request was still in hand after %s and was cut off: %w", FinishWithin, err)
 	}
 	<-ended
 	return err

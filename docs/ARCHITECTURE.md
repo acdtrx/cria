@@ -14,7 +14,8 @@
 - **It listens only where it was asked to.** `cria remote` is a foreground process on
   the port `[remote]` names, and the one place cria takes a connection. It is a face,
   not a daemon: it holds no serving state, no server needs it to run, and killing it
-  stops none.
+  stops none. What keeps it running past a login shell is launchd, under a per-user
+  agent `cria remote launchd` prints and the user installs.
 - **No daemon** (`docs/cria.md`, principle 3). cria spawns servers detached, in their
   own session: cria may exit at any moment, and the next invocation re-attaches by
   reading its state records back. Closing the TUI stops nothing. A cria that stays —
@@ -32,7 +33,7 @@ the backup view's delete, and reads the hub cache, which it does not own:
 | tree | who writes it | what is in it |
 | --- | --- | --- |
 | `~/.config/cria/` | people and coding agents; cria creates the root, `models/` and `AGENTS.md` when missing | `config.toml`, one `models/<id>.toml` per launchable entry, one `engines/<engine>.toml` per engine |
-| `~/.local/state/cria/` | cria alone | `servers/<id>.json` state records, `logs/<id>-<stamp>.log` (newest `logs_kept` per entry, default 3), `choices.json` picks, `engines/<engine>/` for state that belongs to an engine rather than an entry, `ui.json` UI memory, `backup/` for the one backup job: `job.json` its record, `job.lock` held for as long as it runs — and held shared by a delete from the backup while it writes — `delete.lock` held by that delete, `job.log` what it wrote to stderr; `remote/token` what a request to `cria remote` has to carry, mode 0600 |
+| `~/.local/state/cria/` | cria alone | `servers/<id>.json` state records, `logs/<id>-<stamp>.log` (newest `logs_kept` per entry, default 3), `choices.json` picks, `engines/<engine>/` for state that belongs to an engine rather than an entry, `ui.json` UI memory, `backup/` for the one backup job: `job.json` its record, `job.lock` held for as long as it runs — and held shared by a delete from the backup while it writes — `delete.lock` held by that delete, `job.log` what it wrote to stderr; `remote/token` what a request to `cria remote` has to carry, mode 0600, and `remote/remote.log` what the listener writes under its launchd agent |
 | `~/.cache/huggingface/hub/` | `hf` and the servers; cria only through a delete plan or a restore | every model byte on the host — the single source of truth |
 | the folder `backup_dir` names | cria's backup jobs, the backup view's delete, and the backup script it took over from; nothing reads it as a cache | one `models--<org>--<name>/` per repository: `manifest.json` and `manifest.json.prev`, a second copy of it, `files/<rev>/<path>`, `partial/` (`specs/BACKUP.md`) |
 
@@ -64,7 +65,9 @@ named can collide with it:
 ├── logs/<entry-id>-<stamp>.log      newest logs_kept per entry
 ├── choices.json                     the option picked on each entry's axes
 ├── ui.json                          the TUI's own memory
-├── remote/token                     this host's token for `cria remote`, mode 0600
+├── remote/
+│   ├── token                        this host's token for `cria remote`, mode 0600
+│   └── remote.log                   what the listener writes under its launchd agent
 └── engines/router/                  the one engine that has state of its own
     ├── models.json                  which entries it holds, and under what
     ├── preset.ini                   composed at every start, never edited
@@ -157,7 +160,7 @@ tree the tools write.
 | `internal/backup` | the backup folder: whether it is usable, what its manifests say, which copies count, and how a copy matches a cached unit; and the one job that writes it or restores from it — its request, its record and lock, the copy, read-back and manifest writes, and a restore's write into the cache in the layout the walk reads (`specs/BACKUP.md`) | `Read(ctx, dir, cacheRoot, disk)`, `ReadRepo`, `Check`, `Jobs` (`Start`, `Status`, `Stop`, `PlanDelete`, `Delete`), `Runner.Run`, `ResolveBackup`, `ResolveAll`, `ResolveRestore` | `config`, `engine`, `format`, `hubcache` |
 | `internal/serve` | a managed server's life: compose, spawn detached, record, observe, stop, and the one start sequence every face goes through (`specs/SERVE.md`) | `New(root, host)`, `StartEntry` | `config`, `tools`, `engine`, `procs`, `picks`, `hubcache`, `hubapi` |
 | `internal/statusdoc` | the servers and the router as one JSON document: what `cria status --json` prints and `cria remote` answers with, plus its own keys (`specs/SERVE.md`) | `Of`, `ServerOf`, `RouterOf`, `ObserveRouter` | `serve` |
-| `internal/remote` | the listener: the token, the requests, the refusals and the documents they answer with (`specs/REMOTE.md`) | `ReadToken(root)`, `Handler(host)`, `Serve(ctx, socket, handler)` | `config`, `tools`, `engine`, `picks`, `serve`, `hubcache`, `statusdoc` |
+| `internal/remote` | the listener: the token, the requests, the refusals and the documents they answer with (`specs/REMOTE.md`) | `ReadToken(root)`, `OutputPath(root)`, `Handler(host)`, `Serve(ctx, socket, handler)` | `config`, `tools`, `engine`, `picks`, `serve`, `hubcache`, `statusdoc` |
 | `internal/cli` | parsing, ordering and output for the subcommands (`specs/CLI.md`) | `Dispatch(args, version, tui)` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `statusdoc`, `remote`, `hubcache`, `backup`, `format` |
 | `internal/tui` | the program frame and its screens (`specs/TUI.md`) | `Run()` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `hubcache`, `backup`, `format` |
 

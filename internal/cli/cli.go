@@ -191,6 +191,11 @@ type app struct {
 	stateRoot func() (string, error)
 	signalled func() (context.Context, context.CancelFunc)
 
+	// What `cria remote launchd` asks of the host: whether it has a launchd, and
+	// which file this binary is (remotelaunchd.go).
+	launchd    func() error
+	executable func() (string, error)
+
 	// The --wait windows, held rather than read from the constants and the
 	// engines so a test can drive a whole wait — including its timeout — without
 	// waiting one out. startWindow answers for the engine a start runs under.
@@ -230,6 +235,8 @@ func newApp(tui func() error) *app {
 		interrupts:       watchInterrupt,
 		stateRoot:        serve.Root,
 		signalled:        watchSignals,
+		launchd:          launchdHere,
+		executable:       selfupdate.ExecutablePath,
 		poll:             waitPoll,
 		startWindow:      engine.Engine.StartWithin,
 		downloadWindow:   waitDownloadWindow,

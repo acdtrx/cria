@@ -1,0 +1,210 @@
+package cli
+
+import (
+	"encoding/xml"
+	"errors"
+	"io"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+
+	"cria/internal/remote"
+)
+
+// launchdApp is `cria remote launchd` on a Mac with the test's own home and
+// environment.
+func launchdApp(t *testing.T, env map[string]string) (int, string, string) {
+	t.Helper()
+	t.Setenv("HOME", "/Users/u")
+	for _, name := range agentEnvironment {
+		t.Setenv(name, env[name])
+	}
+	app, out, errOut := newTestApp(testTree(), &fakeServers{})
+	app.stateRoot = func() (string, error) { return "/Users/u/.local/state/cria", nil }
+	code := app.run([]string{"remote", "launchd"}, "9.9.9-test")
+	return code, out.String(), errOut.String()
+}
+
+// plistOf reads one whole plist document into the values it spells. Anything but
+// one <plist> holding one value, in the elements an agent needs, fails the test.
+func plistOf(t *testing.T, text string) any {
+	t.Helper()
+	decoder := xml.NewDecoder(strings.NewReader(text))
+	// next is the next element's start, or nil where its parent ends.
+	next := func() *xml.StartElement {
+		t.Helper()
+		for {
+			token, err := decoder.Token()
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			if err != nil {
+				t.Fatalf("the plist does not parse: %v\n%s", err, text)
+			}
+			switch token := token.(type) {
+			case xml.StartElement:
+				return &token
+			case xml.EndElement:
+				return nil
+			case xml.CharData:
+				if stray := strings.TrimSpace(string(token)); stray != "" {
+					t.Fatalf("the plist holds the stray text %q", stray)
+				}
+			}
+		}
+	}
+	textOf := func(element *xml.StartElement) string {
+		t.Helper()
+		var held string
+		if err := decoder.DecodeElement(&held, element); err != nil {
+			t.Fatalf("reading <%s>: %v", element.Name.Local, err)
+		}
+		return held
+	}
+	var value func(element *xml.StartElement) any
+	value = func(element *xml.StartElement) any {
+		t.Helper()
+		switch element.Name.Local {
+		case "string":
+			return textOf(element)
+		case "integer":
+			number, err := strconv.Atoi(textOf(element))
+			if err != nil {
+				t.Fatalf("an integer that is not one: %v", err)
+			}
+			return number
+		case "true":
+			textOf(element)
+			return true
+		case "array":
+			list := []any{}
+			for inner := next(); inner != nil; inner = next() {
+				list = append(list, value(inner))
+			}
+			return list
+		case "dict":
+			dict := map[string]any{}
+			for key := next(); key != nil; key = next() {
+				if key.Name.Local != "key" {
+					t.Fatalf("a dict holds <%s> where a key belongs", key.Name.Local)
+				}
+				name := textOf(key)
+				if _, twice := dict[name]; twice {
+					t.Fatalf("the key %s is there twice", name)
+				}
+				held := next()
+				if held == nil {
+					t.Fatalf("the key %s has no value", name)
+				}
+				dict[name] = value(held)
+			}
+			return dict
+		}
+		t.Fatalf("the plist holds a <%s>", element.Name.Local)
+		return nil
+	}
+
+	root := next()
+	if root == nil || root.Name.Local != "plist" {
+		t.Fatalf("the document is not a plist:\n%s", text)
+	}
+	held := next()
+	if held == nil {
+		t.Fatal("the plist is empty")
+	}
+	document := value(held)
+	if next() != nil || next() != nil {
+		t.Fatal("the plist holds more than one value")
+	}
+	return document
+}
+
+// The agent, key for key: this binary with `remote`, the shell's PATH and the
+// cache variables it has set, kept running, and as long to finish as the listener
+// takes for itself (docs/specs/REMOTE.md, Keeping it running).
+func TestRemoteLaunchdPrintsTheAgent(t *testing.T) {
+	const path = `/opt/homebrew/bin:/Users/u/R&D <tools> "x":/usr/bin`
+	for name, test := range map[string]struct{ set, carried map[string]string }{
+		"a PATH alone":   {map[string]string{"PATH": path}, map[string]string{"PATH": path}},
+		"a moved cache":  {map[string]string{"PATH": path, "HF_HUB_CACHE": "/Volumes/m/hub"}, map[string]string{"PATH": path, "HF_HUB_CACHE": "/Volumes/m/hub"}},
+		"a moved home":   {map[string]string{"PATH": path, "HF_HOME": "/Volumes/m"}, map[string]string{"PATH": path, "HF_HOME": "/Volumes/m"}},
+		"both of the HF": {map[string]string{"PATH": path, "HF_HOME": "/a", "HF_HUB_CACHE": "/b"}, map[string]string{"PATH": path, "HF_HOME": "/a", "HF_HUB_CACHE": "/b"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, plist, help := launchdApp(t, test.set)
+			if code != exitOK {
+				t.Fatalf("exited %d, want %d; stderr: %s", code, exitOK, help)
+			}
+			if !strings.HasPrefix(plist, "<?xml") || !strings.HasSuffix(plist, "</plist>\n") {
+				t.Errorf("stdout is not one whole plist:\n%s", plist)
+			}
+			environment := map[string]any{}
+			for variable, value := range test.carried {
+				environment[variable] = value
+			}
+			want := map[string]any{
+				"Label":                "local.cria-remote",
+				"ProgramArguments":     []any{"/Users/u/.local/bin/cria", "remote"},
+				"EnvironmentVariables": environment,
+				"WorkingDirectory":     "/Users/u",
+				"StandardOutPath":      "/Users/u/.local/state/cria/remote/remote.log",
+				"StandardErrorPath":    "/Users/u/.local/state/cria/remote/remote.log",
+				"RunAtLoad":            true,
+				"KeepAlive":            true,
+				"ExitTimeOut":          int(remote.FinishWithin.Seconds()),
+				"ProcessType":          "Interactive",
+			}
+			if got := plistOf(t, plist); !reflect.DeepEqual(got, want) {
+				t.Errorf("the agent is\n  %v\nwant\n  %v", got, want)
+			}
+		})
+	}
+}
+
+// Every step is the user's to run, and is on stderr; the file keeps its own
+// removal for whoever finds it, and nothing about installing it.
+func TestRemoteLaunchdSaysTheStepsOnStderr(t *testing.T) {
+	_, plist, help := launchdApp(t, map[string]string{"PATH": "/usr/bin"})
+
+	for _, step := range []string{
+		`mkdir -p ~/Library/LaunchAgents "/Users/u/.local/state/cria/remote"`,
+		"cria remote launchd > ~/Library/LaunchAgents/local.cria-remote.plist",
+		"launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.cria-remote.plist",
+		"launchctl print gui/$(id -u)/local.cria-remote",
+		"\n  /Users/u/.local/state/cria/remote/remote.log\n",
+		"starts at login and not at boot", "automatic login",
+		"After cria update", "launchctl kill SIGTERM gui/$(id -u)/local.cria-remote",
+		"launchctl bootout gui/$(id -u)/local.cria-remote",
+		"rm ~/Library/LaunchAgents/local.cria-remote.plist",
+	} {
+		if !strings.Contains(help, step) {
+			t.Errorf("the steps never say %q:\n%s", step, help)
+		}
+	}
+	for _, step := range []string{"launchctl bootout gui/$(id -u)/local.cria-remote", "rm ~/Library/LaunchAgents/local.cria-remote.plist"} {
+		if !strings.Contains(plist, step) {
+			t.Errorf("the file does not carry its own removal, %q", step)
+		}
+	}
+	if strings.Contains(plist, "bootstrap") {
+		t.Error("an install step is in the file on stdout")
+	}
+	if strings.Contains(plist+help, "  sudo ") {
+		t.Error("a user's own agent asks for sudo")
+	}
+}
+
+// Off macOS there is no launchd: the refusal names the platform and prints no
+// file. A value a plist cannot spell is refused rather than changed.
+func TestRemoteLaunchdRefuses(t *testing.T) {
+	app, out, errOut := newTestApp(testTree(), &fakeServers{})
+	app.launchd = func() error { return errors.New("launchd is macOS's; this host runs linux") }
+	if code := app.run([]string{"remote", "launchd"}, "9.9.9-test"); code != exitFailure || out.Len() != 0 || !strings.Contains(errOut.String(), "this host runs linux") {
+		t.Errorf("off macOS it exited %d, printing %q and %q, want 1 and the platform", code, out, errOut)
+	}
+
+	if code, plist, help := launchdApp(t, map[string]string{"PATH": "/usr/bin:/a\x1bb"}); code != exitFailure || plist != "" || !strings.Contains(help, `\x1b`) {
+		t.Errorf("a PATH with an ESC in it exited %d, printing %q and %q, want it refused", code, plist, help)
+	}
+}

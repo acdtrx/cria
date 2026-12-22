@@ -17,17 +17,20 @@ import (
 )
 
 // remoteSynopsis is the command line this subcommand refuses back at.
-const remoteSynopsis = "cria remote [token]"
+const remoteSynopsis = "cria remote [token|launchd]"
 
 // remote runs `cria remote`: the listener a coordinator on the LAN drives this
 // host through, in the foreground until it is signalled (docs/specs/REMOTE.md).
 // What it answers is internal/remote's; what is here is what has to be true
 // before it listens — a port in the tree, nothing on it, and a token.
 func (a *app) remote(args []string, version string) int {
-	if len(args) > 0 {
-		if args[0] == "token" && len(args) == 1 {
-			return a.remoteToken()
-		}
+	switch {
+	case len(args) == 0:
+	case len(args) == 1 && args[0] == "token":
+		return a.remoteToken()
+	case len(args) == 1 && args[0] == "launchd":
+		return a.remoteLaunchd()
+	default:
 		return a.usage("remote: cannot route %q; usage: %s", strings.Join(args, " "), remoteSynopsis)
 	}
 

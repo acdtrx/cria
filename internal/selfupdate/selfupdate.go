@@ -58,7 +58,7 @@ func New() *Client {
 		apiURL:      "https://api.github.com",
 		downloadURL: "https://github.com",
 		http:        &http.Client{},
-		target:      executablePath,
+		target:      ExecutablePath,
 	}
 }
 
@@ -239,9 +239,9 @@ func replace(target string, binary []byte) error {
 	return nil
 }
 
-// executablePath is the file the running process was started from, symlinks
+// ExecutablePath is the file the running process was started from, symlinks
 // resolved so the file that gets replaced is the real one, not a link to it.
-func executablePath() (string, error) {
+func ExecutablePath() (string, error) {
 	path, err := os.Executable()
 	if err != nil {
 		return "", err

@@ -120,6 +120,14 @@ hands it on, in the entries and in the status of the server it started:
 client = { context_window = 16384, reasoning = true }
 ```
 
+On macOS, `cria remote launchd` prints a launchd agent that starts the listener at
+login and keeps it running, with the steps to install, check and remove it on stderr;
+cria installs nothing itself:
+
+```sh
+cria remote launchd > ~/Library/LaunchAgents/local.cria-remote.plist
+```
+
 It is plain HTTP, meant for a network you trust. The requests, the documents and the
 refusals are in [docs/specs/REMOTE.md](docs/specs/REMOTE.md).
 

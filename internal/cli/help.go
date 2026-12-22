@@ -29,8 +29,9 @@ SUBCOMMANDS
                                then prefill and decode tokens/second per prompt size
   backup [verb] [<target>...]  the backup folder backup_dir names and the one job run against it:
                                status (bare), save <repo[:quant]>... or --all, restore <repo[:quant]>..., stop
-  remote [token]               listen for a coordinator on the LAN: status, entries, start and stop over
-                               HTTP, on the port config.toml's [remote] names; token prints what it has to send
+  remote [token|launchd]       listen for a coordinator on the LAN: status, entries, start and stop over
+                               HTTP, on the port config.toml's [remote] names; token prints what it has to
+                               send, launchd generates the agent that keeps it running while you are logged in
   list [--paths]               the entries the config tree declares
   new <id> [--llama|--mlx|--vllm|--splash]
                                scaffold an entry file and open your editor on it

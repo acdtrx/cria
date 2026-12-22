@@ -13,10 +13,12 @@ import (
 )
 
 const (
-	// stateDir is the listener's own folder under the state root, and tokenFile
-	// the token in it (docs/specs/REMOTE.md, The token).
-	stateDir  = "remote"
-	tokenFile = "token"
+	// stateDir is the listener's own folder under the state root, tokenFile the
+	// token in it, and outputFile what it writes when launchd keeps it running
+	// (docs/specs/REMOTE.md, The token; Keeping it running).
+	stateDir   = "remote"
+	tokenFile  = "token"
+	outputFile = "remote.log"
 
 	// tokenBytes is how much randomness a token holds; it is spelled in hex.
 	tokenBytes = 32
@@ -31,6 +33,9 @@ type Token struct {
 	Path    string
 	Created bool // this call generated it
 }
+
+// OutputPath is where a listener that no terminal is attached to writes.
+func OutputPath(root string) string { return filepath.Join(root, stateDir, outputFile) }
 
 // ReadToken reads the host's token from under the state root, generating one
 // when there is none.
