@@ -149,7 +149,27 @@ type Settings struct {
 	DefaultHost string
 	LogsKept    int    // 0 when config.toml sets none
 	BackupDir   string // the folder models are backed up to; empty turns the backup off (docs/specs/BACKUP.md)
+	Remote      Remote
 	Tools       Tools
+}
+
+// Remote is config.toml's [remote]: where the listener is, and nothing about who
+// may use it (docs/specs/CONFIG.md).
+type Remote struct {
+	Port int    // 0 when config.toml sets none: there is no listener to start
+	Host string // empty when config.toml sets none; Settings.RemoteHost resolves it
+}
+
+// RemoteHost is the listener's bind address, by the rule an entry's follows: its
+// own host, else the tree's default, else every address the host has.
+func (s Settings) RemoteHost() string {
+	switch {
+	case s.Remote.Host != "":
+		return s.Remote.Host
+	case s.DefaultHost != "":
+		return s.DefaultHost
+	}
+	return defaultBindHost
 }
 
 // logsKept is the log retention every entry and the router resolve to: the

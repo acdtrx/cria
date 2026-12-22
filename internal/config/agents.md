@@ -41,7 +41,8 @@ learn the schema from this page.
 - Take parameters from the model provider's own recommendation and note the source
   in a comment.
 - Tree-wide settings live in `config.toml`: `default_port`, `default_host`,
-  `logs_kept`, and absolute paths to the tools.
+  `logs_kept`, where `cria remote` listens (`[remote]`), and absolute paths to the
+  tools.
 
 ## Validate what you wrote
 

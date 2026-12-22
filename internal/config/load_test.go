@@ -658,3 +658,32 @@ func TestRootIsUnderTheHomeConfigDirectory(t *testing.T) {
 		t.Errorf("Root is %q, want %q", root, want)
 	}
 }
+
+// The listener binds by the entries' own rule: its own host, else default_host,
+// else every address the machine has (docs/specs/CONFIG.md). Its port is never
+// default_port, which is the one the entries share.
+func TestRemoteHostResolvesFromSettings(t *testing.T) {
+	for _, test := range []struct{ name, settings, want string }{
+		{name: "every address when nothing says otherwise", settings: "[remote]\nport = 8070\n", want: "0.0.0.0"},
+		{name: "default_host", settings: "default_host = \"127.0.0.1\"\n[remote]\nport = 8070\n", want: "127.0.0.1"},
+		{name: "its own host over default_host", settings: "default_host = \"127.0.0.1\"\n[remote]\nport = 8070\nhost = \"192.168.1.20\"\n", want: "192.168.1.20"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tree, err := Load(writeTree(t, map[string]string{settingsFile: test.settings}))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if got := tree.Settings.RemoteHost(); got != test.want {
+				t.Errorf("the listener binds %q, want %q", got, test.want)
+			}
+		})
+	}
+
+	tree, err := Load(writeTree(t, map[string]string{settingsFile: "default_port = 8080\n"}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if tree.Settings.Remote.Port != 0 {
+		t.Errorf("the listener took port %d from default_port, want none", tree.Settings.Remote.Port)
+	}
+}

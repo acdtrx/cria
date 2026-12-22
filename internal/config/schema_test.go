@@ -753,6 +753,11 @@ func TestSettingsAccept(t *testing.T) {
 			want:     Settings{BackupDir: "/Volumes/models"},
 		},
 		{
+			name:     "where the listener is",
+			settings: "[remote]\nport = 8070\nhost = \"192.168.1.20\"\n",
+			want:     Settings{Remote: Remote{Port: 8070, Host: "192.168.1.20"}},
+		},
+		{
 			name:     "a partial tools table leaves the rest on PATH",
 			settings: "[tools]\nhf = \"/opt/homebrew/bin/hf\"\n",
 			want:     Settings{Tools: Tools{HF: "/opt/homebrew/bin/hf"}},
@@ -831,6 +836,26 @@ func TestSettingsReject(t *testing.T) {
 			name:     "backup_dir must be a string",
 			settings: "backup_dir = true\n",
 			wantKey:  "backup_dir",
+		},
+		{
+			name:     "remote must be a table",
+			settings: "remote = 8070\n",
+			wantKey:  "remote",
+		},
+		{
+			name:     "the listener's port must be a bindable one",
+			settings: "[remote]\nport = 70000\n",
+			wantKey:  "remote.port",
+		},
+		{
+			name:     "the listener's host may not be blank",
+			settings: "[remote]\nport = 8070\nhost = \"\"\n",
+			wantKey:  "remote.host",
+		},
+		{
+			name:     "the listener's token is not a key of the tree",
+			settings: "[remote]\nport = 8070\ntoken = \"secret\"\n",
+			wantKey:  "remote.token",
 		},
 		{
 			name:     "tools must be a table",

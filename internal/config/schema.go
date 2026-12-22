@@ -376,6 +376,27 @@ var treeSchema = schema{
 		check:   checkAbsPath,
 	},
 	{
+		name:  "remote",
+		kind:  kindTable,
+		rules: "where `cria remote`, the HTTP API for starting and stopping this host's models from another machine, listens; its token is cria's own (`cria remote token`), never a key here",
+		keys: schema{
+			{
+				name:    "port",
+				kind:    kindInteger,
+				rules:   "the port the listener serves on, and without one there is no listener to start; never default_port, which the entries share",
+				example: "8070",
+				check:   checkPort,
+			},
+			{
+				name:    "host",
+				kind:    kindString,
+				rules:   `the listener's bind address; defaults to default_host, else "` + defaultBindHost + `"`,
+				example: `"0.0.0.0"`,
+				check:   checkNonEmpty,
+			},
+		},
+	},
+	{
 		name:  "tools",
 		kind:  kindTable,
 		rules: "absolute paths to the managed tools, each overriding PATH lookup",
