@@ -227,7 +227,7 @@ var entrySchema = schema{
 	{
 		name:  "client",
 		kind:  kindUnreadTable,
-		rules: "what a program using this model has to know and no server flag tells it: the context window it may fill, the most tokens it may ask for, whether the model reasons. cria reads no key in it, so any key and any value is accepted; it hands the table to whoever asks `cria remote`, and what a key means is that reader's to say. A number args state too is written twice, and keeping the two alike is yours. Written as a [client] table it goes last, after the entry's other keys: an args or a port below that header becomes part of the table instead of the entry's, and cria cannot notice",
+		rules: "what a program using this model has to know and no server flag tells it: the context window it may fill, the most tokens it may ask for, whether the model reasons. cria reads no key in it, so any key and any value is accepted; it hands the table to whoever asks `cria remote`, and what a key means is that reader's to say. A fact args state too is written twice: when you change args, keep it true. Written as a [client] table it goes last, after the entry's other keys: an args or a port below that header becomes part of the table instead of the entry's, and cria cannot notice",
 		examples: map[Backend]string{
 			BackendLlama:  `{ context_window = 16384, reasoning = true }`,
 			BackendMLX:    `{ max_output_tokens = 32768, reasoning = true }`,
