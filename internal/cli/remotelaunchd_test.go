@@ -220,15 +220,35 @@ func TestRemoteLaunchdSaysTheStepsOnStderr(t *testing.T) {
 }
 
 // Off macOS there is no launchd: the refusal names the platform and prints no
-// file. A value a plist cannot spell is refused rather than changed.
-func TestRemoteLaunchdRefuses(t *testing.T) {
+// file.
+func TestRemoteLaunchdRefusesOffMacOS(t *testing.T) {
 	app, out, errOut := newTestApp(testTree(), &fakeServers{})
 	app.launchd = func() error { return errors.New("launchd is macOS's; this host runs linux") }
 	if code := app.run([]string{"remote", "launchd"}, "9.9.9-test"); code != exitFailure || out.Len() != 0 || !strings.Contains(errOut.String(), "this host runs linux") {
-		t.Errorf("off macOS it exited %d, printing %q and %q, want 1 and the platform", code, out, errOut)
+		t.Errorf("it exited %d, printing %q and %q, want 1 and the platform", code, out, errOut)
+	}
+}
+
+// A value a plist cannot spell is refused rather than changed, naming the one at
+// fault and quoting no other.
+func TestRemoteLaunchdRefusesAValueAPlistCannotCarry(t *testing.T) {
+	const kept = "/opt/kept/bin"
+	for name, value := range map[string]string{"PATH": "/a\x1bb", "HF_HOME": "/a\rb", "HF_HUB_CACHE": "/a\xffb", "XDG_CACHE_HOME": "/a\uFFFEb"} {
+		env := map[string]string{"PATH": kept}
+		env[name] = value
+		code, plist, help := launchdApp(t, env)
+		if want := "remote launchd: " + name + " holds a character a plist cannot carry: " + strconv.Quote(value); code != exitFailure || plist != "" || !strings.Contains(help, want) {
+			t.Errorf("%s=%q exited %d, printing %q and %q, want it refused with %s", name, value, code, plist, help, want)
+		}
+		if name != "PATH" && strings.Contains(help, kept) {
+			t.Errorf("the refusal of %s quotes the PATH too: %q", name, help)
+		}
 	}
 
-	if code, plist, help := launchdApp(t, map[string]string{"PATH": "/usr/bin:/a\x1bb"}); code != exitFailure || plist != "" || !strings.Contains(help, `\x1b`) {
-		t.Errorf("a PATH with an ESC in it exited %d, printing %q and %q, want it refused", code, plist, help)
+	app, out, errOut := newTestApp(testTree(), &fakeServers{})
+	app.stateRoot = func() (string, error) { return "/Users/u/.local/state/cria", nil }
+	app.executable = func() (string, error) { return "/a\x1bb/cria", nil }
+	if code := app.run([]string{"remote", "launchd"}, "9.9.9-test"); code != exitFailure || out.Len() != 0 || !strings.Contains(errOut.String(), "this binary's path holds") {
+		t.Errorf("a binary with an ESC in its path exited %d, printing %q and %q, want it refused", code, out, errOut)
 	}
 }

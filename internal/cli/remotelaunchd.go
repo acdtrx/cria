@@ -117,6 +117,9 @@ func (a *app) remoteLaunchd() int {
 	}
 	output := remote.OutputPath(root)
 
+	written := []struct{ name, value string }{
+		{"this binary's path", program}, {"the home directory", home}, {"the output file's path", output},
+	}
 	var environment strings.Builder
 	for _, name := range agentEnvironment {
 		value := os.Getenv(name)
@@ -130,11 +133,12 @@ func (a *app) remoteLaunchd() int {
 				return a.fail("remote launchd: cannot resolve %s: %v", name, err)
 			}
 		}
+		written = append(written, struct{ name, value string }{name, value})
 		fmt.Fprintf(&environment, "    <key>%s</key>\n    <string>%s</string>\n", name, plistText(value))
 	}
-	for _, carried := range append([]string{program, home, output}, environment.String()) {
-		if !utf8.ValidString(carried) || strings.ContainsFunc(carried, unwritable) {
-			return a.fail("remote launchd: %q holds a character a plist cannot carry", carried)
+	for _, held := range written {
+		if !utf8.ValidString(held.value) || strings.ContainsFunc(held.value, unwritable) {
+			return a.fail("remote launchd: %s holds a character a plist cannot carry: %q", held.name, held.value)
 		}
 	}
 
