@@ -2,6 +2,7 @@ package serve
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -83,6 +84,27 @@ func (m *Manager) Snapshot(record Record) (Status, error) {
 	return m.observe(Server{Record: record, Live: live}, m.cacheOnce())
 }
 
+// cacheUnread is an observation that could not read the cache. What the rest of
+// it found is still true, and comes back with it.
+type cacheUnread struct{ error }
+
+func (e cacheUnread) Unwrap() error { return e.error }
+
+// SnapshotOver is Snapshot of a server a listing already judged, against a cache
+// its caller reads: a face that reports the cache itself then walks it once for
+// everything it says.
+//
+// A cache that cannot be read costs this one only the line between downloading
+// and starting, and the phase reads starting. The caller read that cache, so it
+// is the one to say why it could not be (docs/specs/REMOTE.md, GET /v1/status).
+func (m *Manager) SnapshotOver(server Server, cache func() (*hubcache.Cache, error)) (Status, error) {
+	status, err := m.observe(server, cache)
+	if errors.As(err, new(cacheUnread)) {
+		return status, nil
+	}
+	return status, err
+}
+
 // Snapshots observes every record cria holds — how a fresh invocation renders
 // the servers a previous one started. The records are observed side by side, so
 // the servers that do not answer cost one probe's bound between them rather than
@@ -159,7 +181,8 @@ func (m *Manager) observe(server Server, cache cacheReader) (Status, error) {
 	if !seen.green && !seen.wasGreen {
 		read, err := m.walk(server.Record, cache)
 		if err != nil {
-			return Status{}, err
+			status.Phase = PhaseStarting
+			return status, err
 		}
 		presence = read.Presence(server.entry())
 		seen.cached = presence.Cached
@@ -267,7 +290,7 @@ func (m *Manager) rememberGreen(entryID string, pid int, green bool) bool {
 func (m *Manager) walk(record Record, cache cacheReader) (*hubcache.Cache, error) {
 	read, err := cache()
 	if err != nil {
-		return nil, fmt.Errorf("cannot tell whether %s still has its model to download: %w", record.EntryID, err)
+		return nil, cacheUnread{fmt.Errorf("cannot tell whether %s still has its model to download: %w", record.EntryID, err)}
 	}
 	return read, nil
 }
