@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -375,49 +374,38 @@ func replacedTwice(first, second string) string {
 	return fmt.Sprintf("the options of choices %q and %q both replace it, and both are picked at once; keep it on one axis", first, second)
 }
 
-// optionHome is what one option sets under one of its keys — its args' flags, or
-// its client table's keys — with the axis it belongs to. Options of the same
+// refuseCollisions refuses a name two options of different axes both set under one
+// key: a flag in their args, or a key of their client tables. Options of the same
 // choice are alternatives — they never compose together, so they share names
 // freely; options of two different choices are both picked at once, and a name in
 // both of them has no value to take (docs/specs/CONFIG.md).
 //
-// The entry's own values are not a home here, and neither are its engine's: those
-// are levels of their own, which the level above is entitled to override.
-type optionHome struct {
-	label  string
-	choice int
-	sets   []string
-}
-
-// refuseCollisions refuses a name two options of different axes could both set
-// under one key. It compares the options pairwise rather than enumerating the
-// combinations they make: the pairs are what a collision is made of, and there
-// are few of them where combinations multiply.
+// The entry's own values are not compared, and neither are its engine's: those are
+// levels of their own, which the level above is entitled to override.
 func refuseCollisions(choices []Choice, key string, sets func(ChoiceOption) []string) error {
-	var homes []optionHome
+	type setter struct {
+		choice int
+		label  string
+	}
+	// The first option to set each name stands for its whole choice: an option of
+	// another one setting it too is the refusal.
+	first := map[string]setter{}
 	for i, choice := range choices {
 		for _, option := range choice.Options {
-			homes = append(homes, optionHome{
-				label:  fmt.Sprintf("option %q of choice %q", option.Name, choice.Name),
-				choice: i,
-				sets:   sets(option),
-			})
-		}
-	}
-
-	for i, home := range homes {
-		for _, earlier := range homes[:i] {
-			if earlier.choice == home.choice {
-				continue
-			}
-			for _, name := range home.sets {
-				if !slices.Contains(earlier.sets, name) {
+			label := fmt.Sprintf("option %q of choice %q", option.Name, choice.Name)
+			for _, name := range sets(option) {
+				earlier, held := first[name]
+				if !held {
+					first[name] = setter{i, label}
+					continue
+				}
+				if earlier.choice == i {
 					continue
 				}
 				return &KeyError{
 					Key: "choice.option." + key,
 					Reason: fmt.Sprintf("%s is set by %s and by %s, which are picked at once; keep it in one of them",
-						name, earlier.label, home.label),
+						name, earlier.label, label),
 				}
 			}
 		}
