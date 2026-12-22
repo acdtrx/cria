@@ -166,13 +166,16 @@ func (l *listener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	endpoint, named := endpoints[r.URL.Path]
 	if !l.authorized(r) {
-		// Any other path is left out: it is the caller's own text, and a token sent
-		// the wrong way can be anywhere in it.
-		path := "a path that is not here"
+		// Any other method or path is left out: either is the caller's own text, and
+		// a token sent the wrong way can be anywhere in it.
+		method, path := "another method", "a path that is not here"
+		if r.Method == http.MethodGet || r.Method == http.MethodPost {
+			method = r.Method
+		}
 		if named {
 			path = r.URL.Path
 		}
-		l.log.Printf("%s refused %s: %s %s carried no valid token", now(), r.RemoteAddr, r.Method, path)
+		l.log.Printf("%s refused %s: %s on %s carried no valid token", now(), r.RemoteAddr, method, path)
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		l.refuse(w, refusal{unauthorized, "send this host's token as `Authorization: Bearer <token>`; `cria remote token` prints it on the host"})
 		return

@@ -15,8 +15,8 @@ import (
 )
 
 // Every path answers 401 without this host's token, those that do not exist and
-// the methods they do not take included. The line written about it names the path
-// only when the contract does, and never what was sent.
+// the methods they do not take included. The line written about it names the
+// method and the path only when the contract does, and never what was sent.
 func TestEveryPathIsRefusedWithoutTheToken(t *testing.T) {
 	other := strings.Repeat("f", 64)
 	for name, authorization := range map[string]string{
@@ -44,8 +44,11 @@ func TestEveryPathIsRefusedWithoutTheToken(t *testing.T) {
 						t.Errorf("answered %d %v, want 401 unauthorized", status, document)
 					}
 					line := h.out.String()
-					if strings.Count(line, "\n") != 1 || !strings.Contains(line, method) || !strings.Contains(line, request.RemoteAddr) {
-						t.Errorf("the listener wrote %q, want one line with the address and the method", line)
+					if strings.Count(line, "\n") != 1 || !strings.Contains(line, request.RemoteAddr) {
+						t.Errorf("the listener wrote %q, want one line with the address", line)
+					}
+					if strings.Contains(line, method) != (method != http.MethodOptions) {
+						t.Errorf("the listener wrote %q of a %s, want the method in it only when the contract uses it", line, method)
 					}
 					if strings.Contains(line, " "+path+" ") != named {
 						t.Errorf("the listener wrote %q of %s, want the path in it only when the contract names it", line, path)
@@ -76,6 +79,20 @@ func TestATokenEscapedIntoThePathIsNotWritten(t *testing.T) {
 		if strings.Count(line, "\n") != 1 || strings.Contains(line, testToken) || strings.Contains(line, "token=") || strings.Contains(line, "/v1/") {
 			t.Errorf("the listener wrote %q, want one line without the token or the path", line)
 		}
+	}
+}
+
+// Any word is a method to net/http, this host's token included.
+func TestATokenSentAsTheMethodIsNotWritten(t *testing.T) {
+	h := newTestHost(t)
+
+	status, _ := h.send(httptest.NewRequest(testToken, "/v1/status", nil))
+
+	if status != http.StatusUnauthorized {
+		t.Errorf("answered %d, want 401", status)
+	}
+	if line := h.out.String(); strings.Count(line, "\n") != 1 || strings.Contains(line, testToken) || !strings.Contains(line, "/v1/status") {
+		t.Errorf("the listener wrote %q, want one line with the path and without the method", line)
 	}
 }
 
