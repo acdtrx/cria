@@ -82,7 +82,8 @@ type Starter interface {
 //     not be;
 //   - its port is free.
 //
-// A refusal is a *config.PickError, a *engine.ToolError or a *StartRefusal.
+// A refusal is a *config.PickError, a *engine.ToolError or a *StartRefusal, or
+// carries the *BrokenRecord that keeps cria from telling whether the entry runs.
 // Start then asks its version and looks once more at what may have changed under
 // that run, right before it spawns.
 func StartEntry(servers Starter, entry config.Entry, selection config.Selection, check func() tools.Report, condition func(config.Launch) error) (Record, error) {

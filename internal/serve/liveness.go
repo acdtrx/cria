@@ -101,11 +101,17 @@ func launchedProgram(served engine.Engine, command []string) func(string) bool {
 // a start asks (docs/specs/SERVE.md): it costs one record read and one process
 // lookup, where the checks behind it exec programs, so an entry that is already
 // up is refused before anything else runs.
+//
+// A record cria cannot read is no answer but a failure: it names a pid cria
+// started, and a second server started over it is exactly what this question
+// exists to prevent. Asked first, it is also what names the record, where the
+// port could only say that some process holds it.
 func (m *Manager) Running(entryID string) (Server, bool, error) {
 	record, found, err := m.loadRecord(entryID)
-	if err != nil || !found {
-		// A record cria cannot read is List's to report; this entry simply has
-		// no live server to refuse over.
+	if err != nil {
+		return Server{}, false, fmt.Errorf("cannot tell whether %s is already running: %w; delete the record file once the pid it names is gone", entryID, err)
+	}
+	if !found {
 		return Server{}, false, nil
 	}
 	live, err := m.Live(record)

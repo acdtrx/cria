@@ -134,24 +134,14 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 	return record, nil
 }
 
-// refuseIfRunning holds the once-at-a-time rule (docs/specs/SERVE.md). A record
-// cria cannot read refuses the start too: it names a pid cria started, and
-// starting a second server while that one may still hold the port is exactly
-// what this rule exists to prevent.
+// refuseIfRunning holds the once-at-a-time rule (docs/specs/SERVE.md).
 func (m *Manager) refuseIfRunning(entryID string) error {
-	record, found, err := m.loadRecord(entryID)
-	if err != nil {
-		return fmt.Errorf("cannot tell whether %s is already running: %w; delete the record file once the pid it names is gone", entryID, err)
-	}
-	if !found {
-		return nil
-	}
-	live, err := m.Live(record)
+	held, running, err := m.Running(entryID)
 	if err != nil {
 		return err
 	}
-	if live {
-		return &StartRefusal{Port: record.Port, Running: &Server{Record: record, Live: true}}
+	if running {
+		return &StartRefusal{Port: held.Port, Running: &held}
 	}
 	return nil
 }

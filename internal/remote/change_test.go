@@ -344,16 +344,18 @@ func (h *testHost) move(record serve.Record, name string) {
 func TestAStartTheLifecycleTurnsDown(t *testing.T) {
 	t.Run("its record is unreadable", func(t *testing.T) {
 		h, servers := startable(t)
-		servers.start = nil // the lifecycle's own
 		path := h.write(h.state, "servers/qwen.json", "not json")
-		h.Tools = func(config.Settings) tools.Report {
-			return tools.Report{LlamaServer: tools.Tool{Name: tools.LlamaServer, Status: tools.StatusFound, Path: filepath.Join(h.state, "never-run")}}
-		}
+		// Its server is alive all the same, on the port the start asks for.
+		h.processes.alive[4242] = procs.Identity{Command: "/opt/llama-server --port 8080"}
+		h.processes.listening = map[int][]int{8080: {4242}}
 
 		status, answered := h.post("/v1/start", `{"id":"qwen"}`)
 
 		if status != http.StatusConflict || answered["error"] != "refused" || !strings.Contains(answered["detail"].(string), path) {
 			t.Errorf("answered %d %v, want refused naming %s", status, answered, path)
+		}
+		if servers.started.Load() != 0 {
+			t.Error("a start over an unreadable record was begun")
 		}
 	})
 	t.Run("the spawn failed", func(t *testing.T) {
