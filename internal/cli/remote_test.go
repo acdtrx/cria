@@ -123,12 +123,15 @@ func TestRemoteRefusesAPortItCannotBind(t *testing.T) {
 	defer socket.Close()
 	port := socket.Addr().(*net.TCPAddr).Port
 	fake := &fakeServers{}
-	app, _, errOut := newTestApp(remoteTree(port), fake)
+	app, out, errOut := newTestApp(remoteTree(port), fake)
 	root := t.TempDir()
 	app.stateRoot = func() (string, error) { return root, nil }
 
 	if code := app.run([]string{"remote"}, "9.9.9-test"); code != exitFailure {
 		t.Fatalf("exit code %d, want %d", code, exitFailure)
+	}
+	if said := out.String(); strings.Count(said, "\n") != 1 || !strings.Contains(said, filepath.Join(root, "remote", "token")) || strings.Contains(said, "listening on") {
+		t.Errorf("cria wrote %q to stdout, want one line saying where the token it generated is", said)
 	}
 	if len(fake.asked) != 2 {
 		t.Errorf("the port was asked about %d times, want before the bind and after it", len(fake.asked))

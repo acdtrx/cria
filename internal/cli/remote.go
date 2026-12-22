@@ -56,10 +56,19 @@ func (a *app) remote(args []string, version string) int {
 		return a.fail("remote: %v", err)
 	}
 
+	// The line a start writes begins before the bind when there is a new token to
+	// tell of: a bind that fails has generated one all the same.
+	if token.Created {
+		a.printf("generated this host's token in %s (`cria remote token` prints it); ", token.Path)
+	}
+
 	// A tree may spell an IPv6 address in brackets, which JoinHostPort adds.
 	address := net.JoinHostPort(strings.Trim(tree.Settings.RemoteHost(), "[]"), strconv.Itoa(port))
 	socket, err := net.Listen("tcp", address)
 	if err != nil {
+		if token.Created {
+			a.printf("not listening\n")
+		}
 		if held, asked := remotePortHeld(manager, port, settingsPath); asked == nil && held != "" {
 			return a.fail("remote: %s", held)
 		}
@@ -70,11 +79,7 @@ func (a *app) remote(args []string, version string) int {
 	// signal at once.
 	ctx, stop := a.signalled()
 	defer stop()
-	generated := ""
-	if token.Created {
-		generated = fmt.Sprintf("; generated this host's token in %s (`cria remote token` prints it)", token.Path)
-	}
-	a.printf("listening on %s, cria %s%s\n", socket.Addr(), version, generated)
+	a.printf("listening on %s, cria %s\n", socket.Addr(), version)
 
 	err = remote.Serve(ctx, socket, remote.Handler(remote.Host{
 		Version:     version,
