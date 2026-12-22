@@ -326,21 +326,14 @@ Group entries under headings as themes emerge.
 
 ## Reach
 
-- **`cria remote` against a real host, live.** The listener, its four requests and
-  its launchd agent are tested on fakes and on stand-in processes; none of it has
-  been run on a serving host yet. The checks its build left for a person:
-  - from another machine on the LAN, with the token, read `/v1/status` and
-    `/v1/entries`; without it, get `401`;
-  - stop the running entry, start another, and read `running` from status — and
-    see whether a start sent right after a stop is refused for the port (Serve,
-    "A stop confirms the recorded pid alone");
-  - press Ctrl-C on a foreground `cria remote` while a start is in hand: the
-    server stays up and its record still reads live;
-  - install the agent by the steps `cria remote launchd` prints, log out and in,
-    and see the listener answer and a server started through it keep its pid —
-    launchd's manual settles a stop of the agent, not a logout;
-  - the printed restart step brings the listener back on the new binary.
-  (noted 2026-12-22.) Remove when they have been run on a host.
+- **`cria remote` across a logout, live.** The listener, its four requests and its
+  launchd agent ran on a serving host on 2026-12-22: status and entries from
+  another machine, every refusal, a stop and a start back to back, an interrupt
+  during a start, the agent's install, restart and uninstall, each with the
+  model server keeping its pid. One check is left, and it needs a person at the
+  screen: log out and in, and see the listener answer again and a server started
+  through it keep its pid — launchd's manual settles a stop of the agent, not a
+  logout. (noted 2026-12-22.) Remove when it has been run.
 - **Remote-host backend.** One TUI driving other hosts over SSH instead of copying
   the binary per host. Revisit trigger: cria runs on 3+ machines and per-host SSH
   sessions become a felt daily friction. (ruled 2026-08-18: v1 is single-host; keep
