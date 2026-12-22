@@ -383,12 +383,37 @@ func TestDownloadProgress(t *testing.T) {
 			}
 
 			// The expected size does not change while a download runs, so the
-			// Hub is asked once per model however often the display refreshes.
+			// Hub is asked once per launch however often the display refreshes.
 			o.snapshot(t, record)
 			if want := []string{entry.Repo + ":" + entry.Quant}; !slices.Equal(o.hub.asked, want) {
 				t.Errorf("the Hub was asked %v, want %v", o.hub.asked, want)
 			}
 		})
+	}
+}
+
+// Every launch asks the Hub for itself: a model re-uploaded upstream since the
+// entry last ran is measured against what is published now, however long this
+// cria has been running.
+func TestEveryLaunchAsksTheHubForItsOwnTotal(t *testing.T) {
+	entry := llamaEntry()
+	o := newObserved(t)
+	o.cache.cache = cacheOf(downloadingRepo(entry.Repo, 1000))
+	o.hub.total = hubapi.Total{Bytes: 4000, Known: true}
+	first := o.start(t, entry, 4242)
+	if status := o.snapshot(t, first); status.Progress.Total != 4000 {
+		t.Fatalf("the first launch's total is %d, want 4000", status.Progress.Total)
+	}
+
+	delete(o.host.alive, 4242)
+	o.hub.total = hubapi.Total{Bytes: 5000, Known: true}
+	second := o.start(t, entry, 4343)
+
+	if status := o.snapshot(t, second); status.Progress.Total != 5000 {
+		t.Errorf("the second launch's total is %d, want what the Hub publishes now, 5000", status.Progress.Total)
+	}
+	if len(o.manager.totals) != 1 {
+		t.Errorf("%d totals are remembered for one entry, want its current launch's alone", len(o.manager.totals))
 	}
 }
 

@@ -33,7 +33,6 @@ import (
 	"time"
 
 	"cria/internal/config"
-	"cria/internal/hubapi"
 	"cria/internal/procs"
 	"cria/internal/tools"
 )
@@ -122,12 +121,11 @@ type Manager struct {
 	// What a Manager remembers between observations. Both are display state,
 	// live only as long as this cria invocation, and are never persisted: which
 	// pid of an entry has answered green — the line between "not answering yet"
-	// and "stopped answering" — and what the Hub said a model comes to. The TUI
-	// refreshes in goroutines of its own, so the mutex is the price of the
-	// memory.
+	// and "stopped answering" — and what the Hub said its model comes to. Servers
+	// are observed side by side, so the mutex is the price of the memory.
 	memory   sync.Mutex
-	greenPID map[string]int          // entry id → the pid whose server answered green
-	totals   map[string]hubapi.Total // model reference → what the Hub says it comes to
+	greenPID map[string]int         // entry id → the pid whose server answered green
+	totals   map[string]launchTotal // entry id → what the Hub said its launch's model comes to
 
 	// The stop windows, held rather than read from the constants so a test can
 	// drive the whole escalation without waiting out a real grace period.
@@ -167,7 +165,7 @@ func New(root string, host procs.Host) *Manager {
 		commandRouter: newHTTPRouterCommand(),
 
 		greenPID: map[string]int{},
-		totals:   map[string]hubapi.Total{},
+		totals:   map[string]launchTotal{},
 		grace:    stopGrace,
 		confirm:  killConfirm,
 		poll:     exitPoll,

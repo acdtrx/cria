@@ -298,34 +298,40 @@ func fetching(repo *hubcache.Repo, total hubapi.Total) (int64, bool) {
 // was settled by its probe.
 func (m *Manager) cacheOnce() cacheReader { return sync.OnceValues(m.cache) }
 
+// launchTotal is what the Hub said one launch's model comes to: the pid tells
+// this launch of an entry from its last one.
+type launchTotal struct {
+	pid   int
+	total hubapi.Total
+}
+
 // modelTotal answers what one record's model comes to when complete, asking the
-// Hub at most once per model per cria invocation. The expected size does not
+// Hub at most once per launch per cria invocation. The expected size does not
 // change while a download runs, and this sits on the TUI's refresh tick: asking
 // again every second would put a network round trip between the display and
 // every frame.
 //
-// The key is the model rather than the entry, because the model is what was
-// sized: two entries serving one model ask once, and an entry pointed at
-// another model gets its own answer instead of the previous one's.
+// The memory is per entry and keyed by the launch's pid, as the green one is
+// (rememberGreen): a new launch asks again. A cria that runs for weeks would
+// otherwise measure a model re-uploaded upstream against the size and the hashes
+// of the copy it replaced, and hold an answer for every model it ever watched.
 //
 // A Hub that could not answer is remembered too. Asking again on the next tick
 // would put a five-second timeout in front of the display for as long as the
 // host is offline, and the cost of remembering is the one it already carries:
-// bytes without a percentage until cria is next run.
+// bytes without a percentage until the entry is next started.
 func (m *Manager) modelTotal(record Record) hubapi.Total {
-	key := fmt.Sprintf("%s %s:%s", record.Backend, record.Repo, record.Quant)
-
 	m.memory.Lock()
-	total, asked := m.totals[key]
+	held, asked := m.totals[record.EntryID]
 	m.memory.Unlock()
-	if asked {
-		return total
+	if asked && held.pid == record.PID {
+		return held.total
 	}
 
-	total = m.hub(record.entry())
+	total := m.hub(record.entry())
 
 	m.memory.Lock()
-	m.totals[key] = total
+	m.totals[record.EntryID] = launchTotal{pid: record.PID, total: total}
 	m.memory.Unlock()
 	return total
 }
