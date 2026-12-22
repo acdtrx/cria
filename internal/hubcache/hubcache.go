@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"time"
 )
@@ -278,6 +279,23 @@ func (c *Cache) Repo(id string) (*Repo, bool) {
 		}
 	}
 	return nil, false
+}
+
+// blobHash is how the cache names a blob in a repository's own blobs/: the
+// SHA-256 the Hub published for a large file, the git object id of a small one.
+var blobHash = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
+
+// IsBlobName reports whether a name is one the cache gives a blob.
+func IsBlobName(name string) bool { return blobHash.MatchString(name) }
+
+// BlobName is the hash the cache names a file's bytes by, or empty where it
+// keeps them under no hash: a snapshot holding a copy instead of a link.
+func (r *Repo) BlobName(file File) string {
+	name := filepath.Base(file.Blob)
+	if filepath.Dir(file.Blob) != filepath.Join(r.Dir, "blobs") || !IsBlobName(name) {
+		return ""
+	}
+	return name
 }
 
 // Item finds the quantization a llama entry names, by the rule MatchQuant

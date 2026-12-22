@@ -7,7 +7,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -24,10 +23,6 @@ import (
 // roomToSpare is what a backup leaves free on the folder's volume (settled
 // 2026-12-16, user; the script's reserve).
 const roomToSpare = 1 << 30
-
-// blobName is how the cache names a blob in a repository's own blobs/: the
-// SHA-256 the Hub published for a large file, the git object id of a small one.
-var blobName = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 
 // step is what one file of the unit needs.
 type step struct {
@@ -308,17 +303,11 @@ func (st *jobState) twinOf(dir string, m *manifest, sum string, size int64) int 
 }
 
 // cacheNames is the reference hash and the blob name the cache gives a file:
-// a blob in the repository's own blobs/ is named by its content's SHA-256 when
-// the name is 64 hex digits — the hash the Hub published and the download was
-// checked against — and by its git object id when it is 40.
+// the name is the content's SHA-256 when it is 64 hex digits — the hash the Hub
+// published and the download was checked against — and its git object id when it
+// is 40.
 func cacheNames(repo *hubcache.Repo, file hubcache.File) (ref, blob string) {
-	if filepath.Dir(file.Blob) != filepath.Join(repo.Dir, "blobs") {
-		return "", ""
-	}
-	name := filepath.Base(file.Blob)
-	if !blobName.MatchString(name) {
-		return "", ""
-	}
+	name := repo.BlobName(file)
 	if sha256Hex.MatchString(name) {
 		return name, name
 	}

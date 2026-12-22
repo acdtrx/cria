@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"cria/internal/hubcache"
 )
 
 // The manifest's two formats (docs/specs/BACKUP.md, Layout). Format 1 is what
@@ -147,7 +149,7 @@ func parseRecord(fields map[string]json.RawMessage) (record, error) {
 		var named string
 		// A 64-digit name is a SHA-256, and the content's own: one that is not
 		// the record's would put the bytes back under another file's name.
-		if err := json.Unmarshal(blob, &named); err != nil || !blobName.MatchString(named) || (sha256Hex.MatchString(named) && named != r.sha256) {
+		if err := json.Unmarshal(blob, &named); err != nil || !hubcache.IsBlobName(named) || (sha256Hex.MatchString(named) && named != r.sha256) {
 			r.malformed = orFirst(r.malformed, "blob")
 		} else {
 			r.blob = named
