@@ -29,7 +29,7 @@ func TestEveryPathIsRefusedWithoutTheToken(t *testing.T) {
 		"the token's start":    "Bearer " + testToken[:63],
 		"the token upper case": "Bearer " + strings.ToUpper(testToken),
 	} {
-		for path, named := range map[string]bool{"/v1/status": true, "/v1/entries": true, "/": false, "/v2/anything": false} {
+		for path, named := range map[string]bool{"/v1/status": true, "/v1/entries": true, "/v1/start": true, "/v1/stop": true, "/": false, "/v2/anything": false} {
 			for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodOptions} {
 				t.Run(name+" "+method+" "+path, func(t *testing.T) {
 					h := newTestHost(t)
@@ -103,8 +103,13 @@ func TestAPathTheContractDoesNotNameIsNotFound(t *testing.T) {
 
 func TestAnotherMethodIsNotAllowed(t *testing.T) {
 	h := newTestHost(t)
-	for _, method := range []string{http.MethodPost, http.MethodHead, http.MethodPut, http.MethodDelete, http.MethodOptions} {
-		for _, path := range []string{"/v1/status", "/v1/entries"} {
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodHead, http.MethodPut, http.MethodDelete, http.MethodOptions} {
+		for path, taken := range map[string]string{
+			"/v1/status": http.MethodGet, "/v1/entries": http.MethodGet, "/v1/start": http.MethodPost, "/v1/stop": http.MethodPost,
+		} {
+			if method == taken {
+				continue
+			}
 			if status, document := h.ask(method, path); status != http.StatusMethodNotAllowed || document["error"] != "method_not_allowed" {
 				t.Errorf("%s %s answered %d %v, want 405 method_not_allowed", method, path, status, document)
 			}

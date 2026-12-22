@@ -177,7 +177,7 @@ func (m model) picks(entry config.Entry) config.Selection {
 // modal's to describe, and a server of cria's is one keypress on something
 // already on screen.
 func startEntry(entry config.Entry, selection config.Selection, settings config.Settings, check func(config.Settings) tools.Report, servers servers) startedMsg {
-	record, err := serve.StartEntry(servers, entry, selection, func() tools.Report { return check(settings) })
+	record, err := serve.StartEntry(servers, entry, selection, func() tools.Report { return check(settings) }, nil)
 	var refused *serve.StartRefusal
 	switch {
 	case err == nil:

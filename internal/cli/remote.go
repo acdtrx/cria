@@ -90,6 +90,7 @@ func (a *app) remote(args []string, version string) int {
 		Tree:        a.tree,
 		Picks:       a.picksStore,
 		Cache:       a.hubCache,
+		Tools:       a.tools,
 		Out:         a.out,
 	}))
 	if err != nil {

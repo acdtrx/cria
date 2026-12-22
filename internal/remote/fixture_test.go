@@ -19,6 +19,7 @@ import (
 	"cria/internal/picks"
 	"cria/internal/procs"
 	"cria/internal/serve"
+	"cria/internal/tools"
 )
 
 // The host these tests answer from is real but for its process table: a config
@@ -33,8 +34,12 @@ const (
 	revision  = "9f2c0d1e9f2c0d1e9f2c0d1e9f2c0d1e9f2c0d1e"
 )
 
-// fakeProcesses is the process table: the pids that exist and what each runs.
-type fakeProcesses struct{ alive map[int]procs.Identity }
+// fakeProcesses is the process table: the pids that exist, what each runs, and
+// who listens on which port.
+type fakeProcesses struct {
+	alive     map[int]procs.Identity
+	listening map[int][]int
+}
 
 func (p *fakeProcesses) Identify(pid int) (procs.Identity, bool, error) {
 	identity, found := p.alive[pid]
@@ -44,8 +49,8 @@ func (p *fakeProcesses) Stats(int) (procs.Stats, bool, error) {
 	return procs.Stats{RSSBytes: 431288320, CPUPercent: 0.3}, true, nil
 }
 func (p *fakeProcesses) Servers() ([]procs.Process, error)    { panic("the listener scans for no server") }
-func (p *fakeProcesses) WorkingDir(int) (string, bool, error) { return "", false, nil }
-func (p *fakeProcesses) Listeners(int) ([]int, error)         { return nil, nil }
+func (p *fakeProcesses) WorkingDir(int) (string, bool, error) { return "/Users/u/models", true, nil }
+func (p *fakeProcesses) Listeners(port int) ([]int, error)    { return p.listening[port], nil }
 func (p *fakeProcesses) TerminateGroup(int) error             { panic("no server is signalled here") }
 func (p *fakeProcesses) KillGroup(int) error                  { panic("no server is signalled here") }
 func (p *fakeProcesses) Kill(int) error                       { panic("no server is signalled here") }
@@ -94,6 +99,7 @@ func newTestHost(t *testing.T) *testHost {
 		Tree:        func() (*config.Tree, error) { return config.Load(h.config) },
 		Picks:       func() (picks.Picks, error) { return picks.Load(h.state) },
 		Cache:       func() (*hubcache.Cache, error) { return hubcache.Read(h.cache) },
+		Tools:       func(config.Settings) tools.Report { return tools.Report{} },
 		Out:         h.out,
 	}
 	return h

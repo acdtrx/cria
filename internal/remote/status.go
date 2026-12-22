@@ -104,9 +104,9 @@ func (l *listener) status() (any, error) {
 	// A router record cria refused is reported like any other it refused: every
 	// server would otherwise go out of sight over the one this face cannot
 	// address.
-	var refused *serve.BrokenRecord
-	if errors.As(routerFailure, &refused) {
-		listing.Broken, routerFailure = append(listing.Broken, *refused), nil
+	var unreadable *serve.BrokenRecord
+	if errors.As(routerFailure, &unreadable) {
+		listing.Broken, routerFailure = append(listing.Broken, *unreadable), nil
 	}
 	if err := errors.Join(failure, routerFailure); err != nil {
 		return nil, err

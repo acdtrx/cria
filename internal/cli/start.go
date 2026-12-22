@@ -116,7 +116,7 @@ func (a *app) startEntry(tree *config.Tree, entry config.Entry, selection config
 	if err != nil {
 		return a.fail("start %s: %v", id, err)
 	}
-	record, err := serve.StartEntry(manager, entry, selection, func() tools.Report { return a.tools(tree.Settings) })
+	record, err := serve.StartEntry(manager, entry, selection, func() tools.Report { return a.tools(tree.Settings) }, nil)
 	if err != nil {
 		return a.fail("start %s: %s", id, startRefusal(entry, err))
 	}

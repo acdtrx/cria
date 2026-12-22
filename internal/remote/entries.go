@@ -177,16 +177,21 @@ func modelsOf(entry config.Entry, cache *hubcache.Cache) ([]modelDocument, error
 			continue
 		}
 		seen[model] = true
-		present := cache.Presence(config.Entry{ID: entry.ID, Backend: entry.Backend, Repo: launch.Repo, Quant: launch.Quant})
 		// The size is of the files a status lists, not what a presence counts: that
 		// is a download's progress, with whatever else the repo is receiving in it.
 		var bytes int64
 		for _, file := range modelFiles(cache, launch.Repo, launch.Quant).Files {
 			bytes += file.Bytes
 		}
-		models = append(models, modelDocument{Repo: launch.Repo, Quant: launch.Quant, Cached: present.Cached, Bytes: bytes})
+		models = append(models, modelDocument{Repo: launch.Repo, Quant: launch.Quant, Cached: presenceOf(cache, entry, launch).Cached, Bytes: bytes})
 	}
 	return models, nil
+}
+
+// presenceOf is how much of the model one launch of an entry serves is in the
+// cache: what `cached` says of it, and what decides whether a start may go ahead.
+func presenceOf(cache *hubcache.Cache, entry config.Entry, launch config.Launch) hubcache.Presence {
+	return cache.Presence(config.Entry{ID: entry.ID, Backend: entry.Backend, Repo: launch.Repo, Quant: launch.Quant})
 }
 
 // replacesModel reports whether picking along a choice can change what is served.

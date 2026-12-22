@@ -1,6 +1,6 @@
 // Package remote is cria's third face: the HTTP listener a coordinator on the
-// LAN asks what this host could serve and what it is serving
-// (docs/specs/REMOTE.md).
+// LAN asks what this host could serve and what it is serving, and has start and
+// stop a server (docs/specs/REMOTE.md).
 //
 // It is a face and not a daemon. It keeps no serving state of its own: every
 // answer is read from the config tree, the state records, the cache and the
@@ -33,6 +33,7 @@ import (
 	"cria/internal/picks"
 	"cria/internal/serve"
 	"cria/internal/statusdoc"
+	"cria/internal/tools"
 )
 
 const (
@@ -54,11 +55,13 @@ const (
 	// finishWithin is how long the requests in hand are given once the listener
 	// was told to stop. Everything behind one is bounded well under it, a client
 	// that has stopped reading included.
-	finishWithin = time.Minute
+	finishWithin = 2 * time.Minute
 )
 
-// Servers is the part of the lifecycle the listener reads.
+// Servers is the part of the lifecycle the listener reads and drives.
 type Servers interface {
+	serve.Starter
+	Stop(record serve.Record) error
 	List() (serve.Listing, error)
 	SnapshotsOver(servers []serve.Server, cache func() (*hubcache.Cache, error)) ([]serve.Status, error)
 	Generating(record serve.Record) serve.Generation
@@ -78,8 +81,10 @@ type Host struct {
 	Tree  func() (*config.Tree, error)
 	Picks func() (picks.Picks, error)
 	Cache func() (*hubcache.Cache, error)
+	Tools func(config.Settings) tools.Report
 
-	// Out takes one line per request refused for its token.
+	// Out takes one line per start and stop, and one per request refused for its
+	// token.
 	Out io.Writer
 }
 
@@ -89,6 +94,15 @@ type listener struct {
 	token        [sha256.Size]byte
 	log          *log.Logger
 	answerWithin time.Duration
+	turn         chan struct{} // held by the one changing request in hand
+}
+
+// answerer works out one request's document.
+type answerer func(http.ResponseWriter, *http.Request) (any, error)
+
+// reading is an endpoint that only reads: its request says nothing but its path.
+func reading(document func() (any, error)) answerer {
+	return func(http.ResponseWriter, *http.Request) (any, error) { return document() }
 }
 
 // Handler is the listener's whole surface as an http.Handler.
@@ -98,6 +112,7 @@ func Handler(host Host) http.Handler {
 		token:        sha256.Sum256([]byte(host.Token)),
 		log:          log.New(host.Out, "", 0),
 		answerWithin: answerWithin,
+		turn:         make(chan struct{}, 1),
 	}
 }
 
@@ -110,6 +125,9 @@ func Serve(ctx context.Context, socket net.Listener, handler http.Handler) error
 		ReadTimeout:       requestWithin,
 		IdleTimeout:       idleWithin,
 		MaxHeaderBytes:    headerLimit,
+		// A request's context ends with the listener's as well as with its client,
+		// so one still waiting its turn is dropped rather than begun.
+		BaseContext: func(net.Listener) context.Context { return ctx },
 		// net/http would otherwise answer `OPTIONS *` itself, without a token.
 		DisableGeneralOptionsHandler: true,
 	}
@@ -139,10 +157,12 @@ func Serve(ctx context.Context, socket net.Listener, handler http.Handler) error
 func (l *listener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	endpoints := map[string]struct {
 		method string
-		answer func() (any, error)
+		answer answerer
 	}{
-		"/v1/status":  {http.MethodGet, l.status},
-		"/v1/entries": {http.MethodGet, l.entries},
+		"/v1/status":  {http.MethodGet, reading(l.status)},
+		"/v1/entries": {http.MethodGet, reading(l.entries)},
+		"/v1/start":   {http.MethodPost, l.changing("start", "started", []string{"id", "picks"}, l.start)},
+		"/v1/stop":    {http.MethodPost, l.changing("stop", "stopped", []string{"id"}, l.stop)},
 	}
 	endpoint, named := endpoints[r.URL.Path]
 	if !l.authorized(r) {
@@ -168,7 +188,7 @@ func (l *listener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	document, err := endpoint.answer()
+	document, err := endpoint.answer(w, r)
 	if err != nil {
 		l.refuse(w, refusalOf(err))
 		return

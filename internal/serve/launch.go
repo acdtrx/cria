@@ -77,13 +77,17 @@ type Starter interface {
 //     answer at once and run nothing;
 //   - its engine's tool is usable, ahead of the port, because a host without
 //     llama-server has to hear about llama-server;
+//   - the caller's own condition on the launch holds, where it has one, ahead of
+//     the port so that nobody stops a server to make room for a start that could
+//     not be;
 //   - its port is free.
 //
 // A refusal is a *config.PickError, a *engine.ToolError or a *StartRefusal.
 // Start then asks its version and looks once more at what may have changed under
 // that run, right before it spawns.
-func StartEntry(servers Starter, entry config.Entry, selection config.Selection, check func() tools.Report) (Record, error) {
-	if _, err := config.Resolve(entry, selection); err != nil {
+func StartEntry(servers Starter, entry config.Entry, selection config.Selection, check func() tools.Report, condition func(config.Launch) error) (Record, error) {
+	launch, err := config.Resolve(entry, selection)
+	if err != nil {
 		return Record{}, err
 	}
 	if held, running, err := servers.Running(entry.ID); err != nil {
@@ -101,6 +105,11 @@ func StartEntry(servers Starter, entry config.Entry, selection config.Selection,
 		return Record{}, err
 	}
 
+	if condition != nil {
+		if err := condition(launch); err != nil {
+			return Record{}, err
+		}
+	}
 	if err := refuseIfHeld(servers, entry.ID, entry.Port); err != nil {
 		return Record{}, err
 	}
