@@ -161,7 +161,8 @@ tree the tools write.
 | `internal/serve` | a managed server's life: compose, spawn detached, record, observe, stop, and the one start sequence every face goes through (`specs/SERVE.md`) | `New(root, host)`, `StartEntry` | `config`, `tools`, `engine`, `procs`, `picks`, `hubcache`, `hubapi` |
 | `internal/statusdoc` | the servers and the router as one JSON document: what `cria status --json` prints and `cria remote` answers with, plus its own keys (`specs/SERVE.md`) | `Of`, `ServerOf`, `RouterOf`, `ObserveRouter` | `serve` |
 | `internal/remote` | the listener: the token, the requests, the refusals and the documents they answer with (`specs/REMOTE.md`) | `ReadToken(root)`, `OutputPath(root)`, `Handler(host)`, `Serve(ctx, socket, handler)` | `config`, `tools`, `engine`, `picks`, `serve`, `hubcache`, `statusdoc` |
-| `internal/cli` | parsing, ordering and output for the subcommands (`specs/CLI.md`) | `Dispatch(args, version, tui)` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `statusdoc`, `remote`, `hubcache`, `backup`, `format` |
+| `internal/selfupdate` | replacing the running binary with the latest release, and which file that binary is (`specs/CLI.md`) | `New()`, `ExecutablePath()` | — |
+| `internal/cli` | parsing, ordering and output for the subcommands (`specs/CLI.md`) | `Dispatch(args, version, tui)` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `statusdoc`, `remote`, `hubcache`, `backup`, `format`, `selfupdate` |
 | `internal/tui` | the program frame and its screens (`specs/TUI.md`) | `Run()` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `hubcache`, `backup`, `format` |
 
 `serve` never imports `hubcache`'s delete side and `hubcache` never imports
@@ -182,6 +183,7 @@ graph BT
     serve[serve]
     statusdoc[statusdoc]
     remote[remote]
+    selfupdate[selfupdate]
     cli[cli]
     tui[tui]
     main["main.go"]
@@ -230,6 +232,7 @@ graph BT
     cli --> format
     cli --> hubcache
     cli --> backup
+    cli --> selfupdate
 
     tui --> serve
     tui --> picks
