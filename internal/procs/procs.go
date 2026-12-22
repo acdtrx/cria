@@ -186,6 +186,10 @@ func run(program string, args ...string) (string, error) {
 	// Without WaitDelay a child that leaked its output pipe to a grandchild keeps
 	// the read alive past the kill, and the timeout would not bound this call.
 	cmd.WaitDelay = time.Second
+	// A group of its own: a terminal's Ctrl-C goes to every process of cria's, and
+	// a question cut off by it would be asked about a server cria is in the middle
+	// of starting or stopping.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return string(out), fmt.Errorf("%s did not answer within %s", program, probeTimeout)
@@ -196,12 +200,13 @@ func run(program string, args ...string) (string, error) {
 // answered reports whether a program ran all the way to a verdict. `ps` and
 // `lsof` exit non-zero with nothing on stdout when the thing asked about does
 // not exist, so an exit status is an answer — absence — while a program that
-// could not start, or that the timeout cut off, is a failure the caller has to
-// hear about.
+// could not start, or that a signal or the timeout cut off, is a failure the
+// caller has to hear about: it never got to say whether the thing is there, and
+// what it had printed by then may be half a row.
 func answered(err error) bool {
 	if err == nil {
 		return true
 	}
 	var exit *exec.ExitError
-	return errors.As(err, &exit)
+	return errors.As(err, &exit) && exit.Exited()
 }

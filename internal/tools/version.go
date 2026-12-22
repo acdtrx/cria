@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -77,6 +78,9 @@ func runFlag(path, flag string, within time.Duration) (string, error) {
 	// Without WaitDelay a child that leaked its output pipe to a grandchild keeps
 	// the read alive past the kill, and the timeout would not bound this call.
 	cmd.WaitDelay = time.Second
+	// A group of its own, so a terminal's Ctrl-C to cria's does not reach it: a
+	// run cut off that way reads as a program with no version, or an unfit one.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	output, err := cmd.CombinedOutput()
 	if err != nil && ctx.Err() != nil {
 		// The kill was cria's own timeout: say that, not "signal: killed" — the

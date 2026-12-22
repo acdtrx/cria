@@ -51,13 +51,13 @@ const lstartWords = 5
 //	ps -ww -o pid=,lstart=,command= -p PID
 func (System) Identify(pid int) (Identity, bool, error) {
 	out, err := run(psProgram, psWide, psColumns, psIdentityColumns, psSelectPID, strconv.Itoa(pid))
+	if !answered(err) {
+		return Identity{}, false, fmt.Errorf("identifying pid %d: %w", pid, err)
+	}
 	for _, process := range parseProcesses(out) {
 		if process.PID == pid {
 			return process.Identity, true, nil
 		}
-	}
-	if !answered(err) {
-		return Identity{}, false, fmt.Errorf("identifying pid %d: %w", pid, err)
 	}
 	return Identity{}, false, nil
 }
@@ -67,11 +67,11 @@ func (System) Identify(pid int) (Identity, bool, error) {
 //	ps -ww -o pid=,rss=,%cpu= -p PID
 func (System) Stats(pid int) (Stats, bool, error) {
 	out, err := run(psProgram, psWide, psColumns, psStatsColumns, psSelectPID, strconv.Itoa(pid))
-	if stats, ok := parseStats(out, pid); ok {
-		return stats, true, nil
-	}
 	if !answered(err) {
 		return Stats{}, false, fmt.Errorf("reading the stats of pid %d: %w", pid, err)
+	}
+	if stats, ok := parseStats(out, pid); ok {
+		return stats, true, nil
 	}
 	return Stats{}, false, nil
 }

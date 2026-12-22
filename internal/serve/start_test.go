@@ -620,6 +620,73 @@ func TestAnUnreadableProcessTableIsReportedAfterTheSpawn(t *testing.T) {
 	}
 }
 
+// interrupted is a process table whose first questions are cut off.
+type interrupted struct {
+	*fakeHost
+	questions int
+}
+
+func (h *interrupted) Identify(pid int) (procs.Identity, bool, error) {
+	if h.questions > 0 {
+		h.questions--
+		return procs.Identity{}, false, errors.New("identifying the pid: signal: interrupt")
+	}
+	return h.fakeHost.Identify(pid)
+}
+
+// A question about the fresh server that was cut off is asked again: a record
+// with no identity over a live process is one no stop could ever act on.
+func TestAnInterruptedIdentityCaptureIsAskedAgain(t *testing.T) {
+	entry := llamaEntry()
+	host := &fakeHost{alive: map[int]procs.Identity{4242: identityOf(strings.Join(composedFor(t, entry, nil), " "))}}
+	manager := newManager(t, &interrupted{fakeHost: host, questions: 2})
+	manager.spawn = (&fakeSpawner{pid: 4242}).launch
+
+	record, err := manager.Start(entry, nil, usableReport())
+	if err != nil {
+		t.Fatalf("starting: %v", err)
+	}
+	if live, err := manager.Live(record); err != nil || !live || record.Identity == (procs.Identity{}) {
+		t.Errorf("the record holds the identity %+v and reads live=%v (%v), want the running server's", record.Identity, live, err)
+	}
+}
+
+// A process table that fails while a stop is watching is not the server having
+// gone: the stop says so, and the record stays.
+func TestAStopWhoseQuestionIsCutOffKeepsTheRecord(t *testing.T) {
+	host := &fakeHost{}
+	manager := newManager(t, host)
+	record, _ := startOne(t, manager, host, llamaEntry(), 4242)
+	cut := &cutAfterSignal{fakeHost: host}
+	manager.host = cut
+
+	if err := manager.Stop(record); err == nil || !strings.Contains(err.Error(), "interrupt") {
+		t.Errorf("the stop answered %v, want that it could not tell", err)
+	}
+	if _, found, err := manager.loadRecord(record.EntryID); err != nil || !found {
+		t.Errorf("the record is gone (%v) with its server still running", err)
+	}
+}
+
+// cutAfterSignal is a process table that cannot be read once a server was
+// signalled.
+type cutAfterSignal struct {
+	*fakeHost
+	signalled bool
+}
+
+func (h *cutAfterSignal) TerminateGroup(pgid int) error {
+	h.signalled = true
+	return h.fakeHost.TerminateGroup(pgid)
+}
+
+func (h *cutAfterSignal) Identify(pid int) (procs.Identity, bool, error) {
+	if h.signalled {
+		return procs.Identity{}, false, errors.New("identifying the pid: signal: interrupt")
+	}
+	return h.fakeHost.Identify(pid)
+}
+
 // The launch time is the record's own, and the log file is named after it.
 func TestTheRecordCarriesItsLaunchTime(t *testing.T) {
 	host := &fakeHost{}

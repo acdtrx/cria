@@ -3,7 +3,9 @@ package tools
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -138,4 +140,14 @@ func script(t *testing.T, body string) string {
 		t.Fatalf("writing the program: %v", err)
 	}
 	return path
+}
+
+// A terminal's Ctrl-C goes to cria's whole process group, and must not cut off
+// the program cria is asking.
+func TestAProgramIsAskedInAGroupOfItsOwn(t *testing.T) {
+	path := script(t, "exec ps -o pgid= -p $$")
+
+	if group := launchVersion(path, 10*time.Second); group == "" || group == strconv.Itoa(syscall.Getpgrp()) {
+		t.Errorf("the program ran in the group %q, want one that is not cria's own (%d)", group, syscall.Getpgrp())
+	}
 }

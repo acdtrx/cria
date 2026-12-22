@@ -45,11 +45,11 @@ const cwdFD = "cwd"
 //	lsof -a -p PID -d cwd -F n
 func (System) WorkingDir(pid int) (string, bool, error) {
 	out, err := run(lsofProgram, lsofAND, lsofSelectPID, strconv.Itoa(pid), lsofSelectFD, cwdFD, lsofFields, string(lsofFD)+string(lsofName))
-	if dir, ok := parseWorkingDir(out); ok {
-		return dir, true, nil
-	}
 	if !answered(err) {
 		return "", false, fmt.Errorf("reading the working directory of pid %d: %w", pid, err)
+	}
+	if dir, ok := parseWorkingDir(out); ok {
+		return dir, true, nil
 	}
 	return "", false, nil
 }

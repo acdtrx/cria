@@ -167,6 +167,10 @@ func (m *Manager) refuseIfRunning(entryID string) error {
 // names the program or is gone — the settle window bounds the whole thing
 // (internal/serve, identitySettle).
 //
+// A question that failed is asked again within the window too: the server is up by
+// now, and one `ps` cut off must not cost its record the identity every later stop
+// goes by. Only a process table that stays unreadable is reported.
+//
 // Two answers end the wait with no identity at all. A pid that has gone was a
 // server that failed on its first breath; a pid that never names the program
 // within the window is either that same failure lingering as an unreaped
@@ -178,17 +182,14 @@ func (m *Manager) captureIdentity(pid int, launched func(command string) bool) (
 	deadline := time.Now().Add(m.settle)
 	for {
 		identity, found, err := m.host.Identify(pid)
-		if err != nil {
-			return procs.Identity{}, err
-		}
-		if !found {
+		if err == nil && !found {
 			return procs.Identity{}, nil
 		}
-		if launched(identity.Command) {
+		if err == nil && launched(identity.Command) {
 			return identity, nil
 		}
 		if !time.Now().Before(deadline) {
-			return procs.Identity{}, nil
+			return procs.Identity{}, err
 		}
 		time.Sleep(m.settlePoll)
 	}
