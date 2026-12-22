@@ -33,7 +33,10 @@ don't own.
    there; cria's job is making both sides visible in one place with true disk sizes.
 3. **Servers outlive the TUI; there is no daemon** (settled 2026-08-18). cria spawns
    servers detached, records them in runtime state, and re-attaches on next launch.
-   The TUI exists to start, check and stop — closing it stops nothing.
+   The TUI exists to start, check and stop — closing it stops nothing. `cria remote`
+   is a long-running cria process and changes none of this (amended 2026-12-22): it
+   holds no serving state, no server needs it, and killing it stops nothing
+   (`docs/specs/REMOTE.md`).
 4. **The config tree is the interface** (settled 2026-08-18). One TOML file per
    launchable entry — backend, Hub reference, port, passthrough args; a model run
    in variations declares them as `[[choice]]` axes inside its one file, picked in
@@ -65,7 +68,10 @@ don't own.
    it broke on every llama.cpp release. Richer telemetry waits for a maintained
    upstream API (`docs/BACKLOG.md`).
 7. **One host, one binary** (settled 2026-08-18). cria manages the machine it runs
-   on; the remote story is SSH-ing there and running it. macOS (two Macs) is the
+   on; the remote story is SSH-ing there and running it — or, for a program, asking
+   that host's own `cria remote` (amended 2026-12-22, user: switching models
+   became a coordinator's job between two benchmark builds). Either way a cria
+   manages its own host and knows of no other. macOS (two Macs) is the
    lived-on platform; Linux keeps compiling but earns support only when someone
    actually runs it.
 
@@ -93,6 +99,9 @@ don't own.
 - **Lifecycle subcommands** — `cria start`, `cria stop`, `cria status` (with
   `--json`) alongside the TUI, sharing the same lifecycle layer (settled 2026-08-18:
   agent validation of freshly written entries is the use case).
+- **Remote** (added 2026-12-22) — `cria remote` listens on HTTP, behind a token,
+  for a coordinator on the LAN: what this host could serve, what it is serving,
+  start an entry, stop one. Nothing else (`docs/specs/REMOTE.md`).
 - **Foreign servers** — `llama-server` / `mlx_lm.server` / `vllm` / `splash` processes cria didn't start
   are detected and shown with pid, command line and working directory, with an
   offered kill (settled 2026-08-18) — the forgotten-terminal case, and the answer to
@@ -109,6 +118,7 @@ don't own.
 
 ## Anti-goals
 
-Not a daemon, not a proxy or auto-swapper (llama-swap exists), not a model registry
-(ollama exists), not a chat client, not a metrics dashboard. Features earn their
-place — this list is the standing reminder.
+Not a daemon servers depend on (amended 2026-12-22: `cria remote` is a listener,
+and nothing needs it running), not a proxy or auto-swapper (llama-swap exists), not
+a model registry (ollama exists), not a chat client, not a metrics dashboard.
+Features earn their place — this list is the standing reminder.

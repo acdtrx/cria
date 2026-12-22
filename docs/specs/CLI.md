@@ -136,6 +136,20 @@ its subsystem.
     confirm, and nothing here speaks confirmation.
   - `cria backup job` is the job's own command line: internal, absent from help, and
     of no use typed. It exists so the job is a process `ps` can name.
+- `cria remote [token|launchd]` (settled 2026-12-22) — the listener a coordinator
+  on the LAN drives this host through (`docs/specs/REMOTE.md`).
+  - A bare `cria remote` listens in the foreground until it is signalled. It is
+    the one group whose bare form does something rather than report: listening
+    is the whole of what it is for, and it changes nothing on the host until a
+    request with the token asks. It exits 1 when it cannot listen — no
+    `[remote]` port, a held port, an unreadable token file — naming which.
+  - `token` prints this host's token, generating it when there is none, and
+    nothing else on stdout, so it can be piped.
+  - `launchd` prints the per-user launchd agent to stdout and its install, check
+    and remove steps to stderr, as `wired-limit` does; it refuses off macOS.
+  - The name is `remote` and not `serve` (settled 2026-12-22, user): "serve" is
+    already the model servers' lifecycle, in the code and in
+    `docs/specs/SERVE.md`.
 - `cria wired-limit <MB>` (settled 2026-08-18, user-designed) — generates the
   launchd plist that pins `iogpu.wired_limit_mb` at boot (Apple-silicon Macs
   reset it, and big models need the headroom): the plist to **stdout** so a

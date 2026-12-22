@@ -50,6 +50,7 @@ carries the reality.
 | `host`    | string   | optional; bind address, default `0.0.0.0` (via `config.toml` `default_host` if set) |
 | `name`    | string   | optional display name; defaults to the id                                 |
 | `args`    | string[] | optional; the server's own flags, token for token, passed verbatim        |
+| `client`  | table    | optional; what a client of this model needs to know, passed through unread (The client table, below) |
 
 **Args are passthrough, not schema** (settled 2026-08-18). cria types only what it
 must understand to do its job — backend, repo, quant, port — and hands `args` to the
@@ -159,6 +160,7 @@ next to the options, where fit measurements already live.
 | `[[choice.option]]` `quant`  | string   | optional; replaces the entry's `quant`; llama and splash entries only |
 | `[[choice.option]]` `repo`   | string   | optional; replaces the entry's `repo` (an MLX or vLLM quant is its own repo) |
 | `[[choice.option]]` `args`   | string[] | optional; merged over the entry's args when the option is picked |
+| `[[choice.option]]` `client` | table    | optional; laid over the entry's `client` table when the option is picked |
 
 - A choice needs at least one option, and the **first option is the config
   default**. A one-option choice is legal: a named, always-on block of args.
@@ -208,6 +210,61 @@ next to the options, where fit measurements already live.
 - An entry with no choices behaves exactly as today. A running server is never
   confused by choice edits: its record carries the picks it composed and the
   full command line (`docs/specs/SERVE.md`).
+
+## The client table (settled 2026-12-22, user)
+
+A program that uses a served model — a coding agent in a benchmark build, above
+all — has to be configured with facts no server flag states for it: the context
+window it may fill, the most tokens it may ask for, whether the model reasons and
+how thinking is passed. Those are true of the model in this entry, so they are
+written in the entry, as data cria carries and does not read. A model installed in
+cria is then usable from a coordinator with nothing written anywhere else.
+
+```toml
+[client]
+context_window = 131072
+max_output_tokens = 32768
+reasoning = true
+
+[[choice]]
+name = "context"
+
+[[choice.option]]
+name = "128k"
+args = ["-c", "131072"]
+
+[[choice.option]]
+name = "256k"
+args = ["-c", "262144"]
+client = { context_window = 262144 }
+```
+
+- **cria reads no key in it.** It checks that `client` is a table and nothing
+  more: any key, any TOML value. It is the one place in an entry where an unknown
+  key is not an error, because every key in it is unknown to cria by design.
+  Which keys mean something is the reader's contract — today the images banco
+  runs builds in — and is documented there.
+- **A picked option's table is laid over the entry's, key by key**, at the top
+  level: the option's value replaces the entry's under the same key, whole. It is
+  how a fact that moves with a pick — the context window above all — stays true
+  of what is running.
+- Options of two **different** choices setting the same key are refused at load,
+  naming the key and both options: both are picked at once, so there is no
+  winner. It is the rule flags follow (Choices, above). Options of the same
+  choice share keys freely.
+- It reaches a reader two ways, both through `cria remote`
+  (`docs/specs/REMOTE.md`): as written, on the entry and on each option, in
+  `/v1/entries`; and resolved for the picks a server was launched with, in
+  `/v1/status`, from that server's record (`docs/specs/SERVE.md`, State
+  records). A TOML date or time is carried as its text.
+- **The cost is stating a fact twice.** A context size written in `args` and in
+  `client` can drift apart, and cria cannot notice: it reads neither. Rejected:
+  cria deriving `client` values from `args` — that is interpreting the flags
+  (Args are passthrough, above); and cria reading them from the running server —
+  llama-server's `/props` knows the context and the slots, another engine
+  publishes something else or nothing, and none of them knows the output limit
+  or how thinking is passed.
+- Nothing else uses it: the TUI, `cria list` and `cria status` do not show it.
 
 ## engines/&lt;engine&gt;.toml — what this machine serves a backend with (settled 2026-08-31)
 
@@ -292,10 +349,16 @@ there rather than repeated in fifteen profiles.
 | `logs_kept`    | integer | optional; launch logs kept per entry and for the router, at least 1; `3` when absent |
 | `backup_dir`   | string  | optional; an absolute path to the folder models are backed up to; the backup feature is off when absent |
 | `[tools]`      | table   | optional; `llama_server`, `mlx_lm_server`, `vllm`, `splash`, `hf` — absolute paths overriding `PATH` lookup |
+| `[remote]`     | table   | optional; `port` — the port `cria remote` listens on, and without it there is no listener to start; `host` — its bind address, by the entries' own rule (`default_host`, else `0.0.0.0`) |
 
 `default_port` exists because entries are expected to share one port — a stable
 endpoint the consuming agent never reconfigures; swapping models is stop-then-start
 on the same port (settled 2026-08-18, `docs/cria.md`, v1 surface).
+
+`[remote]` holds where the listener is and nothing about who may use it (settled
+2026-12-22): its token is cria's own state, never a key here
+(`docs/specs/REMOTE.md`). It takes no port from `default_port`, for the router's
+reason: that is the port the entries share.
 
 `backup_dir` is a path and nothing more (settled 2026-12-15): cria mounts nothing and
 the tree holds no credentials. What makes the folder usable, and what cria writes

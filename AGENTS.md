@@ -31,12 +31,14 @@ long prose. Use plain English, not niche or trendy terminology.
   `docs/TECH-STACK.md`. Package manager: Go modules; add no other build tooling.
 - Commands — add each when it is first implemented; keep this line current. Dev
   `go run .` · Tests `go test ./...` · Lint `gofmt -l .` + `go vet ./...`
-- Hard constraints: a single-host tool (one binary per machine, no remote management);
-  daemonless — managed servers are detached processes that outlive the TUI; the Hugging
-  Face cache is the single source of truth for models; the config tree
-  (`~/.config/cria/`) is the interface — cria reads and drives it, and writes there only
-  the root, `models/` and `AGENTS.md` when missing, and the create-only entry files
-  `cria new` scaffolds; server logs are never parsed for data.
+- Hard constraints: a single-host tool — one binary per machine, managing that machine
+  only; `cria remote` lets a coordinator on the LAN ask it to (amended 2026-12-22,
+  `docs/specs/REMOTE.md`); daemonless — managed servers are detached processes that
+  outlive the TUI and need no cria process to run; the Hugging Face cache is the single
+  source of truth for models; the config tree (`~/.config/cria/`) is the interface —
+  cria reads and drives it, and writes there only the root, `models/` and `AGENTS.md`
+  when missing, and the create-only entry files `cria new` scaffolds; server logs are
+  never parsed for data.
 
 ## Small work
 

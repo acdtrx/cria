@@ -47,6 +47,14 @@ sent the repo; Splash lists its model exactly as `--model` was written,
   composed command line, log path, launch timestamp — and, for an entry with
   choices, the picks the launch composed (settled 2026-08-22): what runs is a
   combination, and the record is where a combination's identity lives.
+- **A record carries two facts for whoever asks later what served** (settled
+  2026-12-22, `docs/specs/REMOTE.md`): what the backend's program printed for
+  `--version` just before the spawn (`docs/specs/TOOLS.md`, The version a launch
+  records), and the entry's `client` table as the launch resolved it
+  (`docs/specs/CONFIG.md`, The client table). Both are the launch's, so neither a
+  program upgraded under a running server nor an entry edited after the start
+  changes what the record says. Every start records them, whichever face asked
+  for it.
 - **A record says what its server was started to serve, and there are two answers**
   (settled 2026-08-31): one entry's server serves a model, named by `repo` (and
   `quant`); an engine's own server serves the models a composed preset lists, and

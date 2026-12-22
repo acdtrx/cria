@@ -52,8 +52,19 @@ Group entries under headings as themes emerge.
   request counters), so validate's busy gate could ask a Splash holder instead
   of answering "unverifiable", and the slots view could show it. It is a second
   shape beside llama's `/slots`, read by its own engine. (ruled 2026-12-12,
-  user: backlog.) Revisit trigger: a validate that displaces a Splash server
-  mid-answer.
+  user: backlog.) `cria remote` reports the same answer as `busy`, so a
+  coordinator cannot tell either. (ruled 2026-12-22, user: still backlog.)
+  Revisit trigger: a validate, or a coordinator's stop, that cuts off a Splash
+  server mid-answer.
+- **Starts that cannot fetch.** A start through `cria remote` refuses a model
+  that is not cached, but a server can still fetch what cache presence does not
+  count: llama-server re-fetches a file re-uploaded upstream under the same name
+  (Unsloth, 2026-12-07), and a revision pinned in `args` is not what presence
+  reads. Each engine has an offline mode (`--offline` for llama-server,
+  `HF_HUB_OFFLINE=1` for huggingface_hub's), which a remote start could set.
+  Until then `/v1/status` reports the served files' hashes, so the change is at
+  least visible afterwards. (noted 2026-12-22.) Revisit trigger: a remote start
+  downloads something the user did not approve.
 - **Splash's draft repo in cache presence.** Splash fetches a draft model from
   a repo of its own (`incoai/<model>-DFlash2`) beside every model it serves. An
   entry's presence and download progress count the entry's repo alone, so a

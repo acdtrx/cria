@@ -69,6 +69,27 @@ each one's absence disables.
   requirements — except the ones this spec enforces (llama.cpp build ≥ 8498,
   the router flag).
 
+## The version a launch records (settled 2026-12-22, user)
+
+- Just before it spawns a server, cria runs that server's program with
+  `--version` and keeps what it printed, on either stream, in the server's
+  record (`docs/specs/SERVE.md`, State records). It is the same for every
+  engine, llama-server included, and it happens at every start — from the CLI,
+  the TUI or `cria remote` — so the record names the program that was launched,
+  not the one found when some cria process began.
+- **It is kept as printed and never read** (`docs/cria.md`, principle 6):
+  trimmed, cut at a fixed length, and nothing in it is parsed. Whoever records
+  a result reads the release out of it. The build number the cache check
+  compares (below) stays that check's own reading; the two are not shared, since
+  one is a gate and the other a note.
+- **It never stands in the way of a start.** The run is bounded, and a program
+  that takes no `--version`, prints nothing, exits badly or does not answer in
+  time leaves the record's version empty; the server is spawned all the same.
+- This is the launch's run, not the check's: the check still probes
+  `llama-server` alone, and `vllm`, whose `--version` imports torch and takes
+  seconds, is still not run on the TUI's startup path — only ahead of a start
+  that itself takes minutes.
+
 ## The llama-server cache check (settled 2026-08-18)
 
 - Verified by querying `llama-server --version` and comparing against the first
