@@ -15,7 +15,8 @@ import (
 )
 
 // Every path answers 401 without this host's token, those that do not exist and
-// the methods they do not take included, and what was sent is never written down.
+// the methods they do not take included. The line written about it names the path
+// only when the contract does, and never what was sent.
 func TestEveryPathIsRefusedWithoutTheToken(t *testing.T) {
 	other := strings.Repeat("f", 64)
 	for name, authorization := range map[string]string{
@@ -28,7 +29,7 @@ func TestEveryPathIsRefusedWithoutTheToken(t *testing.T) {
 		"the token's start":    "Bearer " + testToken[:63],
 		"the token upper case": "Bearer " + strings.ToUpper(testToken),
 	} {
-		for _, path := range []string{"/v1/status", "/v1/entries", "/v1/start", "/", "/v2/anything"} {
+		for path, named := range map[string]bool{"/v1/status": true, "/v1/entries": true, "/": false, "/v2/anything": false} {
 			for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodOptions} {
 				t.Run(name+" "+method+" "+path, func(t *testing.T) {
 					h := newTestHost(t)
@@ -43,8 +44,11 @@ func TestEveryPathIsRefusedWithoutTheToken(t *testing.T) {
 						t.Errorf("answered %d %v, want 401 unauthorized", status, document)
 					}
 					line := h.out.String()
-					if strings.Count(line, "\n") != 1 || !strings.Contains(line, method) || !strings.Contains(line, path) || !strings.Contains(line, request.RemoteAddr) {
-						t.Errorf("the listener wrote %q, want one line with the address, the method and the path", line)
+					if strings.Count(line, "\n") != 1 || !strings.Contains(line, method) || !strings.Contains(line, request.RemoteAddr) {
+						t.Errorf("the listener wrote %q, want one line with the address and the method", line)
+					}
+					if strings.Contains(line, " "+path+" ") != named {
+						t.Errorf("the listener wrote %q of %s, want the path in it only when the contract names it", line, path)
 					}
 					for _, secret := range []string{testToken, other, "token="} {
 						if strings.Contains(line, secret) {
@@ -53,6 +57,24 @@ func TestEveryPathIsRefusedWithoutTheToken(t *testing.T) {
 					}
 				})
 			}
+		}
+	}
+}
+
+// An escaped `?` puts a token sent as a query inside the path itself. Neither is
+// written.
+func TestATokenEscapedIntoThePathIsNotWritten(t *testing.T) {
+	for _, path := range []string{"/v1/status%3Ftoken=" + testToken, "/v1/status/" + testToken, "/" + testToken} {
+		h := newTestHost(t)
+
+		status, _ := h.send(httptest.NewRequest(http.MethodGet, path, nil))
+
+		if status != http.StatusUnauthorized {
+			t.Errorf("GET %s answered %d, want 401", path, status)
+		}
+		line := h.out.String()
+		if strings.Count(line, "\n") != 1 || strings.Contains(line, testToken) || strings.Contains(line, "token=") || strings.Contains(line, "/v1/") {
+			t.Errorf("the listener wrote %q, want one line without the token or the path", line)
 		}
 	}
 }

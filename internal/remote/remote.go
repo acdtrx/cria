@@ -126,15 +126,6 @@ func Serve(ctx context.Context, socket net.Listener, handler http.Handler) error
 // method. The paths are matched as sent. http.ServeMux would redirect an unclean
 // one and answer HEAD on every GET, and this contract names neither.
 func (l *listener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !l.authorized(r) {
-		// The path is quoted because the client chose it, and its query is left
-		// out because that is where a token sent the wrong way would be.
-		l.log.Printf("%s refused %s: %s %q carried no valid token", now(), r.RemoteAddr, r.Method, r.URL.Path)
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		l.refuse(w, refusal{unauthorized, "send this host's token as `Authorization: Bearer <token>`; `cria remote token` prints it on the host"})
-		return
-	}
-
 	endpoints := map[string]struct {
 		method string
 		answer func() (any, error)
@@ -143,6 +134,19 @@ func (l *listener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"/v1/entries": {http.MethodGet, l.entries},
 	}
 	endpoint, named := endpoints[r.URL.Path]
+	if !l.authorized(r) {
+		// Any other path is left out: it is the caller's own text, and a token sent
+		// the wrong way can be anywhere in it.
+		path := "a path that is not here"
+		if named {
+			path = r.URL.Path
+		}
+		l.log.Printf("%s refused %s: %s %s carried no valid token", now(), r.RemoteAddr, r.Method, path)
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		l.refuse(w, refusal{unauthorized, "send this host's token as `Authorization: Bearer <token>`; `cria remote token` prints it on the host"})
+		return
+	}
+
 	switch {
 	case !named:
 		l.refuse(w, refusal{notFound, fmt.Sprintf("there is no %q here; the paths are %s", r.URL.Path, strings.Join(slices.Sorted(maps.Keys(endpoints)), ", "))})
