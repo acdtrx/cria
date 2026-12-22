@@ -196,6 +196,7 @@ func TestRemoteLaunchdSaysTheStepsOnStderr(t *testing.T) {
 		"launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.cria-remote.plist",
 		"launchctl print gui/$(id -u)/local.cria-remote",
 		"\n  /Users/u/.local/state/cria/remote/remote.log\n",
+		"HF_TOKEN is not in it", "hf auth login",
 		"PATH, HF_HOME, HF_HUB_CACHE and\nXDG_CACHE_HOME",
 		"starts at login and not at boot", "automatic login",
 		"After cria update", "launchctl kill SIGTERM gui/$(id -u)/local.cria-remote",

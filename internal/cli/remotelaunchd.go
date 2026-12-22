@@ -86,6 +86,8 @@ hand is finished first:
 
 The file holds this binary's path and this shell's PATH, HF_HOME, HF_HUB_CACHE and
 XDG_CACHE_HOME: when one of them changes, uninstall it, then save and install a new one.
+HF_TOKEN is not in it: a token this shell only exports reaches neither the listener nor
+the servers it starts, and one that hf auth login saves does.
 
 Uninstall; the model servers it started stay up:
   launchctl bootout gui/$(id -u)/local.cria-remote
