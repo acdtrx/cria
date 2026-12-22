@@ -1,6 +1,7 @@
 # CLI — subcommand surface
 
-One binary, two faces: bare `cria` opens the TUI; subcommands drive the same
+One binary, three faces: bare `cria` opens the TUI; `cria remote` listens for a
+coordinator (`docs/specs/REMOTE.md`); subcommands drive the same
 subsystems scriptably (`docs/cria.md`, principle 5 — agents validate what they
 write). This spec is the index of the surface; each behavior's contract lives with
 its subsystem.

@@ -8,9 +8,8 @@ plus a subcommand is a poor interface for a program in a container. This spec ow
 the listener's contract: its process, its token, its four requests, the documents
 they answer with, and the refusals.
 
-The first coordinator is banco (`../banco`): it queues benchmark builds, makes sure
-the right model serves before each one, and records what served with every result.
-It is written against this file and tested against a fake built from it.
+A coordinator is written against this file, and can be tested against a fake
+built from it.
 
 ## Principles
 
@@ -50,12 +49,14 @@ It is written against this file and tested against a fake built from it.
 - It writes one line to stdout when it starts — the address it listens on, its
   version, and the token file's path when it has just generated one — then one
   for each start and stop it is asked for (when, the entry, and what it
-  answered) and one for each request it refused for its token (the address it
-  came from, the method and the path, without its query). It never writes the
-  token or a request body. Status and entries reads are not logged: a
-  coordinator polls them.
+  answered) and one for each request it refused for its token: the address it
+  came from, the method, and the path when it is one this file names — any
+  other path is not written, since a caller can put anything in one, a token
+  included. It never writes the token or a request body. Status and entries
+  reads are not logged: a coordinator polls them.
 - A SIGINT or SIGTERM lets the request in hand finish, then exits. The servers
-  stay up.
+  stay up. Requests still waiting their turn are answered `refused`: nothing was
+  done for them, and the detail says the listener is stopping.
 - It remembers which servers have answered green for as long as it runs, as the
   TUI does, so `unhealthy` means what `docs/specs/SERVE.md` says it means. A
   listener that was restarted reads a red server as `starting` until it sees one
@@ -122,7 +123,8 @@ It is written against this file and tested against a fake built from it.
   that gave up does not get a model started later; the request in hand always
   finishes.
 - Keys are matched exactly as this file spells them: `{"ID": …}` is an unknown
-  key.
+  key. A body that repeats a key is refused too, rather than the last one
+  winning.
 - A status or an entries read answers within a few seconds whatever a server
   does: every probe behind it is bounded, and the probes of one read run side by
   side.
@@ -238,7 +240,10 @@ is worth and a person's glance at a terminal is not.
 - A cache that cannot be read leaves `cache.files` empty, with the reason in
   `detail`, and the rest of the status stands.
 - `router` is reported as `cria status --json` reports it and takes no request
-  here.
+  here. A router record cria cannot read is listed under `broken`, with `router`
+  null, and the servers are reported all the same: a coordinator must not lose
+  sight of every server over a router it cannot address. `cria status` fails on
+  such a record, and stays as it is.
 
 ## `GET /v1/entries`
 
@@ -293,8 +298,9 @@ What this host's config tree declares, and how much of it is ready to serve.
   option's non-empty `repo` or `quant` replaces the entry's when it is picked
   (`docs/specs/CONFIG.md`, Choices), so a coordinator finds the model of the
   combination it means to start by that rule. `cached` is cria's cache-presence
-  answer for it — the answer that decides `not_cached` — and `bytes` what it
-  occupies.
+  answer for it — the answer that decides `not_cached` — and `bytes` the size of
+  its own files in the cache: the ones `/v1/status` would list for it, with no
+  unfinished download and no superseded copy counted.
 - There is no expected model id here (settled 2026-12-22): the name a server
   lists a model under depends on flags inside `args` (`--alias`,
   `--served-model-name`), which cria does not read. The ids are in
@@ -376,10 +382,17 @@ What this host's config tree declares, and how much of it is ready to serve.
   logs in and is restarted if it exits; a host that must answer after a reboot
   with nobody at it logs that user in automatically.
 - The agent runs the binary by the path `cria remote launchd` was itself run
-  from, and carries the `PATH` of the shell that ran it, with `HF_HOME` and
-  `HF_HUB_CACHE` when they are set: launchd gives an agent a bare environment,
-  in which neither Homebrew's programs nor a moved cache would be found. Its
-  output goes to `~/.local/state/cria/remote/remote.log`.
+  from, and carries the `PATH` of the shell that ran it, with `HF_HOME`,
+  `HF_HUB_CACHE` and `XDG_CACHE_HOME` when they are set — the three cria finds
+  the cache through: launchd gives an agent a bare environment, in which
+  neither Homebrew's programs nor a moved cache would be found. Its output goes
+  to `~/.local/state/cria/remote/remote.log`.
+- It never carries `HF_TOKEN`: a secret does not go into a plain file
+  (CODING-RULES §9). The token `hf auth login` saves is read as always, and the
+  printed steps say that one exported in a shell alone does not reach the
+  listener.
+- The agent gives the listener as long to exit as a change in hand can take,
+  so stopping it through launchd does not kill a start half-way.
 - The agent is declared interactive (`ProcessType`), because launchd throttles
   the CPU and I/O of a job that declares nothing and the servers the listener
   spawns would inherit that; and its working directory is the user's home, which

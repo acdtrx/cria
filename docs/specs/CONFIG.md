@@ -239,15 +239,23 @@ args = ["-c", "262144"]
 client = { context_window = 262144 }
 ```
 
-- **cria reads no key in it.** It checks that `client` is a table and nothing
-  more: any key, any TOML value. It is the one place in an entry where an unknown
-  key is not an error, because every key in it is unknown to cria by design.
-  Which keys mean something is the reader's contract — today the images banco
-  runs builds in — and is documented there.
-- **A picked option's table is laid over the entry's, key by key**, at the top
-  level: the option's value replaces the entry's under the same key, whole. It is
-  how a fact that moves with a pick — the context window above all — stays true
-  of what is running.
+- **cria reads no key in it.** Any key is accepted: it is the one place in an
+  entry where an unknown key is not an error, because every key in it is unknown
+  to cria by design. Which keys mean something is the contract of whoever reads
+  the table, and is documented there.
+- **The table is flat** (settled 2026-12-22, user). A value is a string, an
+  integer, a float, a boolean, or a list of those. Anything else — a table
+  inside it, a list of tables or of lists, a date or a time, `inf` or `nan` —
+  is refused at load, naming the key, and disables its entry alone. Every fact
+  a client was known to need at the time is one of those shapes, and a flat
+  table is one a record and an answer can always carry. Rejected: nesting to
+  any depth — nothing needed it, and a table nested thousands of levels deep
+  loaded as valid and then broke the listener's answer for the whole host; a
+  bounded depth — a limit to explain, for a shape nobody asked for.
+- **A picked option's table is laid over the entry's, key by key**: the
+  option's value replaces the entry's under the same key, a list included, whole.
+  It is how a fact that moves with a pick — the context window above all — stays
+  true of what is running.
 - Options of two **different** choices setting the same key are refused at load,
   naming the key and both options: both are picked at once, so there is no
   winner. It is the rule flags follow (Choices, above). Options of the same
@@ -256,8 +264,16 @@ client = { context_window = 262144 }
   (`docs/specs/REMOTE.md`): as written, on the entry and on each option, in
   `/v1/entries`; and resolved for the picks a server was launched with, in
   `/v1/status`, from that server's record (`docs/specs/SERVE.md`, State
-  records). A TOML date or time is carried as its text, and so are `inf` and
-  `nan`, which JSON cannot spell.
+  records). Each value keeps its type on the way: a number stays the number
+  that was written.
+- **A key written below `[client]` belongs to it.** That is TOML's rule for any
+  table header, not one of cria's, and an entry with `[[choice]]` already lives
+  with it. It is noted here because this is the one table where the mistake is
+  silent: a `port` written under a `[[choice.option]]` is refused as an unknown
+  key, while under `[client]` every key is accepted. `cria docs` and the config
+  root's `AGENTS.md` say so in a sentence.
+- The example and the scaffold show the table commented out: an example value
+  left standing would tell a coordinator something untrue about a model.
 - **The cost is stating a fact twice.** A context size written in `args` and in
   `client` can drift apart, and cria cannot notice: it reads neither. Rejected:
   cria deriving `client` values from `args` — that is interpreting the flags

@@ -67,6 +67,27 @@ Group entries under headings as themes emerge.
   Until then `/v1/status` reports the served files' hashes, so the change is at
   least visible afterwards. (noted 2026-12-22.) Revisit trigger: a remote start
   downloads something the user did not approve.
+- **A stop confirms the recorded pid alone.** Signals go to the server's whole
+  process group, but "gone" is asked of the recorded pid (`docs/specs/SERVE.md`,
+  Stop). A child that outlives it for a moment — Splash's engine, vLLM's engine
+  core — may still hold the port or its memory when the next start comes, and a
+  start now checks the port itself, so `cria validate`'s restore or a
+  coordinator's stop-then-start could be refused as held by a foreign process.
+  Not seen yet. (noted 2026-12-22, at review.) Revisit trigger: a start right
+  after a stop refused for the port, or failing for memory the stopped server
+  still held.
+- **The listener's log grows without limit.** Under its launchd agent the
+  listener's output goes to `~/.local/state/cria/remote/remote.log`, one line
+  per start, stop and refused token, and nothing prunes it. A listener that
+  cannot start (a held port, no `[remote]` port) is respawned by launchd every
+  ten seconds and adds a refusal each time, some 8,000 lines a day. (noted
+  2026-12-22, at review.) Revisit trigger: the file found large on a host.
+- **The listener reads the HF token once.** The Hub client behind the download
+  totals takes the token when the process starts, so a `cria remote` that runs
+  for weeks keeps an old one after `hf auth login` changes it. It costs the
+  totals of a gated repo's download and nothing else: servers get the token read
+  at their own spawn. (noted 2026-12-22, at review.) Revisit trigger: a gated
+  model's download showing no total under a long-running listener.
 - **Splash's draft repo in cache presence.** Splash fetches a draft model from
   a repo of its own (`incoai/<model>-DFlash2`) beside every model it serves. An
   entry's presence and download progress count the entry's repo alone, so a

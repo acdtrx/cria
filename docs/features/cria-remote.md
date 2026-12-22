@@ -2,9 +2,9 @@
 
 ## What it is for
 
-A coordinator on the LAN — banco first, a Node app in a container that queues
-benchmark builds — has to make sure the right model is serving on a host before
-each build, and to record what served. Today that is an SSH session and a
+A coordinator on the LAN — a program that queues benchmark builds — has to make
+sure the right model is serving on a host before each build, and to record what
+served. Today that is an SSH session and a
 subcommand. `cria remote` gives it four HTTP requests behind a token: status,
 entries, start, stop.
 
@@ -100,6 +100,9 @@ The `client` table.
 
 - An entry with a `[client]` table loads; a `client` that is not a table is
   refused naming the key; unknown keys inside it are accepted.
+- A `client` value that is a table, a list of tables or of lists, a date or a
+  time, `inf` or `nan` refuses its entry alone, naming the key, on the entry and
+  on an option; strings, integers, floats, booleans and lists of those load.
 - Two options of different choices setting the same `client` key refuse the
   entry at load, naming the key and both options; two options of one choice do
   not.
