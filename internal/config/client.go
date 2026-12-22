@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
@@ -11,9 +12,38 @@ import (
 
 // The client table: what a program using this model has to know, which cria
 // carries and never reads (docs/specs/CONFIG.md, The client table). It leaves
-// cria as JSON — in a state record, and in what `cria remote` answers — so a
-// value JSON has no spelling for is turned into its text once, as the file is
-// loaded, and every later reader holds a table that encodes.
+// cria as JSON — in a state record, and in what `cria remote` answers — and there
+// is no refusing it by then: a record is written once its server is up. So
+// loading a file is where a table that would not encode is dealt with. One nested
+// too deep is refused, and a value JSON has no spelling for becomes text.
+
+// clientDepth is how many levels a client table may nest, itself the first and
+// every table and list inside it one more. TOML sets no limit and JSON encoders
+// do; this one is far past what a table of facts needs and far short of theirs.
+const clientDepth = 32
+
+// checkClientDepth refuses a client table nested past clientDepth.
+func checkClientDepth(value any) error {
+	if nestsPast(value, clientDepth) {
+		return fmt.Errorf("nested deeper than %d levels; keep the table to that", clientDepth)
+	}
+	return nil
+}
+
+// nestsPast reports whether a value holds more than levels tables and lists one
+// inside the other. It goes no deeper than it has to, whatever the file holds.
+func nestsPast(value any, levels int) bool {
+	var held []any
+	switch value := value.(type) {
+	case map[string]any:
+		held = slices.Collect(maps.Values(value))
+	case []any:
+		held = value
+	default:
+		return false
+	}
+	return levels == 0 || slices.ContainsFunc(held, func(inner any) bool { return nestsPast(inner, levels-1) })
+}
 
 // clientTable reads one client table out of a checked file; nil when the file
 // sets none.

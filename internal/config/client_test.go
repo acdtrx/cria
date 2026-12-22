@@ -95,6 +95,52 @@ func TestAClientThatIsNotATableIsRefused(t *testing.T) {
 	}
 }
 
+// TOML nests as deep as a file likes and JSON does not, so a table past the limit
+// disables its own entry at load, instead of failing every answer about the host
+// and the record of a server that is already up. Lists nest as tables do.
+func TestAClientTableNestedTooDeepDisablesItsEntryAlone(t *testing.T) {
+	// Each spells a table of that many levels, the client table itself the first.
+	dotted := func(levels int) string { return "client" + strings.Repeat(".a", levels) + " = 1\n" }
+	lists := func(levels int) string {
+		return "client = { a = " + strings.Repeat("[", levels-1) + strings.Repeat("]", levels-1) + " }\n"
+	}
+	const option = "[[choice]]\nname = \"ctx\"\n  [[choice.option]]\n  name = \"long\"\n  "
+
+	// The parser caps lists itself, at 10,000, and dotted tables nowhere.
+	for name, test := range map[string]struct {
+		opening, key string
+		client       func(int) string
+		deep         int
+	}{
+		"tables on the entry": {"", "client", dotted, 10_005},
+		"lists on the entry":  {"", "client", lists, 9_999},
+		"tables on an option": {option, "choice.option.client", dotted, 10_005},
+		"lists on an option":  {option, "choice.option.client", lists, 9_999},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := loadOne(t, "", clientEntry+test.opening+test.client(clientDepth)); err != nil {
+				t.Errorf("%d levels were refused: %v", clientDepth, err)
+			}
+			for _, levels := range []int{clientDepth + 1, test.deep} {
+				tree, err := Load(writeTree(t, map[string]string{
+					"models/deep.toml":  clientEntry + test.opening + test.client(levels),
+					"models/plain.toml": clientEntry,
+				}))
+				if err != nil {
+					t.Fatalf("%d levels failed the whole tree: %v", levels, err)
+				}
+				if len(tree.Entries) != 1 || tree.Entries[0].ID != "plain" || len(tree.Broken) != 1 {
+					t.Fatalf("%d levels left the entries %v and the broken %v, want the other entry alone loaded", levels, tree.Entries, tree.Broken)
+				}
+				var refused *KeyError
+				if !errors.As(tree.Broken[0].Err, &refused) || refused.Key != test.key || !strings.Contains(refused.Reason, "32 levels") {
+					t.Errorf("%d levels were refused with %v, want %s and the limit named", levels, tree.Broken[0].Err, test.key)
+				}
+			}
+		})
+	}
+}
+
 // Two options picked at once have no winner between them, and the refusal names
 // the key and both of them; the entry's own keys are the level under them.
 func TestOptionsOfTwoChoicesMayNotSetOneClientKey(t *testing.T) {

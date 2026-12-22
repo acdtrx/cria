@@ -19,8 +19,8 @@ const (
 	kindStringList
 	kindTable
 	kindTableArray
-	// kindUnreadTable is a table whose keys are its reader's and not cria's: that it
-	// is a table is all cria checks of it, so it declares no keys of its own.
+	// kindUnreadTable is a table whose keys are its reader's and not cria's, so it
+	// declares none of its own and any key in it is accepted.
 	kindUnreadTable
 )
 
@@ -232,6 +232,7 @@ var entrySchema = schema{
 			BackendVLLM:   `{ context_window = 32768, reasoning = true }`,
 			BackendSplash: `{ context_window = 131072, reasoning = true }`,
 		},
+		check: checkClientDepth,
 	},
 	{
 		name:  "choice",
@@ -314,6 +315,7 @@ var choiceOptionSchema = schema{
 		kind:    kindUnreadTable,
 		rules:   "laid over the entry's client table when this option is picked: a key set here replaces the entry's value for it, whole; another choice's options may not set the same key, since both are picked at once",
 		example: `{ max_output_tokens = 8192 }`,
+		check:   checkClientDepth,
 	},
 }
 
