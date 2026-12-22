@@ -67,8 +67,9 @@ func quotedClientKeys(option ChoiceOption) []string {
 	return names
 }
 
-// carried is one TOML value as JSON can hold it: a date or a time, `inf` and
-// `nan` as the text TOML spells them with, and everything else as it is.
+// carried is one TOML value as JSON can hold it: a date or a time as text in its
+// RFC 3339 spelling, whatever way the file spelled it, `inf` and `nan` as TOML
+// spells them, and everything else as it is.
 func carried(value any) any {
 	switch value := value.(type) {
 	case map[string]any:
