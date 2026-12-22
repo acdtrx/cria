@@ -125,7 +125,7 @@ login and keeps it running, with the steps to install, check and remove it on st
 cria installs nothing itself:
 
 ```sh
-cria remote launchd > ~/Library/LaunchAgents/local.cria-remote.plist
+cria remote launchd
 ```
 
 It is plain HTTP, meant for a network you trust. The requests, the documents and the
