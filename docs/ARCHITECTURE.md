@@ -18,8 +18,9 @@
 - **No daemon** (`docs/cria.md`, principle 3). cria spawns servers detached, in their
   own session: cria may exit at any moment, and the next invocation re-attaches by
   reading its state records back. Closing the TUI stops nothing. A cria that stays —
-  the TUI, the listener — collects the servers it spawned as they die, so none lingers
-  in the process table, and keeps nothing of how they ended.
+  the TUI, the listener — collects the servers it spawned that have died each time it
+  asks whether a server is alive, and keeps nothing of how they ended; between two such
+  questions a dead one is still in the process table.
 - The host provides `llama-server`, `mlx_lm.server`, `vllm`, `splash` and `hf`. cria detects them,
   reports what a missing or unfit one disables, and installs nothing.
 
