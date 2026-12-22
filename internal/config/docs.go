@@ -276,6 +276,10 @@ func ExampleEntry(backend Backend) string {
 		if k.kind.holdsKeys() || !k.takenBy(backend) {
 			continue
 		}
+		if k.kind == kindUnreadTable {
+			writeExampleUnread(&file, k, backend)
+			continue
+		}
 		writeExampleKey(&file, k, backend)
 	}
 	for _, k := range entrySchema {
@@ -289,6 +293,17 @@ func ExampleEntry(backend Backend) string {
 const exampleEntryPreamble = "A complete models/<id>.toml for the %q backend: every key cria understands, " +
 	"each under the rules that govern it. Required: %s. Delete the keys you do not " +
 	"need — cria never rewrites this file, so the comments you leave here stay."
+
+// writeExampleUnread writes a table cria does not read, commented out. Nothing
+// cria does goes wrong when its values are, so an example left standing would
+// tell whoever reads it something untrue about the model.
+func writeExampleUnread(file *strings.Builder, k key, backend Backend) {
+	file.WriteString("\n")
+	writeComment(file, k.rulesFor(backend)+". "+exampleUnreadNote)
+	file.WriteString("# " + k.name + " = " + k.exampleFor(backend) + "\n")
+}
+
+const exampleUnreadNote = "Uncomment the line below and put this model's own facts in it."
 
 // writeExampleAxis writes an axis the entry could declare, commented out. An
 // entry needs none — the template someone is handed has to be launchable as it

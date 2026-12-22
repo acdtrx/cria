@@ -257,6 +257,23 @@ func TestTheDocsSayTheClientTableGoesLast(t *testing.T) {
 	}
 }
 
+// The example a new entry starts from states nothing about its model until
+// somebody uncomments it, and the line is a valid one when they do.
+func TestTheExampleClientTableIsCommentedOut(t *testing.T) {
+	for _, backend := range Backends() {
+		example := ExampleEntry(backend)
+		entry, err := loadOne(t, "", example)
+		if err != nil || entry.Client != nil {
+			t.Errorf("the %q example loaded with the client table %v (%v), want none", backend, entry.Client, err)
+		}
+
+		uncommented := strings.Replace(example, "\n# client = ", "\nclient = ", 1)
+		if entry, err = loadOne(t, "", uncommented); err != nil || len(entry.Client) == 0 {
+			t.Errorf("the %q example with its client line uncommented loaded as %v (%v), want its table", backend, entry.Client, err)
+		}
+	}
+}
+
 // The page prints the key and its example for the entry and for the option, and
 // says that its keys are the exception to the unknown-key rule.
 func TestDocsTeachesTheClientTable(t *testing.T) {
