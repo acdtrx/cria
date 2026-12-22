@@ -244,6 +244,26 @@ func TestStartRefusedByAManagedServer(t *testing.T) {
 	}
 }
 
+// The router's port needs no modal either: the kill it offers is for a process
+// cria did not start.
+func TestStartRefusedByTheRouter(t *testing.T) {
+	fake := &fakeServers{use: serve.PortUse{Router: &serve.Server{Record: routerRecord(), Live: true}}}
+
+	frame, _, _ := startFrame(t, fake)
+	frame, cmd := press(t, frame, enter)
+	frame = answer(t, frame, cmd)
+
+	if frame.modal != nil {
+		t.Fatal("a port the router serves on put a modal up")
+	}
+	if !frame.alert.bad || !strings.Contains(frame.alert.text, "this host's router") || !strings.Contains(frame.alert.text, "cria router stop") {
+		t.Errorf("the refusal reads %q, want the router and what stops it", frame.alert.text)
+	}
+	if len(fake.started) != 0 {
+		t.Errorf("the refused start spawned %v", fake.started)
+	}
+}
+
 // A port held by a process cria did not start is the modal docs/specs/SERVE.md
 // describes: pid, command line and working directory, with the kill cria offers
 // here and nowhere else.

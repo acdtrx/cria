@@ -124,6 +124,9 @@ func (a *app) displacementRefusal(manager servers, entry config.Entry, displaced
 	if len(displaced.Foreign) > 0 {
 		return foreignRefusal(entry, displaced.Foreign)
 	}
+	if displaced.Router != nil {
+		return serve.RouterHolds(displaced.Port, *displaced.Router)
+	}
 
 	// A target already running somewhere other than the port it declares now is
 	// refused rather than displaced: starting it again would write over its own

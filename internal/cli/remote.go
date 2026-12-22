@@ -13,6 +13,7 @@ import (
 
 	"cria/internal/hubcache"
 	"cria/internal/remote"
+	"cria/internal/serve"
 )
 
 // remoteSynopsis is the command line this subcommand refuses back at.
@@ -138,7 +139,7 @@ func (a *app) memoryBytes() int64 {
 
 // remotePortHeld is what a refusal says about whoever holds the listener's port,
 // and empty when nothing does. A process is described and not judged: another
-// `cria remote` and this host's router are as likely as a stranger.
+// `cria remote` is as likely as a stranger.
 func remotePortHeld(manager servers, port int, settingsPath string) (string, error) {
 	use, err := manager.PortUse(port)
 	if err != nil {
@@ -148,6 +149,8 @@ func remotePortHeld(manager servers, port int, settingsPath string) (string, err
 	switch {
 	case use.Managed != nil:
 		return fmt.Sprintf("port %d is already serving %s (pid %d); %s", port, use.Managed.EntryID, use.Managed.PID, free), nil
+	case use.Router != nil:
+		return fmt.Sprintf("%s, or %s", serve.RouterHolds(port, use.Router.Record), free), nil
 	case len(use.Holders) > 0:
 		return fmt.Sprintf("port %d is already held:%s\nstop that process, or %s", port, holderLines(use.Holders), free), nil
 	}

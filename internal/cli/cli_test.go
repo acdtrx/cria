@@ -235,6 +235,9 @@ func (f *fakeServers) Displaced(entry config.Entry) (serve.Displacement, error) 
 	if f.use.Managed != nil {
 		displacement.Holder = &f.use.Managed.Record
 	}
+	if f.use.Router != nil {
+		displacement.Router = &f.use.Router.Record
+	}
 	return displacement, nil
 }
 

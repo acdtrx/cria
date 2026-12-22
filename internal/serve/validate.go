@@ -43,13 +43,14 @@ const (
 // displacement.
 type Displacement struct {
 	Port    int      // the port the target launches on
-	Holder  *Record  // the live record serving there; nil when no server of cria's is
+	Holder  *Record  // the live record serving there; nil when no entry's server is
+	Router  *Record  // this host's router, when it serves there: no entry puts it back
 	Foreign []Holder // the processes serving there that cria did not start; empty when none are
 }
 
 // Free reports whether the target's port is nobody's: there is nothing to
 // displace, and nothing to put back afterwards.
-func (d Displacement) Free() bool { return d.Holder == nil && len(d.Foreign) == 0 }
+func (d Displacement) Free() bool { return d.Holder == nil && d.Router == nil && len(d.Foreign) == 0 }
 
 // Displaced answers what starting one entry would displace.
 //
@@ -71,6 +72,9 @@ func (m *Manager) Displaced(entry config.Entry) (Displacement, error) {
 	displaced := Displacement{Port: entry.Port, Foreign: use.Holders}
 	if use.Managed != nil {
 		displaced.Holder = &use.Managed.Record
+	}
+	if use.Router != nil {
+		displaced.Router = &use.Router.Record
 	}
 	return displaced, nil
 }

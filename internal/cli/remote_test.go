@@ -89,6 +89,7 @@ func TestRemoteRefusesAHeldPort(t *testing.T) {
 		want []string
 	}{
 		"by a server cria manages": {serve.PortUse{Managed: &held}, []string{"already serving qwen (pid 4242)"}},
+		"by the router":            {routerHolding(), []string{"this host's router (pid 777)", "`cria router stop`"}},
 		"by another process": {
 			serve.PortUse{Holders: []serve.Holder{{PID: 9001, Command: "cria remote", WorkingDir: "/Users/u"}}},
 			[]string{"pid 9001", "cria remote", "/Users/u"},

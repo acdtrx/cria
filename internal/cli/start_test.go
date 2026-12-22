@@ -216,6 +216,30 @@ func TestStartRefusesAPortAManagedServerHolds(t *testing.T) {
 	}
 }
 
+// routerHolding is a port this host's router serves on.
+func routerHolding() serve.PortUse {
+	return serve.PortUse{Router: &serve.Server{Record: serve.Record{EntryID: "router", Backend: config.BackendRouter, PID: 777, Port: 8080}, Live: true}}
+}
+
+// The router is cria's own and no entry's: the refusal names it and the command
+// that stops it, not a stranger's process (docs/specs/SERVE.md).
+func TestStartRefusesAPortTheRouterHolds(t *testing.T) {
+	fake := &fakeServers{record: testRecord(), use: routerHolding()}
+	app, _, errOut := newTestApp(testTree(), fake)
+
+	if code := app.start([]string{"qwen"}); code != exitFailure {
+		t.Fatalf("exit code %d, want %d", code, exitFailure)
+	}
+	for _, want := range []string{"port 8080", "this host's router (pid 777)", "`cria router stop`"} {
+		if !strings.Contains(errOut.String(), want) {
+			t.Errorf("cria printed %q, want it to contain %q", errOut, want)
+		}
+	}
+	if len(fake.started) != 0 {
+		t.Errorf("cria spawned onto the router's port: %+v", fake.started)
+	}
+}
+
 // A port held by anything else is reported with the pid, the command line and
 // the working directory — and left alone: the kill is the TUI's offer, never the
 // CLI's (docs/specs/SERVE.md).

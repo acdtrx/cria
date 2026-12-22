@@ -1,6 +1,8 @@
 package serve
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -31,6 +33,59 @@ func TestPortUseNamesTheManagedServer(t *testing.T) {
 	}
 	if len(use.Holders) != 0 {
 		t.Errorf("cria asked the operating system as well: %+v", use.Holders)
+	}
+}
+
+// A port this host's router serves on is the router's, not a stranger's: it is
+// stopped as itself, and a validation, which could not put it back, refuses.
+func TestPortUseNamesTheRouter(t *testing.T) {
+	host := &fakeHost{}
+	manager := newManager(t, host)
+	config := routerConfig()
+	config.Port = llamaEntry().Port
+	router, _ := startRouter(t, manager, host, config, 4242)
+	host.listening = map[int][]int{router.Port: {router.PID}}
+
+	use, err := manager.PortUse(router.Port)
+	if err != nil {
+		t.Fatalf("asking who holds port %d: %v", router.Port, err)
+	}
+	if use.Free() || use.Router == nil || use.Router.PID != 4242 || use.Managed != nil || len(use.Holders) != 0 {
+		t.Errorf("the holder is %+v, want the router alone", use)
+	}
+
+	_, err = manager.Start(llamaEntry(), nil, usableReport())
+	for _, want := range []string{"this host's router (pid 4242)", "`cria router stop`"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("a start onto its port answered %v, want %q in it", err, want)
+		}
+	}
+
+	displaced, err := manager.Displaced(llamaEntry())
+	if err != nil {
+		t.Fatalf("asking what starting the entry would displace: %v", err)
+	}
+	if displaced.Free() || displaced.Router == nil || displaced.Holder != nil || len(displaced.Foreign) != 0 {
+		t.Errorf("the displacement is %+v, want the router alone", displaced)
+	}
+}
+
+// A router record cria cannot read names nobody, and the port is whoever's the
+// operating system says.
+func TestPortUseStandsWithoutTheRoutersRecord(t *testing.T) {
+	host := &fakeHost{listening: map[int][]int{8080: {99}}}
+	manager := newManager(t, host)
+	if err := os.MkdirAll(filepath.Dir(manager.routerRecordPath()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manager.routerRecordPath(), []byte("not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	use, err := manager.PortUse(8080)
+
+	if err != nil || len(use.Holders) != 1 || use.Holders[0].PID != 99 {
+		t.Errorf("the holder is %+v (%v), want pid 99", use, err)
 	}
 }
 

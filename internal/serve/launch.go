@@ -26,6 +26,8 @@ func (r *StartRefusal) Error() string {
 	case r.Use.Managed != nil:
 		held := r.Use.Managed
 		return fmt.Sprintf("port %d is already serving %s (pid %d); stop %s first", r.Port, held.EntryID, held.PID, held.EntryID)
+	case r.Use.Router != nil:
+		return RouterHolds(r.Port, r.Use.Router.Record)
 	}
 	holders := make([]string, 0, len(r.Use.Holders))
 	for _, holder := range r.Use.Holders {
@@ -33,6 +35,12 @@ func (r *StartRefusal) Error() string {
 			holder.PID, orUnreadable(holder.Command, "command"), orUnreadable(holder.WorkingDir, "directory")))
 	}
 	return fmt.Sprintf("port %d is held by a process cria did not start: %s", r.Port, strings.Join(holders, "; "))
+}
+
+// RouterHolds is what every face says of a port this host's router serves on: it
+// is stopped as itself, and no entry's stop reaches it.
+func RouterHolds(port int, router Record) string {
+	return fmt.Sprintf("port %d is already serving this host's router (pid %d); `cria router stop` first", port, router.PID)
 }
 
 // startName is what a refusal calls a server by: its entry, or the router, which

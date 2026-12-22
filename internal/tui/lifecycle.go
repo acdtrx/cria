@@ -557,6 +557,10 @@ func (m model) holderKilled(msg holderKilledMsg) model {
 		m.modal = nil
 		m.alert = alert{text: managedRefusal(msg.entry, *held).Error(), bad: true}
 	}
+	if router := msg.use.Router; router != nil {
+		m.modal = nil
+		m.alert = alert{text: serve.RouterHolds(msg.entry.Port, router.Record), bad: true}
+	}
 	return m
 }
 

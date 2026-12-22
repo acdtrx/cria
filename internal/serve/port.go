@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 )
@@ -9,12 +10,14 @@ import (
 // ask (docs/specs/SERVE.md): the server cria itself has running there, else
 // whatever the operating system attributes the port to.
 //
-// The two answers are two different refusals. A managed server is cria's own, so
-// the fix is to stop that entry. Anything else is foreign: cria reports its pid,
+// The answers are different refusals. A managed server is cria's own, so the fix
+// is to stop that entry; the router is cria's too, and no entry's, so it is
+// stopped as itself. Anything else is foreign: cria reports its pid,
 // its command line and where it runs, and the kill is the TUI's offer, never the
 // CLI's (docs/specs/CLI.md).
 type PortUse struct {
-	Managed *Server  // the live record serving on the port; nil when no record does
+	Managed *Server  // the live record of an entry serving on the port; nil when none does
+	Router  *Server  // this host's router, when it is what serves there
 	Holders []Holder // the processes listening there; empty when nothing is
 }
 
@@ -27,7 +30,7 @@ type Holder struct {
 }
 
 // Free reports whether a server may be started on the port.
-func (u PortUse) Free() bool { return u.Managed == nil && len(u.Holders) == 0 }
+func (u PortUse) Free() bool { return u.Managed == nil && u.Router == nil && len(u.Holders) == 0 }
 
 // PortUse answers who holds one port.
 //
@@ -46,6 +49,16 @@ func (m *Manager) PortUse(port int) (PortUse, error) {
 			managed := server
 			return PortUse{Managed: &managed}, nil
 		}
+	}
+
+	// A router record cria cannot read attributes nothing: the port is then
+	// whoever's the operating system says, which still refuses the start.
+	router, found, err := m.RouterServer()
+	if err != nil && !errors.As(err, new(*BrokenRecord)) {
+		return PortUse{}, err
+	}
+	if found && router.Live && router.Port == port {
+		return PortUse{Router: &router}, nil
 	}
 
 	pids, err := m.host.Listeners(port)

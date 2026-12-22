@@ -335,6 +335,13 @@ func TestValidateRefusesWithoutTouchingTheMachine(t *testing.T) {
 			want: []string{"port 8080 is held by a process cria did not start", "pid 9001", "llama-server -m gemma.gguf"},
 		},
 		{
+			name: "the port is the router's",
+			tree: testTree(),
+			args: []string{"qwen"},
+			fake: &fakeServers{record: testRecord(), use: routerHolding()},
+			want: []string{"port 8080 is already serving this host's router (pid 777)", "`cria router stop`"},
+		},
+		{
 			name: "the holder is answering a request right now",
 			tree: testTree(),
 			args: []string{"qwen"},
