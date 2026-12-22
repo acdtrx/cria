@@ -4,6 +4,8 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -160,6 +162,26 @@ func TestRemoteLaunchdPrintsTheAgent(t *testing.T) {
 				t.Errorf("the agent is\n  %v\nwant\n  %v", got, want)
 			}
 		})
+	}
+}
+
+// The agent runs in the home, so a cache named relative to the folder this was
+// printed in is written whole.
+func TestRemoteLaunchdResolvesARelativeCache(t *testing.T) {
+	t.Chdir(t.TempDir())
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, plist, help := launchdApp(t, map[string]string{"PATH": "bin:/usr/bin", "HF_HOME": "hf", "HF_HUB_CACHE": "../hub", "XDG_CACHE_HOME": "./cache"})
+
+	want := map[string]any{
+		"PATH": "bin:/usr/bin", "HF_HOME": filepath.Join(here, "hf"),
+		"HF_HUB_CACHE": filepath.Join(filepath.Dir(here), "hub"), "XDG_CACHE_HOME": filepath.Join(here, "cache"),
+	}
+	if got := plistOf(t, plist).(map[string]any)["EnvironmentVariables"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("the agent carries\n  %v\nwant\n  %v\nstderr: %s", got, want, help)
 	}
 }
 

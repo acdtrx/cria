@@ -119,9 +119,18 @@ func (a *app) remoteLaunchd() int {
 
 	var environment strings.Builder
 	for _, name := range agentEnvironment {
-		if value := os.Getenv(name); value != "" {
-			fmt.Fprintf(&environment, "    <key>%s</key>\n    <string>%s</string>\n", name, plistText(value))
+		value := os.Getenv(name)
+		if value == "" {
+			continue
 		}
+		// The agent's working directory is the home, so a folder named relative to
+		// this one would be another there. PATH is a list, and stays as it is.
+		if name != "PATH" {
+			if value, err = filepath.Abs(value); err != nil {
+				return a.fail("remote launchd: cannot resolve %s: %v", name, err)
+			}
+		}
+		fmt.Fprintf(&environment, "    <key>%s</key>\n    <string>%s</string>\n", name, plistText(value))
 	}
 	for _, carried := range append([]string{program, home, output}, environment.String()) {
 		if !utf8.ValidString(carried) || strings.ContainsFunc(carried, unwritable) {
