@@ -121,14 +121,16 @@ type Manager struct {
 	children      routerChildren
 	commandRouter routerCommander
 
-	// What a Manager remembers between observations. Both are display state,
-	// live only as long as this cria invocation, and are never persisted: which
-	// pid of an entry has answered green — the line between "not answering yet"
-	// and "stopped answering" — and what the Hub said its model comes to. Servers
-	// are observed side by side, so the mutex is the price of the memory.
+	// What a Manager remembers between observations, live only as long as this
+	// cria invocation and never persisted: which pid of an entry has answered
+	// green — the line between "not answering yet" and "stopped answering" — what
+	// the Hub said its model comes to, and which servers are this process's own
+	// children (reap.go). Servers are observed side by side, so the mutex is the
+	// price of the memory.
 	memory   sync.Mutex
 	greenPID map[string]int         // entry id → the pid whose server answered green
 	totals   map[string]launchTotal // entry id → what the Hub said its launch's model comes to
+	spawned  map[int]bool           // the pids this process spawned and has not collected
 
 	// The stop windows, held rather than read from the constants so a test can
 	// drive the whole escalation without waiting out a real grace period.
@@ -170,6 +172,7 @@ func New(root string, host procs.Host) *Manager {
 
 		greenPID: map[string]int{},
 		totals:   map[string]launchTotal{},
+		spawned:  map[int]bool{},
 		grace:    stopGrace,
 		confirm:  killConfirm,
 		poll:     exitPoll,

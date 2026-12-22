@@ -27,6 +27,7 @@ func (m *Manager) Live(record Record) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	m.reap()
 	identity, found, err := m.host.Identify(record.PID)
 	if err != nil {
 		return false, fmt.Errorf("cannot tell whether %s is still running as pid %d: %w", record.EntryID, record.PID, err)

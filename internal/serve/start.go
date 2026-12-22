@@ -93,7 +93,7 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 	// the close has nothing to report.
 	defer log.Close()
 
-	pid, err := m.spawn(launch{Command: command, Env: launchEnv(os.Environ(), hubapi.Token()), Log: log})
+	pid, err := m.spawnServer(launch{Command: command, Env: launchEnv(os.Environ(), hubapi.Token()), Log: log})
 	if err != nil {
 		// Nothing ran, so the log file is evidence of nothing — and leaving it
 		// would push a real crash log out of the three kept. A removal that fails
@@ -219,12 +219,8 @@ func spawnDetached(l launch) (int, error) {
 		return 0, err
 	}
 	pid := cmd.Process.Pid
-	// cria collects no exit status — a detached server reparents away and its log
-	// is the crash evidence (docs/specs/SERVE.md) — so the handle is released
-	// rather than waited on. Until cria exits the server is still its child, and
-	// one that dies in the meantime lingers as a "<defunct>" row: that row's
-	// command no longer names the server, so liveness reads it as exited, which
-	// is what it is.
+	// The handle is released rather than waited on: a server outlives this call,
+	// and one that dies while cria still runs is collected by its pid (reap.go).
 	_ = cmd.Process.Release()
 	return pid, nil
 }

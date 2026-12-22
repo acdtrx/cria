@@ -135,7 +135,7 @@ func (m *Manager) StartRouter(tree *config.Tree, report tools.Report) (Record, R
 		return Record{}, RouterModels{}, err
 	}
 
-	pid, err := m.spawn(launch{Command: command, Env: launchEnv(os.Environ(), hubapi.Token()), Log: log})
+	pid, err := m.spawnServer(launch{Command: command, Env: launchEnv(os.Environ(), hubapi.Token()), Log: log})
 	if err != nil {
 		// Nothing ran, so this launch's log is evidence of nothing, and leaving it
 		// would push a real crash log out of the three kept.
