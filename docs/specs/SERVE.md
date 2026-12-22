@@ -37,7 +37,11 @@ sent the repo; Splash lists its model exactly as `--model` was written,
   command lines only the first, some 60 ms long, names the path cria launched,
   and a capture that missed it would record a healthy server as exited.
 - Exit codes of detached servers are unobservable by design (they reparent away);
-  the log tail is the crash evidence, never a collected exit status.
+  the log tail is the crash evidence, never a collected exit status. A cria
+  that outlives a server it spawned — the TUI, the listener — collects that
+  dead child so it does not linger in the process table, and keeps no exit
+  status from it (amended 2026-12-22): what a face can say about a server must
+  not depend on which cria happened to start it.
 
 ## State records
 
@@ -54,7 +58,9 @@ sent the repo; Splash lists its model exactly as `--model` was written,
   (`docs/specs/CONFIG.md`, The client table). Both are the launch's, so neither a
   program upgraded under a running server nor an entry edited after the start
   changes what the record says. Every start records them, whichever face asked
-  for it.
+  for it, and the router's start records its version too. A record without
+  them is an older cria's and reads as empty on both, never as a file to
+  refuse.
 - **A record says what its server was started to serve, and there are two answers**
   (settled 2026-08-31): one entry's server serves a model, named by `repo` (and
   `quant`); an engine's own server serves the models a composed preset lists, and

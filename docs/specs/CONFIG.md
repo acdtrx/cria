@@ -256,7 +256,8 @@ client = { context_window = 262144 }
   (`docs/specs/REMOTE.md`): as written, on the entry and on each option, in
   `/v1/entries`; and resolved for the picks a server was launched with, in
   `/v1/status`, from that server's record (`docs/specs/SERVE.md`, State
-  records). A TOML date or time is carried as its text.
+  records). A TOML date or time is carried as its text, and so are `inf` and
+  `nan`, which JSON cannot spell.
 - **The cost is stating a fact twice.** A context size written in `args` and in
   `client` can drift apart, and cria cannot notice: it reads neither. Rejected:
   cria deriving `client` values from `args` — that is interpreting the flags

@@ -47,10 +47,13 @@ It is written against this file and tested against a fake built from it.
   itself in clear.
 - The Host header is not checked: a coordinator reaches the host by whatever name
   resolves to it (`chunky.local:<port>`).
-- It writes one line to stdout for each start and stop it is asked for — when,
-  the entry, and what it answered — and one for each request it refused for its
-  token. It never writes the token or a request body. Status and entries reads
-  are not logged: a coordinator polls them.
+- It writes one line to stdout when it starts — the address it listens on, its
+  version, and the token file's path when it has just generated one — then one
+  for each start and stop it is asked for (when, the entry, and what it
+  answered) and one for each request it refused for its token (the address it
+  came from, the method and the path, without its query). It never writes the
+  token or a request body. Status and entries reads are not logged: a
+  coordinator polls them.
 - A SIGINT or SIGTERM lets the request in hand finish, then exits. The servers
   stay up.
 - It remembers which servers have answered green for as long as it runs, as the
@@ -96,14 +99,15 @@ It is written against this file and tested against a fake built from it.
 | `not_found` | 404 | a path this file does not name |
 | `method_not_allowed` | 405 | a path this file names, asked with another method |
 | `bad_request` | 400 | a body that is not JSON, lacks `id`, or carries an unknown key |
-| `unknown_entry` | 404 | no file in the tree declares this id |
+| `config_broken` | 409 | `config.toml` or an engine file is one cria refused, so the tree cannot be read; the detail names the file and the key. Status still answers: it does not read the tree |
+| `unknown_entry` | 404 | a start of an id no file in the tree declares |
 | `entry_broken` | 409 | the entry's file is one cria refused; the detail names the key |
 | `unknown_choice` | 400 | a pick names a choice or an option the entry does not declare; the detail names the valid ones |
 | `tool_missing` | 409 | the backend's program is missing or unfit; the detail says which |
 | `not_cached` | 409 | the model this start would serve is not fully in the cache |
 | `already_running` | 409 | this entry already runs under exactly these picks |
 | `running_other_picks` | 409 | this entry already runs under other picks |
-| `port_busy` | 409 | the port is held by another entry's server; the detail names the entry |
+| `port_busy` | 409 | the port is held by another entry's server; the detail names the entry. A port the router holds is `refused`, naming the router and `cria router stop`: the router takes no request here |
 | `port_foreign` | 409 | the port is held by a process cria did not start; the detail gives its pid, command line and working directory |
 | `not_running` | 409 | a stop of an entry with no live server |
 | `refused` | 409 | any other refusal the lifecycle makes; the detail carries its reason |
@@ -114,6 +118,11 @@ It is written against this file and tested against a fake built from it.
   started and the server's `launched_at` is an earlier one.
 - One changing request at a time (settled 2026-12-22): a start or a stop that
   arrives while another is in hand waits for it. Reads are answered meanwhile.
+  A request whose client has gone while it waited is dropped, so a coordinator
+  that gave up does not get a model started later; the request in hand always
+  finishes.
+- Keys are matched exactly as this file spells them: `{"ID": …}` is an unknown
+  key.
 - A status or an entries read answers within a few seconds whatever a server
   does: every probe behind it is bounded, and the probes of one read run side by
   side.
@@ -184,7 +193,8 @@ is worth and a person's glance at a terminal is not.
 - `picks` is the **whole** combination the server was composed from: every
   choice the entry declared at launch, with the option taken. It is absent for
   an entry with no choices, as in `cria status --json`.
-- `launched_at` tells one launch of an entry from another.
+- `launched_at` tells one launch of an entry from another. The listener writes
+  every time in UTC.
 - `phase` is `starting`, `downloading`, `running`, `unhealthy` or `exited`
   (`docs/specs/SERVE.md`, Phases).
 - **A start that failed stays visible** until that entry is started again or
@@ -197,9 +207,9 @@ is worth and a person's glance at a terminal is not.
 - `backend_version` (*added*) is what the backend's program printed for
   `--version` just before cria spawned this server, as printed, for every engine
   alike (`docs/specs/TOOLS.md`, The version a launch records). It is empty when
-  the program printed nothing or did not answer in time. It comes from the
-  server's record, so a program upgraded under a running server does not change
-  it.
+  the program printed nothing or did not answer in time, and for a server an
+  older cria launched. It comes from the server's record, so a program upgraded
+  under a running server does not change it.
 - `client` (*added*) is the entry's client table as the launch resolved it, from
   the record (`docs/specs/CONFIG.md`, The client table); `{}` when the entry
   declared none.
@@ -222,6 +232,11 @@ is worth and a person's glance at a terminal is not.
   saying why, where cria cannot name the unit (a GGUF repo served with no
   quant). cria cannot see which bytes a process has open: a fetch that landed
   after the server loaded its model shows the newer file.
+- An `exited` server is asked nothing: its `busy` is `unverifiable` and its
+  `endpoint.models` empty, each detail saying that it has exited. Its `cache`
+  is filled as for any other.
+- A cache that cannot be read leaves `cache.files` empty, with the reason in
+  `detail`, and the rest of the status stands.
 - `router` is reported as `cria status --json` reports it and takes no request
   here.
 
@@ -272,8 +287,9 @@ What this host's config tree declares, and how much of it is ready to serve.
   the default.
 - `client` on the entry and on each option is the table as the file wrote it,
   unmerged (`docs/specs/CONFIG.md`, The client table).
-- **`models` is every model the entry can be started to serve**: the entry's own
-  repo and quant, and each one a combination of options replaces them with. An
+- **`models` is every model the entry can be started to serve**: one row for
+  each repo and quant some combination of its options resolves to. The entry's
+  own repo and quant are a row only when a combination leaves them standing. An
   option's non-empty `repo` or `quant` replaces the entry's when it is picked
   (`docs/specs/CONFIG.md`, Choices), so a coordinator finds the model of the
   combination it means to start by that rule. `cached` is cria's cache-presence
@@ -317,6 +333,13 @@ What this host's config tree declares, and how much of it is ready to serve.
 - The other refusals are a local start's, each under its own code: a broken or
   unknown entry, an unknown pick, a missing tool, a held port, an entry that
   already runs.
+- **The first refusal that holds is the one answered, in this order**: the
+  entry, its picks, whether it already runs, its tool, `not_cached`, then the
+  port. The cache is asked before the port so that a coordinator learns a model
+  is missing before it stops the running server to make room for it.
+- `already_running` compares the picks and nothing else. An entry whose file was
+  edited since its launch still runs what it was launched with, and
+  `/v1/status` shows that launch's `command` and `launched_at`.
 - A backend that loads lazily is not warmed: its first request loads the
   weights, since nothing here waits for green.
 - After a start the coordinator reads `/v1/status`: `starting`, then `running`,
@@ -337,6 +360,11 @@ What this host's config tree declares, and how much of it is ready to serve.
 - An entry with no live server answers `not_running`, which a coordinator about
   to start something else reads as fine. A crashed entry's `exited` record is
   not a live server, and a stop leaves it where it is.
+- A stop reads the server's record and never the config tree (`docs/specs/SERVE.md`,
+  State records), so an entry whose file was deleted while it runs can still be
+  stopped — and an id nothing declares answers `not_running`, not
+  `unknown_entry`. A record cria cannot read answers `refused`, naming the
+  file.
 - It stops entries only: the router and a foreign process are not addressable.
 
 ## Keeping it running
@@ -352,6 +380,10 @@ What this host's config tree declares, and how much of it is ready to serve.
   `HF_HUB_CACHE` when they are set: launchd gives an agent a bare environment,
   in which neither Homebrew's programs nor a moved cache would be found. Its
   output goes to `~/.local/state/cria/remote/remote.log`.
+- The agent is declared interactive (`ProcessType`), because launchd throttles
+  the CPU and I/O of a job that declares nothing and the servers the listener
+  spawns would inherit that; and its working directory is the user's home, which
+  is what a relative path in an entry's `args` then resolves against.
 - Off macOS `cria remote launchd` refuses, naming the platform.
 - Rejected: `cria remote start|stop` spawning the listener detached with a
   record, as the router is — it survives the SSH session but not a reboot, and

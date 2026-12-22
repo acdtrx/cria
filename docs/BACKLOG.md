@@ -59,8 +59,10 @@ Group entries under headings as themes emerge.
 - **Starts that cannot fetch.** A start through `cria remote` refuses a model
   that is not cached, but a server can still fetch what cache presence does not
   count: llama-server re-fetches a file re-uploaded upstream under the same name
-  (Unsloth, 2026-12-07), and a revision pinned in `args` is not what presence
-  reads. Each engine has an offline mode (`--offline` for llama-server,
+  (Unsloth, 2026-12-07); `-hf` also fetches a repo's vision projector (mmproj)
+  when it has one; a GGUF entry with no `quant` counts as cached when any quant
+  is whole, while llama-server picks its own default; and a revision pinned in
+  `args` is not what presence reads. Each engine has an offline mode (`--offline` for llama-server,
   `HF_HUB_OFFLINE=1` for huggingface_hub's), which a remote start could set.
   Until then `/v1/status` reports the served files' hashes, so the change is at
   least visible afterwards. (noted 2026-12-22.) Revisit trigger: a remote start
