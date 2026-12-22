@@ -84,7 +84,9 @@ func (m *Manager) Snapshot(record Record) (Status, error) {
 }
 
 // Snapshots observes every record cria holds — how a fresh invocation renders
-// the servers a previous one started.
+// the servers a previous one started. The records are observed side by side, so
+// the servers that do not answer cost one probe's bound between them rather than
+// one each, and it returns once every observation has.
 func (m *Manager) Snapshots() (StatusListing, error) {
 	listing, err := m.List()
 	if err != nil {
@@ -92,13 +94,17 @@ func (m *Manager) Snapshots() (StatusListing, error) {
 	}
 
 	cache := m.cacheOnce()
-	statuses := make([]Status, 0, len(listing.Servers))
-	for _, server := range listing.Servers {
-		status, err := m.observe(server, cache)
+	statuses := make([]Status, len(listing.Servers))
+	failures := make([]error, len(listing.Servers))
+	var observing sync.WaitGroup
+	for i, server := range listing.Servers {
+		observing.Go(func() { statuses[i], failures[i] = m.observe(server, cache) })
+	}
+	observing.Wait()
+	for _, err := range failures {
 		if err != nil {
 			return StatusListing{}, err
 		}
-		statuses = append(statuses, status)
 	}
 	return StatusListing{Servers: statuses, Broken: listing.Broken}, nil
 }

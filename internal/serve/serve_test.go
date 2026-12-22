@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -40,7 +41,11 @@ func engineOf(t *testing.T, backend config.Backend) engine.Engine {
 // It is the whole seam between this package and the host — liveness, the stop
 // escalation and the once-at-a-time rule are all exercised through it with no
 // process on the machine.
+//
+// Its answers may be asked for side by side, as a listing's observations ask, so
+// what it counts is held under a lock.
 type fakeHost struct {
+	asking     sync.Mutex
 	alive      map[int]procs.Identity
 	costs      map[int]procs.Stats // what each pid costs, for the pids a test gave one
 	dirs       map[int]string      // where each pid runs, for the pids a test placed one
@@ -64,6 +69,8 @@ func (h *fakeHost) Identify(pid int) (procs.Identity, bool, error) {
 	if h.failWith != nil {
 		return procs.Identity{}, false, h.failWith
 	}
+	h.asking.Lock()
+	defer h.asking.Unlock()
 	if h.identifies == nil {
 		h.identifies = map[int]int{}
 	}
@@ -114,6 +121,8 @@ func (h *fakeHost) Kill(pid int) error {
 // asked about — an observation that asks the process table about a server that
 // has exited is a bug this catches.
 func (h *fakeHost) Stats(pid int) (procs.Stats, bool, error) {
+	h.asking.Lock()
+	defer h.asking.Unlock()
 	h.statsAsked = append(h.statsAsked, pid)
 	stats, found := h.costs[pid]
 	return stats, found, nil

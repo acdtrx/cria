@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,11 +18,14 @@ import (
 // to, and records every URL it was asked about — an observation that probes a
 // server that has exited is a bug this catches.
 type fakeProbe struct {
+	asking sync.Mutex
 	health Health
 	asked  []string
 }
 
 func (p *fakeProbe) answer(url string) Health {
+	p.asking.Lock()
+	defer p.asking.Unlock()
 	p.asked = append(p.asked, url)
 	health := p.health
 	health.URL = url
@@ -51,11 +55,14 @@ func (c *fakeCache) read() (*hubcache.Cache, error) {
 // fakeHubTotals is what the Hub says a model comes to, and every model it was
 // asked about.
 type fakeHubTotals struct {
-	total hubapi.Total
-	asked []string
+	asking sync.Mutex
+	total  hubapi.Total
+	asked  []string
 }
 
 func (h *fakeHubTotals) ask(entry config.Entry) hubapi.Total {
+	h.asking.Lock()
+	defer h.asking.Unlock()
 	h.asked = append(h.asked, entry.Repo+":"+entry.Quant)
 	return h.total
 }
@@ -601,6 +608,45 @@ func TestSnapshotsWalkTheCacheOnce(t *testing.T) {
 		if phases[id] != phase {
 			t.Errorf("%s is %q, want %q", id, phases[id], phase)
 		}
+	}
+}
+
+// A listing's servers are observed side by side: each probe here answers only
+// once every one of them has been asked.
+func TestSnapshotsObserveTheServersSideBySide(t *testing.T) {
+	o := newObserved(t)
+	entries := []config.Entry{llamaEntry(), otherEntry(), thirdEntry()}
+	for i, entry := range entries {
+		o.start(t, entry, 4242+i)
+	}
+	var asked sync.WaitGroup
+	asked.Add(len(entries))
+	o.manager.probe = func(url string) Health {
+		asked.Done()
+		asked.Wait()
+		return serving()
+	}
+
+	done := make(chan StatusListing, 1)
+	go func() {
+		listing, err := o.manager.Snapshots()
+		if err != nil {
+			t.Errorf("observing every record: %v", err)
+		}
+		done <- listing
+	}()
+	select {
+	case listing := <-done:
+		if len(listing.Servers) != len(entries) {
+			t.Fatalf("%d servers were observed, want %d", len(listing.Servers), len(entries))
+		}
+		for i := 1; i < len(listing.Servers); i++ {
+			if listing.Servers[i-1].EntryID > listing.Servers[i].EntryID {
+				t.Errorf("%s is listed before %s, want the records' own order", listing.Servers[i-1].EntryID, listing.Servers[i].EntryID)
+			}
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the servers were observed one after another: the first probe never saw the others asked")
 	}
 }
 
