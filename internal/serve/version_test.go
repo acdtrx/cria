@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,5 +155,67 @@ func TestAStartThatWasOvertakenWhileAskingTheVersionIsRefused(t *testing.T) {
 	}
 	if len(other.launches) != 1 {
 		t.Errorf("the entry was spawned %d times, want once", len(other.launches))
+	}
+}
+
+// The port may be taken while the program is asked its version. The start is
+// refused naming who has it, and neither the entry nor the router spawns onto it.
+func TestAPortTakenWhileAskingTheVersionIsRefusedByName(t *testing.T) {
+	for name, start := range map[string]func(*Manager) error{
+		"an entry": func(m *Manager) error {
+			_, err := m.Start(llamaEntry(), nil, usableReport())
+			return err
+		},
+		"the router": func(m *Manager) error {
+			router := routerConfig()
+			router.Port = llamaEntry().Port
+			_, _, err := m.StartRouter(routerTree(router), routerReport())
+			return err
+		},
+	} {
+		t.Run(name+", by another entry", func(t *testing.T) {
+			host := &fakeHost{alive: map[int]procs.Identity{}}
+			manager := newManager(t, host)
+			other := llamaEntry()
+			other.ID = "gemma"
+			manager.version = func(string) string {
+				manager.version = func(string) string { return "" }
+				startOne(t, manager, host, other, 4343)
+				return ""
+			}
+			err := start(manager)
+
+			var refused *StartRefusal
+			if !errors.As(err, &refused) || refused.Use.Managed == nil || refused.Use.Managed.EntryID != "gemma" ||
+				!strings.Contains(err.Error(), "already serving gemma (pid 4343)") {
+				t.Errorf("the start answered %v, want it refused over gemma", err)
+			}
+		})
+		t.Run(name+", by a stranger", func(t *testing.T) {
+			host := &fakeHost{alive: map[int]procs.Identity{}, dirs: map[int]string{9001: "/Users/u/models"}}
+			manager := newManager(t, host)
+			manager.version = func(string) string {
+				host.alive[9001] = procs.Identity{Command: "python -m http.server"}
+				host.listening = map[int][]int{llamaEntry().Port: {9001}}
+				return ""
+			}
+			spawner := &fakeSpawner{pid: 4242}
+			manager.spawn = spawner.launch
+
+			err := start(manager)
+
+			var refused *StartRefusal
+			if !errors.As(err, &refused) || len(refused.Use.Holders) != 1 {
+				t.Fatalf("the start answered %v, want it refused over the stranger", err)
+			}
+			for _, want := range []string{"pid 9001", "python -m http.server", "/Users/u/models"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal reads %q, want %q in it", err, want)
+				}
+			}
+			if len(spawner.launches) != 0 {
+				t.Errorf("the start spawned %d servers, want none", len(spawner.launches))
+			}
+		})
 	}
 }

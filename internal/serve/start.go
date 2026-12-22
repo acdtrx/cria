@@ -41,6 +41,12 @@ type spawner func(launch) (int, error)
 //
 // An entry runs once at a time. A live record refuses the start; a record whose
 // process is gone is replaced by this launch.
+//
+// The program's version run comes ahead of both looks at the host, because it
+// may take seconds: another cria can start this entry meanwhile, whose record
+// this launch would then replace and leave its server running with nothing naming
+// it, or take the port. So nothing but the log stands between those looks and the
+// spawn.
 func (m *Manager) Start(entry config.Entry, selection config.Selection, report tools.Report) (Record, error) {
 	// The refusal already names the entry, the choice and what could have been
 	// picked instead — everything a caller would add.
@@ -59,7 +65,12 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 	if err != nil {
 		return Record{}, fmt.Errorf("cannot start %s: %w", entry.ID, err)
 	}
+
+	version := m.version(command[0])
 	if err := m.refuseIfRunning(entry.ID); err != nil {
+		return Record{}, err
+	}
+	if err := refuseIfHeld(m, entry.ID, entry.Port); err != nil {
 		return Record{}, err
 	}
 
@@ -67,14 +78,6 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 	// launch is about to create: a log directory cria cannot tidy then fails the
 	// start instead of a server that is already running.
 	if err := m.pruneLogs(entry.ID, entry.LogsKept-1); err != nil {
-		return Record{}, err
-	}
-
-	version := m.version(command[0])
-	// That run may have taken seconds, long enough for another cria to have
-	// started this entry: a second server would replace the record of the first,
-	// which would then run on with nothing naming it.
-	if err := m.refuseIfRunning(entry.ID); err != nil {
 		return Record{}, err
 	}
 
@@ -148,7 +151,7 @@ func (m *Manager) refuseIfRunning(entryID string) error {
 		return err
 	}
 	if live {
-		return fmt.Errorf("%s is already running as pid %d on port %d; stop it first", entryID, record.PID, record.Port)
+		return &StartRefusal{Port: record.Port, Running: &Server{Record: record, Live: true}}
 	}
 	return nil
 }

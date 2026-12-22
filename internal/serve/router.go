@@ -107,20 +107,19 @@ func (m *Manager) StartRouter(tree *config.Tree, report tools.Report) (Record, R
 	if err != nil {
 		return Record{}, RouterModels{}, fmt.Errorf("cannot start the router: %w", err)
 	}
+
+	// The version run comes ahead of both looks at the host, as an entry's does.
+	version := m.version(command[0])
 	if err := m.refuseIfRouterRunning(); err != nil {
+		return Record{}, RouterModels{}, err
+	}
+	if err := refuseIfHeld(m, "", port); err != nil {
 		return Record{}, RouterModels{}, err
 	}
 
 	// Pruning first, to one short of the retention, leaves room for the log this
 	// launch is about to create — the same order an entry's start takes.
 	if err := pruneLogsIn(m.routerLogsRoot(), string(config.BackendRouter), router.LogsKept-1); err != nil {
-		return Record{}, RouterModels{}, err
-	}
-
-	version := m.version(command[0])
-	// Asked again for the reason an entry's start asks again: that run may have
-	// taken seconds.
-	if err := m.refuseIfRouterRunning(); err != nil {
 		return Record{}, RouterModels{}, err
 	}
 
@@ -241,7 +240,7 @@ func (m *Manager) refuseIfRouterRunning() error {
 		return fmt.Errorf("cannot tell whether the router is already running: %w", err)
 	}
 	if found && server.Live {
-		return fmt.Errorf("the router is already running as pid %d on port %d; stop it first", server.PID, server.Port)
+		return &StartRefusal{Port: server.Port, Running: &server}
 	}
 	return nil
 }

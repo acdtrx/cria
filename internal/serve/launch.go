@@ -1,0 +1,118 @@
+package serve
+
+import (
+	"fmt"
+	"strings"
+
+	"cria/internal/config"
+	"cria/internal/engine"
+	"cria/internal/tools"
+)
+
+// StartRefusal is a start refused over what this host already runs: the entry
+// itself, or whatever holds the port it launches on. It carries the holder
+// rather than a sentence alone, because what a face offers to do about one is
+// its own (docs/specs/SERVE.md, Start).
+type StartRefusal struct {
+	Port    int     // the port the start asked for
+	Running *Server // the entry's own live server; nil when the port is the reason
+	Use     PortUse // who holds the port; free when Running is the reason
+}
+
+func (r *StartRefusal) Error() string {
+	switch {
+	case r.Running != nil:
+		return fmt.Sprintf("%s is already running as pid %d on port %d; stop it first", startName(r.Running.Record), r.Running.PID, r.Running.Port)
+	case r.Use.Managed != nil:
+		held := r.Use.Managed
+		return fmt.Sprintf("port %d is already serving %s (pid %d); stop %s first", r.Port, held.EntryID, held.PID, held.EntryID)
+	}
+	holders := make([]string, 0, len(r.Use.Holders))
+	for _, holder := range r.Use.Holders {
+		holders = append(holders, fmt.Sprintf("pid %d, %s, working directory %s",
+			holder.PID, orUnreadable(holder.Command, "command"), orUnreadable(holder.WorkingDir, "directory")))
+	}
+	return fmt.Sprintf("port %d is held by a process cria did not start: %s", r.Port, strings.Join(holders, "; "))
+}
+
+// startName is what a refusal calls a server by: its entry, or the router, which
+// is no entry's.
+func startName(record Record) string {
+	if record.Backend == config.BackendRouter {
+		return "the router"
+	}
+	return record.EntryID
+}
+
+func orUnreadable(value, what string) string {
+	if value == "" {
+		return "(" + what + " unreadable)"
+	}
+	return value
+}
+
+// Starter is the part of the lifecycle a start goes through.
+type Starter interface {
+	Running(entryID string) (Server, bool, error)
+	PortUse(port int) (PortUse, error)
+	Start(entry config.Entry, selection config.Selection, report tools.Report) (Record, error)
+}
+
+// StartEntry is the start every face makes, refusing in the order
+// docs/specs/SERVE.md settles. Each step asks for more than the one before it,
+// so a start that cannot be is answered by the cheapest question that shows it:
+//
+//   - the picks resolve, which is a pure read, and a pick naming nothing is
+//     answered with the valid names rather than with a busy port;
+//   - the entry is not running already, which costs a record and one look at the
+//     process table, where everything behind it execs programs: this one must
+//     answer at once and run nothing;
+//   - its engine's tool is usable, ahead of the port, because a host without
+//     llama-server has to hear about llama-server;
+//   - its port is free.
+//
+// A refusal is a *config.PickError, a *engine.ToolError or a *StartRefusal.
+// Start then asks its version and looks once more at what may have changed under
+// that run, right before it spawns.
+func StartEntry(servers Starter, entry config.Entry, selection config.Selection, check func() tools.Report) (Record, error) {
+	if _, err := config.Resolve(entry, selection); err != nil {
+		return Record{}, err
+	}
+	if held, running, err := servers.Running(entry.ID); err != nil {
+		return Record{}, err
+	} else if running {
+		return Record{}, &StartRefusal{Port: entry.Port, Running: &held}
+	}
+
+	served, err := engine.For(entry.Backend)
+	if err != nil {
+		return Record{}, err
+	}
+	report := check()
+	if _, err := engine.LaunchTool(served, report); err != nil {
+		return Record{}, err
+	}
+
+	if err := refuseIfHeld(servers, entry.ID, entry.Port); err != nil {
+		return Record{}, err
+	}
+	return servers.Start(entry, selection, report)
+}
+
+// refuseIfHeld refuses a start whose port is somebody's. A port the entry itself
+// is found serving on is the entry already running; the router, which is no
+// entry, starts under no id.
+func refuseIfHeld(servers interface {
+	PortUse(port int) (PortUse, error)
+}, id string, port int) error {
+	use, err := servers.PortUse(port)
+	switch {
+	case err != nil:
+		return err
+	case use.Managed != nil && use.Managed.EntryID == id:
+		return &StartRefusal{Port: port, Running: use.Managed}
+	case !use.Free():
+		return &StartRefusal{Port: port, Use: use}
+	}
+	return nil
+}
