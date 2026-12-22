@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -124,10 +125,9 @@ func readChange(w http.ResponseWriter, r *http.Request, keys []string) (change, 
 	// request has been sent, and its turn may be longer coming.
 	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 
-	// Decoded by key and not into a struct, which would take `ID` for `id`.
-	var sent map[string]json.RawMessage
-	if err := json.Unmarshal(body, &sent); err != nil {
-		return bad("the request's body is not a JSON object: %v", err)
+	sent, err := members(body)
+	if err != nil {
+		return bad("the request's body cannot be read as a JSON object: %v", err)
 	}
 	for _, key := range slices.Sorted(maps.Keys(sent)) {
 		if !slices.Contains(keys, key) {
@@ -144,9 +144,9 @@ func readChange(w http.ResponseWriter, r *http.Request, keys []string) (change, 
 	if asked.id == "" {
 		return bad("the request's body names no entry; send its `id`")
 	}
-	if picked := sent["picks"]; picked != nil {
+	if picked := sent["picks"]; picked != nil && string(picked) != "null" {
 		if asked.picks, err = readPicks(picked); err != nil {
-			return bad("`picks` is not an object of choice names to option names")
+			return bad("`picks` is not an object of choice names to option names: %v", err)
 		}
 	}
 	return asked, nil
@@ -155,18 +155,51 @@ func readChange(w http.ResponseWriter, r *http.Request, keys []string) (change, 
 // readPicks reads one option name per choice. A null is not a name, and Go would
 // take it for an empty one.
 func readPicks(sent json.RawMessage) (config.Selection, error) {
-	var named map[string]*string
-	if err := json.Unmarshal(sent, &named); err != nil {
+	named, err := members(sent)
+	if err != nil {
 		return nil, err
 	}
 	picked := make(config.Selection, len(named))
-	for choice, option := range named {
-		if option == nil {
-			return nil, fmt.Errorf("%q has no option", choice)
+	for choice, value := range named {
+		var option *string
+		if err := json.Unmarshal(value, &option); err != nil || option == nil {
+			return nil, fmt.Errorf("the option of %q is not a string", choice)
 		}
 		picked[choice] = *option
 	}
 	return picked, nil
+}
+
+// members reads one JSON object and nothing after it, key by key: Go's own
+// decoding would take `ID` for `id`, and the last of a key sent twice.
+func members(text []byte) (map[string]json.RawMessage, error) {
+	decoder := json.NewDecoder(bytes.NewReader(text))
+	if opening, err := decoder.Token(); err != nil || opening != json.Delim('{') {
+		return nil, errors.New("it is not an object")
+	}
+	held := map[string]json.RawMessage{}
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, _ := token.(string) // the decoder takes nothing else for a key
+		if _, twice := held[key]; twice {
+			return nil, fmt.Errorf("the key %q is there twice", key)
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, err
+		}
+		held[key] = value
+	}
+	if _, err := decoder.Token(); err != nil {
+		return nil, err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return nil, errors.New("something follows the object")
+	}
+	return held, nil
 }
 
 // start starts an entry the way every face does, with one condition of its own:
