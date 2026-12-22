@@ -61,7 +61,7 @@ const qwen = `backend = "llama"
 repo = "org/Qwen4-35B-GGUF"
 host = "127.0.0.1"
 port = %d
-client = { context_window = 131072, thinking = { flag = "--effort", level = "high" } }
+client = { context_window = 131072, levels = ["low", "high"] }
 
 [[choice]]
 name = "quant"
@@ -80,7 +80,7 @@ name = "effort"
   [[choice.option]]
   name = "xhigh"
   args = ["--effort", "xhigh"]
-  client = { thinking = { level = "xhigh" }, max_output_tokens = 32768 }
+  client = { levels = ["xhigh"], max_output_tokens = 32768 }
 `
 
 // startable is a host that could start qwen, under a scripted lifecycle.
@@ -161,7 +161,7 @@ func TestAStartSpawnsTheEntryAndAStopEndsIt(t *testing.T) {
 
 	// The client table is the launch's: the entry's with the picked option's laid
 	// over it, whatever the file says afterwards.
-	client := map[string]any{"context_window": 131072.0, "thinking": map[string]any{"level": "xhigh"}, "max_output_tokens": 32768.0}
+	client := map[string]any{"context_window": 131072.0, "levels": []any{"xhigh"}, "max_output_tokens": 32768.0}
 	if !reflect.DeepEqual(listed[0]["client"], client) {
 		t.Errorf("the started server's client is %v, want %v", listed[0]["client"], client)
 	}

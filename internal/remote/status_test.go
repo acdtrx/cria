@@ -46,7 +46,7 @@ func TestStatusIsTheDocumentTheContractSpells(t *testing.T) {
 	record := h.record(func(r *serve.Record) {
 		r.Host, r.Port = address, port
 		r.Selection = config.Selection{"effort": "xhigh", "context": "128k"}
-		r.Client = map[string]any{"context_window": 131072, "thinking": map[string]any{"levels": []string{"high"}}}
+		r.Client = map[string]any{"context_window": 131072, "levels": []string{"high"}}
 	})
 	h.write(h.state, "logs/qwen.log", "main: server is listening\n")
 
@@ -70,7 +70,7 @@ func TestStatusIsTheDocumentTheContractSpells(t *testing.T) {
 			"entry": "qwen", "backend": "llama", "backend_version": "version: 9000 (abc)",
 			"repo": "org/Qwen4-35B-GGUF", "quant": "Q8_0",
 			"picks": {"effort": "xhigh", "context": "128k"},
-			"client": {"context_window": 131072, "thinking": {"levels": ["high"]}},
+			"client": {"context_window": 131072, "levels": ["high"]},
 			"host": %q, "port": %d, "pid": 4242, "phase": "running",
 			"launched_at": "2026-12-22T18:04:11Z",
 			"uptime_seconds": 0, "rss_bytes": 431288320, "cpu_percent": 0.3,

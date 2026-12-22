@@ -30,9 +30,8 @@ args = ["--jinja", "-c", "4096"]
 [client]
 context_window = 4096
 reasoning = true
-released = 2026-12-22
-unlimited = inf
-thinking = { flag = "--effort", levels = ["high", "xhigh"] }
+flag = "--effort"
+levels = ["high", "xhigh"]
 
 [[choice]]
 name = "effort"
@@ -42,7 +41,7 @@ name = "effort"
   [[choice.option]]
   name = "xhigh"
   args = ["--effort", "xhigh"]
-  client = { context_window = 2048, thinking = { flag = "--think" } }
+  client = { context_window = 2048, levels = ["xhigh"] }
 
 [[choice]]
 name = "quant"
@@ -81,11 +80,11 @@ name = "quant"
 		{
 			"id": "qwen", "name": "Qwen4 35B", "backend": "llama", "repo": "org/Qwen4-35B-GGUF", "quant": "Q8_0",
 			"host": "127.0.0.1", "port": 8080, "args": ["--jinja", "-c", "4096"],
-			"client": {"context_window": 4096, "reasoning": true, "released": "2026-12-22", "unlimited": "inf", "thinking": {"flag": "--effort", "levels": ["high", "xhigh"]}},
+			"client": {"context_window": 4096, "reasoning": true, "flag": "--effort", "levels": ["high", "xhigh"]},
 			"choices": [
 				{"name": "effort", "default": "high", "pick": "xhigh", "options": [
 					{"name": "high", "repo": "", "quant": "", "args": ["--effort", "high"], "client": {}},
-					{"name": "xhigh", "repo": "", "quant": "", "args": ["--effort", "xhigh"], "client": {"context_window": 2048, "thinking": {"flag": "--think"}}}
+					{"name": "xhigh", "repo": "", "quant": "", "args": ["--effort", "xhigh"], "client": {"context_window": 2048, "levels": ["xhigh"]}}
 				]},
 				{"name": "quant", "default": "as-is", "pick": "as-is", "options": [
 					{"name": "as-is", "repo": "", "quant": "", "args": [], "client": {}},

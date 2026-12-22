@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -10,64 +9,91 @@ import (
 
 const clientEntry = "backend = \"llama\"\nrepo = \"org/name\"\nport = 8080\n"
 
-// cria checks that client is a table and nothing more: every key in it, and
-// every value TOML can spell, is its reader's (docs/specs/CONFIG.md, The client
-// table). What JSON cannot spell is carried as its text, however deep it sits.
-func TestAClientTableIsCarriedUnread(t *testing.T) {
-	entry, err := loadOne(t, "", clientEntry+`
-[client]
-context_window = 131072
-exact = 9007199254740993
-temperature = 0.7
-reasoning = true
-port = "not cria's port"
-"a key with spaces" = ""
-modes = ["low", 2, { until = 2026-12-22 }]
-unlimited = inf
-below = -inf
-unknown = nan
-released = 2026-12-22T18:04:11.5+02:00
-cutoff = 2026-10-01T00:00:00
-day = 2026-12-22
-hour = 07:32:00
+// clientOption opens an option for a client key to be written in.
+const clientOption = "[[choice]]\nname = \"ctx\"\n  [[choice.option]]\n  name = \"long\"\n  "
 
-[client.thinking]
-flag = "--effort"
-rates = [nan, 1.5]
+// Every plain value loads as the file wrote it, under any key, on the entry and on
+// an option alike (docs/specs/CONFIG.md, The client table).
+func TestAClientTableHoldsPlainValuesUnderAnyKey(t *testing.T) {
+	for spelled, want := range map[string]map[string]any{
+		`{ context_window = 131072 }`:           {"context_window": int64(131072)},
+		`{ exact = 9007199254740993 }`:          {"exact": int64(9007199254740993)},
+		`{ temperature = 0.7 }`:                 {"temperature": 0.7},
+		`{ reasoning = true }`:                  {"reasoning": true},
+		`{ flag = "--effort" }`:                 {"flag": "--effort"},
+		`{ port = "not cria's", "a key" = "" }`: {"port": "not cria's", "a key": ""},
+		`{ levels = ["low", 2, 0.5, false] }`:   {"levels": []any{"low", int64(2), 0.5, false}},
+		`{ levels = [] }`:                       {"levels": []any{}},
+		`{}`:                                    {},
+	} {
+		entry, err := loadOne(t, "", clientEntry+"client = "+spelled+"\n"+clientOption+"client = "+spelled+"\n")
+		if err != nil {
+			t.Errorf("client = %s was refused: %v", spelled, err)
+			continue
+		}
+		if option := entry.Choices[0].Options[0]; !reflect.DeepEqual(entry.Client, want) || !reflect.DeepEqual(option.Client, want) {
+			t.Errorf("client = %s loads as %#v and on an option as %#v, want %#v", spelled, entry.Client, option.Client, want)
+		}
+		if entry.Port != 8080 {
+			t.Errorf("client = %s changed the entry's port to %d", spelled, entry.Port)
+		}
+	}
+}
 
-[[client.limits]]
-at = 07:32:00
-`)
-	if err != nil {
-		t.Fatalf("the entry was refused: %v", err)
+// The table is flat: any other shape disables its entry, and that entry alone,
+// naming the key and what it holds.
+func TestAClientValueThatIsNotPlainDisablesItsEntryAlone(t *testing.T) {
+	const (
+		value   = `want string, integer, float, boolean or a list of those, got `
+		element = `want string, integer, float or boolean, got `
+	)
+	for name, test := range map[string]struct{ line, says string }{
+		"an inline table":            {`client = { ok = 1, a = { b = 1 } }`, `"a": ` + value + "table"},
+		"an empty table":             {`client = { a = {} }`, `"a": ` + value + "table"},
+		"a dotted table":             {`client.a.b = 1`, `"a": ` + value + "table"},
+		"a very deep dotted table":   {"client" + strings.Repeat(".a", 10_005) + " = 1", `"a": ` + value + "table"},
+		"a list of tables":           {`client = { a = [1, { b = 1 }] }`, `"a": element 1: ` + element + "table"},
+		"a list of lists":            {`client = { a = [[1]] }`, `"a": element 0: ` + element + "array"},
+		"a list of an empty list":    {`client = { a = [[]] }`, `"a": element 0: ` + element + "array"},
+		"a datetime":                 {`client = { a = 2026-12-22T18:04:11Z }`, `"a": ` + value + "datetime"},
+		"a local datetime":           {`client = { a = 2026-12-22T18:04:11 }`, `"a": ` + value + "local datetime"},
+		"a local date":               {`client = { a = 2026-12-22 }`, `"a": ` + value + "local date"},
+		"a local time":               {`client = { a = 18:04:11 }`, `"a": ` + value + "local time"},
+		"a date in a list":           {`client = { a = [2026-12-22] }`, `"a": element 0: ` + element + "local date"},
+		"inf":                        {`client = { a = inf }`, `"a": ` + value + "inf"},
+		"-inf":                       {`client = { a = -inf }`, `"a": ` + value + "inf"},
+		"nan":                        {`client = { a = nan }`, `"a": ` + value + "nan"},
+		"inf in a list":              {`client = { a = [1.5, inf] }`, `"a": element 1: ` + element + "inf"},
+		"nan in a list":              {`client = { a = [nan] }`, `"a": element 0: ` + element + "nan"},
+		"a key that breaks the line": {`client = { "a\nb" = nan }`, `"a\nb": ` + value + "nan"},
+	} {
+		for key, opening := range map[string]string{"client": "", "choice.option.client": clientOption} {
+			t.Run(name+" in "+key, func(t *testing.T) {
+				tree, err := Load(writeTree(t, map[string]string{
+					"models/bad.toml":   clientEntry + opening + test.line + "\n",
+					"models/plain.toml": clientEntry,
+				}))
+				if err != nil {
+					t.Fatalf("it failed the whole tree: %v", err)
+				}
+				if len(tree.Entries) != 1 || tree.Entries[0].ID != "plain" || len(tree.Broken) != 1 {
+					t.Fatalf("it left the entries %v and the broken %v, want the other entry alone loaded", tree.Entries, tree.Broken)
+				}
+				var refused *KeyError
+				if !errors.As(tree.Broken[0].Err, &refused) || refused.Key != key || refused.Reason != test.says {
+					t.Errorf("it was refused with %v, want key %q: %s", tree.Broken[0].Err, key, test.says)
+				}
+			})
+		}
 	}
+}
 
-	want := map[string]any{
-		"context_window":    int64(131072),
-		"exact":             int64(9007199254740993),
-		"temperature":       0.7,
-		"reasoning":         true,
-		"port":              "not cria's port",
-		"a key with spaces": "",
-		"modes":             []any{"low", int64(2), map[string]any{"until": "2026-12-22"}},
-		"unlimited":         "inf",
-		"below":             "-inf",
-		"unknown":           "nan",
-		"released":          "2026-12-22T18:04:11.5+02:00",
-		"cutoff":            "2026-10-01T00:00:00",
-		"day":               "2026-12-22",
-		"hour":              "07:32:00",
-		"thinking":          map[string]any{"flag": "--effort", "rates": []any{"nan", 1.5}},
-		"limits":            []any{map[string]any{"at": "07:32:00"}},
-	}
-	if !reflect.DeepEqual(entry.Client, want) {
-		t.Errorf("the client table reads\n  %#v\nwant\n  %#v", entry.Client, want)
-	}
-	if _, err := json.Marshal(entry.Client); err != nil {
-		t.Errorf("the client table has no JSON spelling: %v", err)
-	}
-	if entry.Port != 8080 {
-		t.Errorf("the entry's port is %d; a key inside client changed it", entry.Port)
+// A list of tables has a spelling of its own, a header, which only an entry's
+// table can take.
+func TestAClientListOfTablesUnderItsOwnHeaderIsRefused(t *testing.T) {
+	_, err := loadOne(t, "", clientEntry+"[client]\nok = 1\n[[client.limits]]\nat = 1\n")
+	if err == nil || !strings.Contains(err.Error(), `"limits": element 0:`) {
+		t.Errorf("[[client.limits]] was answered with %v, want it refused by its key", err)
 	}
 }
 
@@ -79,63 +105,16 @@ func TestAnEntryWithoutAClientTableHasNone(t *testing.T) {
 }
 
 func TestAClientThatIsNotATableIsRefused(t *testing.T) {
-	const option = "[[choice]]\nname = \"ctx\"\n  [[choice.option]]\n  name = \"long\"\n  "
 	for name, test := range map[string]struct{ entry, key string }{
 		"a string on the entry":         {"client = \"131072\"\n", "client"},
 		"a list of tables on the entry": {"[[client]]\ncontext_window = 1\n", "client"},
-		"a number on an option":         {option + "client = 131072\n", "choice.option.client"},
+		"a number on an option":         {clientOption + "client = 131072\n", "choice.option.client"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			entry, err := loadOne(t, "", clientEntry+test.entry)
 			var refused *KeyError
 			if !errors.As(err, &refused) || refused.Key != test.key || !strings.Contains(refused.Reason, "want table") {
 				t.Errorf("loaded %+v (%v), want it refused naming %s", entry.Client, err, test.key)
-			}
-		})
-	}
-}
-
-// TOML nests as deep as a file likes and JSON does not, so a table past the limit
-// disables its own entry at load, instead of failing every answer about the host
-// and the record of a server that is already up. Lists nest as tables do.
-func TestAClientTableNestedTooDeepDisablesItsEntryAlone(t *testing.T) {
-	// Each spells a table of that many levels, the client table itself the first.
-	dotted := func(levels int) string { return "client" + strings.Repeat(".a", levels) + " = 1\n" }
-	lists := func(levels int) string {
-		return "client = { a = " + strings.Repeat("[", levels-1) + strings.Repeat("]", levels-1) + " }\n"
-	}
-	const option = "[[choice]]\nname = \"ctx\"\n  [[choice.option]]\n  name = \"long\"\n  "
-
-	// The parser caps lists itself, at 10,000, and dotted tables nowhere.
-	for name, test := range map[string]struct {
-		opening, key string
-		client       func(int) string
-		deep         int
-	}{
-		"tables on the entry": {"", "client", dotted, 10_005},
-		"lists on the entry":  {"", "client", lists, 9_999},
-		"tables on an option": {option, "choice.option.client", dotted, 10_005},
-		"lists on an option":  {option, "choice.option.client", lists, 9_999},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := loadOne(t, "", clientEntry+test.opening+test.client(clientDepth)); err != nil {
-				t.Errorf("%d levels were refused: %v", clientDepth, err)
-			}
-			for _, levels := range []int{clientDepth + 1, test.deep} {
-				tree, err := Load(writeTree(t, map[string]string{
-					"models/deep.toml":  clientEntry + test.opening + test.client(levels),
-					"models/plain.toml": clientEntry,
-				}))
-				if err != nil {
-					t.Fatalf("%d levels failed the whole tree: %v", levels, err)
-				}
-				if len(tree.Entries) != 1 || tree.Entries[0].ID != "plain" || len(tree.Broken) != 1 {
-					t.Fatalf("%d levels left the entries %v and the broken %v, want the other entry alone loaded", levels, tree.Entries, tree.Broken)
-				}
-				var refused *KeyError
-				if !errors.As(tree.Broken[0].Err, &refused) || refused.Key != test.key || !strings.Contains(refused.Reason, "32 levels") {
-					t.Errorf("%d levels were refused with %v, want %s and the limit named", levels, tree.Broken[0].Err, test.key)
-				}
 			}
 		})
 	}
@@ -187,15 +166,15 @@ func TestTheClientCollisionQuotesItsKey(t *testing.T) {
 	}
 }
 
-// A picked option's table is laid over the entry's at the top level alone: its
-// value replaces the entry's under the same key, whole. Options of one choice
+// A picked option's table is laid over the entry's key by key: its value
+// replaces the entry's under the same key, a list included, whole. Options of one choice
 // share a key freely, and no launch changes what the next one resolves from.
 func TestAPickedOptionsClientTableIsLaidOverTheEntrys(t *testing.T) {
 	entry, err := loadOne(t, "", clientEntry+`
 [client]
 context_window = 131072
 reasoning = true
-thinking = { flag = "--effort", levels = ["low", "high"] }
+levels = ["low", "medium", "high"]
 
 [[choice]]
 name = "context"
@@ -214,22 +193,22 @@ name = "effort"
   name = "as-is"
   [[choice.option]]
   name = "fixed"
-  client = { thinking = { flag = "--think" }, max_output_tokens = 8192 }
+  client = { levels = ["high"], max_output_tokens = 8192 }
 `)
 	if err != nil {
 		t.Fatalf("the entry was refused: %v", err)
 	}
-	both := map[string]any{"flag": "--effort", "levels": []any{"low", "high"}}
+	all := []any{"low", "medium", "high"}
 
 	for _, test := range []struct {
 		context, effort string
 		want            map[string]any
 	}{
 		{"256k", "fixed", map[string]any{
-			"context_window": int64(262144), "reasoning": true, "max_output_tokens": int64(8192), "thinking": map[string]any{"flag": "--think"},
+			"context_window": int64(262144), "reasoning": true, "max_output_tokens": int64(8192), "levels": []any{"high"},
 		}},
-		{"512k", "as-is", map[string]any{"context_window": int64(524288), "reasoning": true, "thinking": both}},
-		{"128k", "as-is", map[string]any{"context_window": int64(131072), "reasoning": true, "thinking": both}},
+		{"512k", "as-is", map[string]any{"context_window": int64(524288), "reasoning": true, "levels": all}},
+		{"128k", "as-is", map[string]any{"context_window": int64(131072), "reasoning": true, "levels": all}},
 	} {
 		launch, err := Resolve(entry, Selection{"context": test.context, "effort": test.effort})
 		if err != nil {
@@ -243,7 +222,7 @@ name = "effort"
 
 // A key below the [client] header is the table's, and cria, which reads none of
 // them, cannot say so: both pages an author reads have to.
-func TestTheDocsSayTheClientTableGoesLast(t *testing.T) {
+func TestTheDocsSayWhoseAKeyBelowTheClientHeaderIs(t *testing.T) {
 	entry, err := loadOne(t, "default_port = 9090\n", "backend = \"llama\"\nrepo = \"org/name\"\n[client]\nreasoning = true\nport = 8080\n")
 	if err != nil || entry.Port != 9090 || entry.Client["port"] != int64(8080) {
 		t.Fatalf("a port below [client] loaded as port %d and client %v (%v), want it in the table", entry.Port, entry.Client, err)
@@ -251,8 +230,8 @@ func TestTheDocsSayTheClientTableGoesLast(t *testing.T) {
 
 	for name, page := range map[string]string{"cria docs": Docs(), "AGENTS.md": string(agentsPage)} {
 		words := strings.Join(strings.Fields(strings.ReplaceAll(page, "`", "")), " ")
-		if !strings.Contains(words, "Written as a [client] table it goes last") {
-			t.Errorf("%s does not say that [client] goes last", name)
+		if !strings.Contains(words, "a key written below a [client] header belongs to it") {
+			t.Errorf("%s does not say whose a key below [client] is", name)
 		}
 	}
 }
@@ -289,7 +268,7 @@ func TestDocsTeachesTheClientTable(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(page, "choice.option.client") || !strings.Contains(page, "is inside a client table") {
+	if !strings.Contains(page, "choice.option.client") || !strings.Contains(page, "an unknown key is accepted is a client table") {
 		t.Error("`cria docs` does not document the option's client, or that its keys are not cria's")
 	}
 }

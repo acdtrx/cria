@@ -4,56 +4,52 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"slices"
 	"strconv"
-	"time"
-
-	"github.com/pelletier/go-toml/v2"
 )
 
 // The client table: what a program using this model has to know, which cria
-// carries and never reads (docs/specs/CONFIG.md, The client table). It leaves
-// cria as JSON — in a state record, and in what `cria remote` answers — and there
-// is no refusing it by then: a record is written once its server is up. So
-// loading a file is where a table that would not encode is dealt with. One nested
-// too deep is refused, and a value JSON has no spelling for becomes text.
+// carries and never reads (docs/specs/CONFIG.md, The client table). It is flat, so
+// that JSON can always spell it: it leaves cria in a state record, written once the
+// server is up, and in what `cria remote` answers about the whole host, and neither
+// is a place to find out that it cannot be.
 
-// clientDepth is how many levels a client table may nest, itself the first and
-// every table and list inside it one more. TOML sets no limit and JSON encoders
-// do; this one is far past what a table of facts needs and far short of theirs.
-const clientDepth = 32
-
-// checkClientDepth refuses a client table nested past clientDepth.
-func checkClientDepth(value any) error {
-	if nestsPast(value, clientDepth) {
-		return fmt.Errorf("nested deeper than %d levels; keep the table to that", clientDepth)
+// checkClient holds every value of a client table to the shapes it may take: a
+// plain value, or a list of them. Its keys are not cria's to judge.
+func checkClient(value any) error {
+	table := value.(map[string]any)
+	for _, name := range sortedNames(table) {
+		list, isList := table[name].([]any)
+		if !isList {
+			if got, plain := plainValue(table[name]); !plain {
+				return fmt.Errorf("%q: want string, integer, float, boolean or a list of those, got %s", name, got)
+			}
+			continue
+		}
+		for i, element := range list {
+			if got, plain := plainValue(element); !plain {
+				return fmt.Errorf("%q: element %d: want string, integer, float or boolean, got %s", name, i, got)
+			}
+		}
 	}
 	return nil
 }
 
-// nestsPast reports whether a value holds more than levels tables and lists one
-// inside the other. It goes no deeper than it has to, whatever the file holds.
-func nestsPast(value any, levels int) bool {
-	var held []any
+// plainValue names a value the way a refusal does, and reports whether it is one a
+// client table may hold. `inf` and `nan` are floats to TOML and nothing to JSON.
+func plainValue(value any) (got string, plain bool) {
 	switch value := value.(type) {
-	case map[string]any:
-		held = slices.Collect(maps.Values(value))
-	case []any:
-		held = value
-	default:
-		return false
+	case string, int64, bool:
+		return tomlType(value), true
+	case float64:
+		switch {
+		case math.IsNaN(value):
+			return "nan", false
+		case math.IsInf(value, 0):
+			return "inf", false
+		}
+		return tomlType(value), true
 	}
-	return levels == 0 || slices.ContainsFunc(held, func(inner any) bool { return nestsPast(inner, levels-1) })
-}
-
-// clientTable reads one client table out of a checked file; nil when the file
-// sets none.
-func clientTable(table map[string]any) map[string]any {
-	client, ok := table["client"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	return carried(client).(map[string]any)
+	return tomlType(value), false
 }
 
 // quotedClientKeys is what an option sets in its client table, as a refusal names
@@ -65,40 +61,6 @@ func quotedClientKeys(option ChoiceOption) []string {
 		names[i] = strconv.Quote(name)
 	}
 	return names
-}
-
-// carried is one TOML value as JSON can hold it: a date or a time as text in its
-// RFC 3339 spelling, whatever way the file spelled it, `inf` and `nan` as TOML
-// spells them, and everything else as it is.
-func carried(value any) any {
-	switch value := value.(type) {
-	case map[string]any:
-		table := make(map[string]any, len(value))
-		for name, held := range value {
-			table[name] = carried(held)
-		}
-		return table
-	case []any:
-		list := make([]any, len(value))
-		for i, held := range value {
-			list[i] = carried(held)
-		}
-		return list
-	case time.Time:
-		return value.Format(time.RFC3339Nano)
-	case toml.LocalDateTime, toml.LocalDate, toml.LocalTime:
-		return fmt.Sprint(value)
-	case float64:
-		switch {
-		case math.IsNaN(value):
-			return "nan"
-		case math.IsInf(value, 1):
-			return "inf"
-		case math.IsInf(value, -1):
-			return "-inf"
-		}
-	}
-	return value
 }
 
 // laidOver is the client table a launch carries: the entry's, with the picked

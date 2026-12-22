@@ -15,7 +15,7 @@ import (
 func clientEntry() config.Entry {
 	entry := choicesEntry()
 	entry.Client = map[string]any{"context_window": int64(131072), "reasoning": true}
-	entry.Choices[1].Options[1].Client = map[string]any{"context_window": int64(9007199254740993), "note": "nan"}
+	entry.Choices[1].Options[1].Client = map[string]any{"context_window": int64(9007199254740993), "levels": []any{"high"}}
 	return entry
 }
 
@@ -38,7 +38,7 @@ func TestAStartRecordsTheClientTableOfItsPicks(t *testing.T) {
 
 	startPicked(t, manager, host, entry, config.Selection{"quant": "q4", "context": "long"}, 4242)
 
-	want := map[string]any{"context_window": json.Number("9007199254740993"), "reasoning": true, "note": "nan"}
+	want := map[string]any{"context_window": json.Number("9007199254740993"), "reasoning": true, "levels": []any{"high"}}
 	if got := recordedClient(t, manager, entry.ID); !reflect.DeepEqual(got, want) {
 		t.Errorf("the record's client table is %v, want %v", got, want)
 	}
@@ -82,7 +82,7 @@ func TestARestoreRecordsTheClientTableOfTheEntryItStarts(t *testing.T) {
 		t.Fatalf("putting %s back: %v", held.EntryID, err)
 	}
 
-	want := map[string]any{"context_window": json.Number("9007199254740993"), "reasoning": false, "note": "nan"}
+	want := map[string]any{"context_window": json.Number("9007199254740993"), "reasoning": false, "levels": []any{"high"}}
 	if got := recordedClient(t, manager, entry.ID); !reflect.DeepEqual(got, want) {
 		t.Errorf("the restored record's client table is %v, want %v", got, want)
 	}

@@ -225,7 +225,7 @@ func resolveEntry(id, path string, table map[string]any, settings Settings, engi
 		Host:    optString(table, "host"),
 		Name:    optString(table, "name"),
 		Args:    optStrings(table, "args"),
-		Client:  clientTable(table),
+		Client:  optTable(table, "client"),
 	}
 
 	if err := refuseOtherBackendKeys(entrySchema, table, "", entry.Backend); err != nil {
@@ -329,7 +329,7 @@ func resolveChoices(table map[string]any, backend Backend) ([]Choice, error) {
 				Quant:  optString(optionTable, "quant"),
 				Repo:   optString(optionTable, "repo"),
 				Args:   optStrings(optionTable, "args"),
-				Client: clientTable(optionTable),
+				Client: optTable(optionTable, "client"),
 			}
 			if optionNames[option.Name] {
 				return nil, &KeyError{
@@ -459,6 +459,14 @@ func optStrings(table map[string]any, name string) []string {
 		strs[i] = element.(string)
 	}
 	return strs
+}
+
+func optTable(table map[string]any, name string) map[string]any {
+	value, ok := table[name].(map[string]any)
+	if !ok {
+		return nil
+	}
+	return value
 }
 
 func optTables(table map[string]any, name string) []map[string]any {
