@@ -112,6 +112,9 @@ type Manager struct {
 	// before it stops one (validate.go).
 	slots slotsReader
 
+	// Which model ids a server lists itself (models.go).
+	models modelsReader
+
 	// What the router says about the models it holds, and the request that loads
 	// or unloads one of them (routermodels.go). A router's children are its own
 	// processes, so both of these ask the router rather than the host.
@@ -160,6 +163,7 @@ func New(root string, host procs.Host) *Manager {
 		complete: newHTTPCompletion(),
 		bench:    newHTTPBench(),
 		slots:    newHTTPSlots(),
+		models:   newHTTPModels(),
 
 		children:      newHTTPRouterChildren(),
 		commandRouter: newHTTPRouterCommand(),
