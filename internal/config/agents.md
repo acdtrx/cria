@@ -38,6 +38,11 @@ learn the schema from this page.
   included entry keeps its own file unchanged, is served under the combination
   the include named — which may differ from the one a bare `cria start` uses —
   and clients address it by its entry id.
+- What a program using the model has to know and no server flag tells it — the
+  context window it may fill, its output limit, whether it reasons — goes in the
+  entry's `client` table, and a picked option's `client` is laid over it. cria reads
+  no key in it: which ones to write is up to the program that reads them, over
+  `cria remote`. Keep it true to `args` when you change a context size.
 - Take parameters from the model provider's own recommendation and note the source
   in a comment.
 - Tree-wide settings live in `config.toml`: `default_port`, `default_host`,

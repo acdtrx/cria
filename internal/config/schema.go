@@ -19,6 +19,9 @@ const (
 	kindStringList
 	kindTable
 	kindTableArray
+	// kindUnreadTable is a table whose keys are its reader's and not cria's: that it
+	// is a table is all cria checks of it, so it declares no keys of its own.
+	kindUnreadTable
 )
 
 // String names the kind the way TOML and `cria docs` spell it.
@@ -30,7 +33,7 @@ func (k kind) String() string {
 		return "integer"
 	case kindStringList:
 		return "string[]"
-	case kindTable:
+	case kindTable, kindUnreadTable:
 		return "table"
 	case kindTableArray:
 		return "table[]"
@@ -220,6 +223,17 @@ var entrySchema = schema{
 		check: checkArgs,
 	},
 	{
+		name:  "client",
+		kind:  kindUnreadTable,
+		rules: "what a program using this model has to know and no server flag tells it: the context window it may fill, the most tokens it may ask for, whether the model reasons. cria reads no key in it, so any key and any value is accepted; it hands the table to whoever asks `cria remote`, and what a key means is that reader's to say. A number args state too is written twice, and keeping the two alike is yours. It may also be written as a [client] table, below the entry's other keys",
+		examples: map[Backend]string{
+			BackendLlama:  `{ context_window = 16384, reasoning = true }`,
+			BackendMLX:    `{ max_output_tokens = 32768, reasoning = true }`,
+			BackendVLLM:   `{ context_window = 32768, reasoning = true }`,
+			BackendSplash: `{ context_window = 131072, reasoning = true }`,
+		},
+	},
+	{
 		name:  "choice",
 		kind:  kindTableArray,
 		rules: "a pick-one axis this entry varies on: the [[choice.option]] tables under it are the picks, and cria folds the picked one into the launch without reading its flags — so flags that must vary together belong in the same option",
@@ -228,8 +242,8 @@ var entrySchema = schema{
 }
 
 // choiceSchema is one [[choice]]: a named axis and the options to pick between.
-// Rules that span options — names unique within the axis, a typed key or a flag
-// two parts of a launch would fight over — live in resolveChoices, the only place
+// Rules that span options — names unique within the axis, a typed key, a flag or a
+// client key two parts of a launch would fight over — live in resolveChoices, the only place
 // that sees a whole entry's axes at once.
 var choiceSchema = schema{
 	{
@@ -294,6 +308,12 @@ var choiceOptionSchema = schema{
 			BackendSplash: `["--reasoning-effort", "high"]`,
 		},
 		check: checkArgs,
+	},
+	{
+		name:    "client",
+		kind:    kindUnreadTable,
+		rules:   "laid over the entry's client table when this option is picked: a key set here replaces the entry's value for it, whole; another choice's options may not set the same key, since both are picked at once",
+		example: `{ max_output_tokens = 8192 }`,
 	},
 }
 
@@ -558,7 +578,7 @@ func (k kind) match(value any) error {
 				return fmt.Errorf("element %d: want string, got %s", i, tomlType(element))
 			}
 		}
-	case kindTable:
+	case kindTable, kindUnreadTable:
 		if _, ok := value.(map[string]any); !ok {
 			return typeMismatch(k, value)
 		}

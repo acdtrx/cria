@@ -166,7 +166,8 @@ ARGS ARE THE SERVER'S OWN FLAGS
 HOW THE TREE IS READ
 
   - Unknown keys and wrong types are errors, never silent defaults: a typo fails
-    loudly instead of behaving like something you did not write.
+    loudly instead of behaving like something you did not write. The one exception
+    is inside a client table, whose keys are its reader's and not cria's.
   - An entry file cria refuses disables only itself; the report names the file and
     the offending key. config.toml and the engine files are read by every entry
     they govern, so a broken one is reported and nothing loads until it is fixed.

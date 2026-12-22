@@ -1006,6 +1006,7 @@ func TestKindNames(t *testing.T) {
 		{kindStringList, "string[]"},
 		{kindTable, "table"},
 		{kindTableArray, "table[]"},
+		{kindUnreadTable, "table"},
 	}
 	for _, test := range tests {
 		if got := test.kind.String(); got != test.want {

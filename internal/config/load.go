@@ -226,6 +226,7 @@ func resolveEntry(id, path string, table map[string]any, settings Settings, engi
 		Host:    optString(table, "host"),
 		Name:    optString(table, "name"),
 		Args:    optStrings(table, "args"),
+		Client:  clientTable(table),
 	}
 
 	if err := refuseOtherBackendKeys(entrySchema, table, "", entry.Backend); err != nil {
@@ -297,7 +298,7 @@ func refuseKeysOfOthers(s schema, table map[string]any, prefix string, id Backen
 
 // resolveChoices turns an entry's checked [[choice]] tables into its axes. It
 // holds every rule that needs more than one option in view: names that identify
-// a choice and a pick, a typed key replaced by one axis only, and the flag
+// a choice and a pick, a typed key replaced by one axis only, and the
 // collisions below (docs/specs/CONFIG.md).
 func resolveChoices(table map[string]any, backend Backend) ([]Choice, error) {
 	tables := optTables(table, "choice")
@@ -325,10 +326,11 @@ func resolveChoices(table map[string]any, backend Backend) ([]Choice, error) {
 				return nil, err
 			}
 			option := ChoiceOption{
-				Name:  optString(optionTable, "name"),
-				Quant: optString(optionTable, "quant"),
-				Repo:  optString(optionTable, "repo"),
-				Args:  optStrings(optionTable, "args"),
+				Name:   optString(optionTable, "name"),
+				Quant:  optString(optionTable, "quant"),
+				Repo:   optString(optionTable, "repo"),
+				Args:   optStrings(optionTable, "args"),
+				Client: clientTable(optionTable),
 			}
 			if optionNames[option.Name] {
 				return nil, &KeyError{
@@ -358,7 +360,10 @@ func resolveChoices(table map[string]any, backend Backend) ([]Choice, error) {
 		choices = append(choices, choice)
 	}
 
-	if err := refuseFlagCollisions(choices); err != nil {
+	if err := refuseCollisions(choices, "args", func(option ChoiceOption) []string { return flagTokens(option.Args) }); err != nil {
+		return nil, err
+	}
+	if err := refuseCollisions(choices, "client", func(option ChoiceOption) []string { return sortedNames(option.Client) }); err != nil {
 		return nil, err
 	}
 	return choices, nil
@@ -370,31 +375,32 @@ func replacedTwice(first, second string) string {
 	return fmt.Sprintf("the options of choices %q and %q both replace it, and both are picked at once; keep it on one axis", first, second)
 }
 
-// argsHome is one option's args, with the axis it belongs to. Options of the
-// same choice are alternatives — they never compose together, so they share
-// flags freely; options of two different choices are both picked at once, and a
-// flag in both of them has no value to take (docs/specs/CONFIG.md).
+// optionHome is what one option sets under one of its keys — its args' flags, or
+// its client table's keys — with the axis it belongs to. Options of the same
+// choice are alternatives — they never compose together, so they share names
+// freely; options of two different choices are both picked at once, and a name in
+// both of them has no value to take (docs/specs/CONFIG.md).
 //
-// The entry's own args are not a home here, and neither are its engine's: those
+// The entry's own values are not a home here, and neither are its engine's: those
 // are levels of their own, which the level above is entitled to override.
-type argsHome struct {
+type optionHome struct {
 	label  string
 	choice int
-	flags  []string
+	sets   []string
 }
 
-// refuseFlagCollisions refuses a flag two options of different axes could both
-// contribute. It compares the options pairwise rather than enumerating the
+// refuseCollisions refuses a name two options of different axes could both set
+// under one key. It compares the options pairwise rather than enumerating the
 // combinations they make: the pairs are what a collision is made of, and there
 // are few of them where combinations multiply.
-func refuseFlagCollisions(choices []Choice) error {
-	var homes []argsHome
+func refuseCollisions(choices []Choice, key string, sets func(ChoiceOption) []string) error {
+	var homes []optionHome
 	for i, choice := range choices {
 		for _, option := range choice.Options {
-			homes = append(homes, argsHome{
+			homes = append(homes, optionHome{
 				label:  fmt.Sprintf("option %q of choice %q", option.Name, choice.Name),
 				choice: i,
-				flags:  flagTokens(option.Args),
+				sets:   sets(option),
 			})
 		}
 	}
@@ -404,14 +410,14 @@ func refuseFlagCollisions(choices []Choice) error {
 			if earlier.choice == home.choice {
 				continue
 			}
-			for _, flag := range home.flags {
-				if !slices.Contains(earlier.flags, flag) {
+			for _, name := range home.sets {
+				if !slices.Contains(earlier.sets, name) {
 					continue
 				}
 				return &KeyError{
-					Key: "choice.option.args",
+					Key: "choice.option." + key,
 					Reason: fmt.Sprintf("%s is set by %s and by %s, which are picked at once; keep it in one of them",
-						flag, earlier.label, home.label),
+						name, earlier.label, home.label),
 				}
 			}
 		}

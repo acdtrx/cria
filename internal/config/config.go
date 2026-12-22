@@ -109,18 +109,19 @@ func ModelFlag(backend Backend) string {
 // validated and whose port and host are already resolved against the tree
 // settings. Everything the lifecycle needs to compose a command line is here.
 type Entry struct {
-	ID         string   // the filename minus .toml; the id in the TUI and on the CLI
-	Path       string   // the file this entry was read from
-	Backend    Backend  // which server program serves it
-	Repo       string   // Hugging Face repo id, org/name
-	Quant      string   // llama and splash only; empty means the server picks the repo's default
-	Port       int      // resolved: the entry's own port, else default_port
-	Host       string   // resolved: the entry's own host, else default_host, else 0.0.0.0
-	Name       string   // display name; the id when the file sets none
-	Args       []string // the entry's own args tokens, in file order
-	EngineArgs []string // resolved: engines/<backend>.toml's args, the level this entry's own args override
-	Choices    []Choice // the axes this entry varies on, in file order; none for a flat entry
-	LogsKept   int      // resolved: config.toml logs_kept, else 3 — how many launch logs this entry keeps
+	ID         string         // the filename minus .toml; the id in the TUI and on the CLI
+	Path       string         // the file this entry was read from
+	Backend    Backend        // which server program serves it
+	Repo       string         // Hugging Face repo id, org/name
+	Quant      string         // llama and splash only; empty means the server picks the repo's default
+	Port       int            // resolved: the entry's own port, else default_port
+	Host       string         // resolved: the entry's own host, else default_host, else 0.0.0.0
+	Name       string         // display name; the id when the file sets none
+	Args       []string       // the entry's own args tokens, in file order
+	Client     map[string]any // what a client of this model needs to know, unread; nil when the file sets none
+	EngineArgs []string       // resolved: engines/<backend>.toml's args, the level this entry's own args override
+	Choices    []Choice       // the axes this entry varies on, in file order; none for a flat entry
+	LogsKept   int            // resolved: config.toml logs_kept, else 3 — how many launch logs this entry keeps
 }
 
 // Choice is one axis an entry varies on: a named set of options, exactly one of
@@ -135,10 +136,11 @@ type Choice struct {
 // is the picked one. Which combinations of options make sense is the author's
 // knowledge, not cria's — flags that must vary together live in one choice.
 type ChoiceOption struct {
-	Name  string
-	Quant string   // llama and splash only; replaces the entry's quant when set
-	Repo  string   // replaces the entry's repo when set
-	Args  []string // merged over the entry's args when this option is picked
+	Name   string
+	Quant  string         // llama and splash only; replaces the entry's quant when set
+	Repo   string         // replaces the entry's repo when set
+	Args   []string       // merged over the entry's args when this option is picked
+	Client map[string]any // laid over the entry's client table when this option is picked
 }
 
 // Settings is config.toml: the defaults entries fall back to and the tool paths
