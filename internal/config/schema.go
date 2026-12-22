@@ -305,19 +305,26 @@ var choiceOptionSchema = schema{
 		kind:  kindStringList,
 		rules: "merged over the entry's args when this option is picked, so a flag set here is what that pick changes; another choice's options may not set the same flag, since those two compose into one launch",
 		examples: map[Backend]string{
-			BackendLlama:  `["--n-cpu-moe", "24"]`,
-			BackendMLX:    `["--temp", "0.7"]`,
-			BackendVLLM:   `["--max-num-seqs", "4"]`,
-			BackendSplash: `["--reasoning-effort", "high"]`,
+			BackendLlama:  `["--ctx-size", "131072"]`,
+			BackendMLX:    `["--max-tokens", "8192"]`,
+			BackendVLLM:   `["--max-model-len", "131072"]`,
+			BackendSplash: `["--max-context", "256K"]`,
 		},
 		check: checkArgs,
 	},
 	{
-		name:    "client",
-		kind:    kindUnreadTable,
-		rules:   "laid over the entry's client table when this option is picked: a key set here replaces the entry's value for it, whole; another choice's options may not set the same key, since both are picked at once",
-		example: `{ max_output_tokens = 8192 }`,
-		check:   checkClientDepth,
+		name:  "client",
+		kind:  kindUnreadTable,
+		rules: "laid over the entry's client table when this option is picked: a key set here replaces the entry's value for it, whole; another choice's options may not set the same key, since both are picked at once",
+		// The fact the option's own args example changes: a context size, but for
+		// mlx_lm.server, which has no flag for one.
+		examples: map[Backend]string{
+			BackendLlama:  `{ context_window = 131072 }`,
+			BackendMLX:    `{ max_output_tokens = 8192 }`,
+			BackendVLLM:   `{ context_window = 131072 }`,
+			BackendSplash: `{ context_window = 262144 }`,
+		},
+		check: checkClientDepth,
 	},
 }
 
