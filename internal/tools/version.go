@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // hubCacheBuild is the first llama.cpp build whose `-hf` downloads land in the
@@ -25,6 +26,15 @@ const hubCacheBuild = 8498
 // them in slowly; both were seen pushing an otherwise-40ms run over an earlier
 // 3s budget, whose kill was then misread as an unverifiable build.
 const probeTimeout = 10 * time.Second
+
+// launchVersionTimeout bounds the version run ahead of a start. It is longer than
+// the check's because vllm imports torch before it answers, which takes seconds
+// on a warm machine and longer on a cold one; launchVersionLimit is as much of
+// the answer as a record keeps (docs/specs/TOOLS.md).
+const (
+	launchVersionTimeout = 30 * time.Second
+	launchVersionLimit   = 1024
+)
 
 // The flags this package asks a program about itself with. Both are the
 // program's own documented output, read for one fact each: which build this is,
@@ -52,12 +62,15 @@ const (
 // reads the filesystem, which a test can build for real.
 type probeRunner func(path, flag string) (string, error)
 
-// runProbe is the real runner. llama.cpp writes its version banner to stderr, so
-// both streams are captured, and the output comes back alongside any failure — a
-// build number the caller can read is worth having even from a program that
-// exited badly.
-func runProbe(path, flag string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+// runProbe is the real runner.
+func runProbe(path, flag string) (string, error) { return runFlag(path, flag, probeTimeout) }
+
+// runFlag runs one program with one flag, for no longer than within. llama.cpp
+// writes its version banner to stderr, so both streams are captured, and the
+// output comes back alongside any failure — a build number the caller can read is
+// worth having even from a program that exited badly.
+func runFlag(path, flag string, within time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), within)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, path, flag)
@@ -68,9 +81,34 @@ func runProbe(path, flag string) (string, error) {
 	if err != nil && ctx.Err() != nil {
 		// The kill was cria's own timeout: say that, not "signal: killed" — the
 		// reader is deciding whether the binary is broken or the machine busy.
-		err = fmt.Errorf("took longer than %s: %w", probeTimeout, err)
+		err = fmt.Errorf("took longer than %s: %w", within, err)
 	}
 	return string(output), err
+}
+
+// LaunchVersion is what the program at path prints for --version, as a launch
+// records it: trimmed, cut at a fixed length and otherwise as printed. Nothing in
+// it is read. It is empty for a program that takes no such flag, exits badly or
+// does not answer in time — a note about a start never stands in its way
+// (docs/specs/TOOLS.md, The version a launch records).
+func LaunchVersion(path string) string { return launchVersion(path, launchVersionTimeout) }
+
+func launchVersion(path string, within time.Duration) string {
+	output, err := runFlag(path, versionFlag, within)
+	if err != nil {
+		// What a failed run printed is a usage error or half an answer, and
+		// recording either as a version would be a plausible lie.
+		return ""
+	}
+	printed := strings.TrimSpace(strings.ToValidUTF8(output, ""))
+	if len(printed) <= launchVersionLimit {
+		return printed
+	}
+	cut := launchVersionLimit
+	for !utf8.RuneStart(printed[cut]) {
+		cut--
+	}
+	return strings.TrimSpace(printed[:cut])
 }
 
 // takesRouterFlag reads a `llama-server --help` for the flag that turns it into

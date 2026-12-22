@@ -116,6 +116,13 @@ func (m *Manager) StartRouter(tree *config.Tree, report tools.Report) (Record, R
 		return Record{}, RouterModels{}, err
 	}
 
+	version := m.version(command[0])
+	// Asked again for the reason an entry's start asks again: that run may have
+	// taken seconds.
+	if err := m.refuseIfRouterRunning(); err != nil {
+		return Record{}, RouterModels{}, err
+	}
+
 	launchedAt := time.Now()
 	logPath := launchLogPath(m.routerLogsRoot(), string(config.BackendRouter), launchedAt)
 	log, err := m.createLog(logPath)
@@ -148,6 +155,8 @@ func (m *Manager) StartRouter(tree *config.Tree, report tools.Report) (Record, R
 		Command:    command,
 		LogPath:    logPath,
 		LaunchedAt: launchedAt,
+
+		BackendVersion: version,
 	}
 	if err := writeRecordAt(m.routerRecordPath(), record); err != nil {
 		return record, models, fmt.Errorf("the router was started as pid %d (log: %s), but cria could not record it: %w",

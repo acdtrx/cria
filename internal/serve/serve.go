@@ -35,6 +35,7 @@ import (
 	"cria/internal/config"
 	"cria/internal/hubapi"
 	"cria/internal/procs"
+	"cria/internal/tools"
 )
 
 const (
@@ -89,6 +90,10 @@ type Manager struct {
 	// to drive every rule around a launch — argv, environment, log wiring,
 	// records — with no server on the host.
 	spawn spawner
+
+	// version asks the program a launch is about to spawn what it is, for the
+	// record (docs/specs/TOOLS.md, The version a launch records).
+	version func(program string) string
 
 	// The three things a snapshot asks the world outside the process table: is
 	// the port answering, what does the cache hold, and how big is the model
@@ -150,6 +155,7 @@ func New(root string, host procs.Host) *Manager {
 		root:     root,
 		host:     host,
 		spawn:    spawnDetached,
+		version:  tools.LaunchVersion,
 		probe:    newHTTPProbe(),
 		cache:    readCache,
 		hub:      hubTotals(),

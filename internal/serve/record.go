@@ -53,6 +53,11 @@ type Record struct {
 	Command    []string         `json:"command"` // the composed argv, program first
 	LogPath    string           `json:"log_path"`
 	LaunchedAt time.Time        `json:"launched_at"`
+
+	// BackendVersion is what the program printed for --version just before this
+	// launch, as printed and never read (docs/specs/TOOLS.md). It is empty when
+	// the program printed nothing usable, and in a record an older cria wrote.
+	BackendVersion string `json:"backend_version,omitempty"`
 }
 
 // picksOf is the selection as a record holds it: a copy, so nothing a caller does

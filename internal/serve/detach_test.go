@@ -77,6 +77,9 @@ func runLauncher() {
 	}
 
 	manager := New(os.Getenv(stateRootEnv), procs.System{})
+	// The program is this test binary, which answers --version by becoming the
+	// server.
+	manager.version = func(string) string { return "" }
 	entry := config.Entry{
 		ID: "detached", Backend: config.BackendLlama,
 		Repo: "cria/detachment", Quant: "Q4_K_M",

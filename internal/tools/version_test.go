@@ -1,6 +1,12 @@
 package tools
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
 
 // llama.cpp has printed its version banner two ways, and both are still in the
 // wild: the bare-number shape covers every build from before the threshold up to
@@ -83,4 +89,53 @@ func TestParseBuild(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A launch keeps what the program printed, whichever stream it printed it on,
+// and reads nothing in it (docs/specs/TOOLS.md, The version a launch records).
+func TestLaunchVersionKeepsWhatTheProgramPrinted(t *testing.T) {
+	for name, test := range map[string]struct{ script, want string }{
+		"on stdout":                      {script: "echo 'splash 1.8.0'", want: "splash 1.8.0"},
+		"on stderr, several lines":       {script: "printf 'version: 9000 (abc)\\nbuilt with clang\\n\\n' >&2", want: "version: 9000 (abc)\nbuilt with clang"},
+		"nothing at all":                 {script: "exit 0", want: ""},
+		"a flag the program refuses":     {script: "echo 'error: unknown argument --version'; exit 2", want: ""},
+		"what it was asked with":         {script: "echo \"$@\"", want: "--version"},
+		"longer than a record will hold": {script: "printf 'x%.0s' $(seq 1 1023); printf 'é and more'", want: strings.Repeat("x", 1023)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := LaunchVersion(script(t, test.script)); got != test.want {
+				t.Errorf("the version is %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+// A program that never answers costs the start its bound and nothing else, and
+// what it had printed by then is not taken for a version.
+func TestLaunchVersionGivesUpOnAProgramThatHangs(t *testing.T) {
+	path := script(t, "echo starting; exec sleep 30")
+
+	began := time.Now()
+	if got := launchVersion(path, 200*time.Millisecond); got != "" {
+		t.Errorf("a program that never answered has the version %q, want none", got)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("giving up took %s, want about the bound", took)
+	}
+}
+
+func TestLaunchVersionOfAMissingProgramIsEmpty(t *testing.T) {
+	if got := LaunchVersion(filepath.Join(t.TempDir(), "gone")); got != "" {
+		t.Errorf("a program that is not there has the version %q, want none", got)
+	}
+}
+
+// script is a program on disk that runs one shell body.
+func script(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "server")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatalf("writing the program: %v", err)
+	}
+	return path
 }

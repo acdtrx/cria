@@ -70,6 +70,14 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 		return Record{}, err
 	}
 
+	version := m.version(command[0])
+	// That run may have taken seconds, long enough for another cria to have
+	// started this entry: a second server would replace the record of the first,
+	// which would then run on with nothing naming it.
+	if err := m.refuseIfRunning(entry.ID); err != nil {
+		return Record{}, err
+	}
+
 	launchedAt := time.Now()
 	logPath := m.logPath(entry.ID, launchedAt)
 	log, err := m.createLog(logPath)
@@ -109,6 +117,8 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 		Command:    command,
 		LogPath:    logPath,
 		LaunchedAt: launchedAt,
+
+		BackendVersion: version,
 	}
 	if err := m.writeRecord(record); err != nil {
 		return record, fmt.Errorf("%s was started as pid %d (log: %s), but cria could not record it: %w",

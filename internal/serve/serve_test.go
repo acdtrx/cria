@@ -165,6 +165,9 @@ func (s *fakeSpawner) last() launch { return s.launches[len(s.launches)-1] }
 func newManager(t *testing.T, host procs.Host) *Manager {
 	t.Helper()
 	manager := New(t.TempDir(), host)
+	// The programs these tests name may be installed on the machine running them,
+	// and no test runs a real one.
+	manager.version = func(string) string { return "" }
 	manager.grace = 50 * time.Millisecond
 	manager.confirm = 50 * time.Millisecond
 	manager.poll = time.Millisecond
