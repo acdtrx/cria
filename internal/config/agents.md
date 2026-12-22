@@ -43,6 +43,8 @@ learn the schema from this page.
   entry's `client` table, and a picked option's `client` is laid over it. cria reads
   no key in it: which ones to write is up to the program that reads them, over
   `cria remote`. Keep it true to `args` when you change a context size.
+  Written as a `[client]` table it goes last, after the entry's other keys: any
+  entry key below that header becomes part of the table, unnoticed.
 - Take parameters from the model provider's own recommendation and note the source
   in a comment.
 - Tree-wide settings live in `config.toml`: `default_port`, `default_host`,

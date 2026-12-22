@@ -241,6 +241,22 @@ name = "effort"
 	}
 }
 
+// A key below the [client] header is the table's, and cria, which reads none of
+// them, cannot say so: both pages an author reads have to.
+func TestTheDocsSayTheClientTableGoesLast(t *testing.T) {
+	entry, err := loadOne(t, "default_port = 9090\n", "backend = \"llama\"\nrepo = \"org/name\"\n[client]\nreasoning = true\nport = 8080\n")
+	if err != nil || entry.Port != 9090 || entry.Client["port"] != int64(8080) {
+		t.Fatalf("a port below [client] loaded as port %d and client %v (%v), want it in the table", entry.Port, entry.Client, err)
+	}
+
+	for name, page := range map[string]string{"cria docs": Docs(), "AGENTS.md": string(agentsPage)} {
+		words := strings.Join(strings.Fields(strings.ReplaceAll(page, "`", "")), " ")
+		if !strings.Contains(words, "Written as a [client] table it goes last") {
+			t.Errorf("%s does not say that [client] goes last", name)
+		}
+	}
+}
+
 // The page prints the key and its example for the entry and for the option, and
 // says that its keys are the exception to the unknown-key rule.
 func TestDocsTeachesTheClientTable(t *testing.T) {
