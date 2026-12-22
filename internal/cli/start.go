@@ -12,6 +12,7 @@ import (
 	"cria/internal/engine"
 	"cria/internal/picks"
 	"cria/internal/serve"
+	"cria/internal/tools"
 )
 
 // startSynopsis is the command line every start refusal points back at
@@ -106,68 +107,18 @@ func splitPicks(args []string) ([]string, config.Selection, error) {
 	return ids, explicit, nil
 }
 
-// startEntry is the start sequence itself, from a named entry and a settled
-// selection.
-//
-// The order is the one docs/specs/SERVE.md settles, and every step of it refuses
-// before anything is spawned: the picks have to resolve, the entry must not
-// already be running, its backend's tool has to be usable, and its port has to be
-// free. Only then is a server started — and only then can --wait have something to
-// watch.
+// startEntry starts a named entry under a settled selection, through the
+// sequence every face goes through (serve.StartEntry). Only once a server is
+// started can --wait have something to watch.
 func (a *app) startEntry(tree *config.Tree, entry config.Entry, selection config.Selection, wait bool) int {
 	id := entry.ID
-
-	// Resolution sits with entry validation, ahead of both gates
-	// (docs/specs/SERVE.md, Start 1): a pick that names nothing has to be
-	// answered with the valid names rather than with a busy port or a missing
-	// tool. serve resolves again when it composes the command — the read is pure,
-	// and having it there is what makes every frontend refuse identically.
-	if _, err := config.Resolve(entry, selection); err != nil {
-		return a.fail("start %s: %v", id, err)
-	}
-
 	manager, err := a.servers()
 	if err != nil {
 		return a.fail("start %s: %v", id, err)
 	}
-
-	// Already running comes first (docs/specs/SERVE.md): it costs a record read,
-	// where the gates behind it exec programs — and an entry that is already up
-	// deserves that answer, not a tool or port complaint.
-	if held, running, err := manager.Running(entry.ID); err != nil {
-		return a.fail("start %s: %v", id, err)
-	} else if running {
-		return a.fail("start %s: %s is already running as pid %d on port %d; stop it first",
-			id, held.EntryID, held.PID, held.Port)
-	}
-
-	// A backend cria has no engine for is refused here, before the host is asked
-	// anything: the entry names a way of serving that does not exist, and no
-	// tool check or port has an answer to that (internal/engine).
-	served, err := engine.For(entry.Backend)
+	record, err := serve.StartEntry(manager, entry, selection, func() tools.Report { return a.tools(tree.Settings) })
 	if err != nil {
-		return a.fail("start %s: %v", id, err)
-	}
-
-	// The tool gate before the port check: a host without llama-server has to
-	// hear about llama-server, not about a busy port (docs/specs/SERVE.md).
-	report := a.tools(tree.Settings)
-	if _, err := engine.LaunchTool(served, report); err != nil {
-		return a.fail("start %s: %v", id, err)
-	}
-
-	// The port has to be free before anything is spawned (docs/specs/SERVE.md).
-	use, err := manager.PortUse(entry.Port)
-	if err != nil {
-		return a.fail("start %s: %v", id, err)
-	}
-	if refusal := portRefusal(entry, use); refusal != "" {
-		return a.fail("start %s: %s", id, refusal)
-	}
-
-	record, err := manager.Start(entry, selection, report)
-	if err != nil {
-		return a.fail("start %s: %v", id, err)
+		return a.fail("start %s: %s", id, startRefusal(entry, err))
 	}
 
 	a.printf("started %s as pid %d on %s\n", record.EntryID, record.PID, address(record))
@@ -227,27 +178,15 @@ func entryIDs(tree *config.Tree) []string {
 	return ids
 }
 
-// portRefusal is why an entry cannot have the port it asked for, or the empty
-// string when it can.
-//
-// The two refusals differ in what the caller can do about them. A server cria
-// started is stopped by naming its entry — that is the whole fix. Anything else
-// is foreign: cria reports its pid, what it runs and where it runs, and leaves
-// it alone, because the kill is the TUI's offer, never the CLI's
-// (docs/specs/SERVE.md).
-func portRefusal(entry config.Entry, use serve.PortUse) string {
-	if held := use.Managed; held != nil {
-		if held.EntryID == entry.ID {
-			return fmt.Sprintf("%s is already running as pid %d on port %d; stop it first",
-				entry.ID, held.PID, held.Port)
-		}
-		return fmt.Sprintf("port %d is already serving %s (pid %d); stop %s first",
-			entry.Port, held.EntryID, held.PID, held.EntryID)
+// startRefusal is why an entry was not started. A process cria did not start is
+// described in full, with where to give the entry a port of its own; everything
+// else a start is refused over says its own fix.
+func startRefusal(entry config.Entry, err error) string {
+	var refused *serve.StartRefusal
+	if errors.As(err, &refused) && len(refused.Use.Holders) > 0 {
+		return foreignRefusal(entry, refused.Use.Holders)
 	}
-	if len(use.Holders) == 0 {
-		return ""
-	}
-	return foreignRefusal(entry, use.Holders)
+	return err.Error()
 }
 
 // foreignRefusal is what cria says about the processes holding a port that it
