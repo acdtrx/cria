@@ -90,45 +90,52 @@ type cacheUnread struct{ error }
 
 func (e cacheUnread) Unwrap() error { return e.error }
 
-// SnapshotOver is Snapshot of a server a listing already judged, against a cache
-// its caller reads: a face that reports the cache itself then walks it once for
-// everything it says.
-//
-// A cache that cannot be read costs this one only the line between downloading
-// and starting, and the phase reads starting. The caller read that cache, so it
-// is the one to say why it could not be (docs/specs/REMOTE.md, GET /v1/status).
-func (m *Manager) SnapshotOver(server Server, cache func() (*hubcache.Cache, error)) (Status, error) {
-	status, err := m.observe(server, cache)
-	if errors.As(err, new(cacheUnread)) {
-		return status, nil
-	}
-	return status, err
-}
-
 // Snapshots observes every record cria holds — how a fresh invocation renders
-// the servers a previous one started. The records are observed side by side, so
-// the servers that do not answer cost one probe's bound between them rather than
-// one each, and it returns once every observation has.
+// the servers a previous one started.
 func (m *Manager) Snapshots() (StatusListing, error) {
 	listing, err := m.List()
 	if err != nil {
 		return StatusListing{}, err
 	}
-
-	cache := m.cacheOnce()
-	statuses := make([]Status, len(listing.Servers))
-	failures := make([]error, len(listing.Servers))
-	var observing sync.WaitGroup
-	for i, server := range listing.Servers {
-		observing.Go(func() { statuses[i], failures[i] = m.observe(server, cache) })
-	}
-	observing.Wait()
+	statuses, failures := m.observeAll(listing.Servers, m.cacheOnce())
 	for _, err := range failures {
 		if err != nil {
 			return StatusListing{}, err
 		}
 	}
 	return StatusListing{Servers: statuses, Broken: listing.Broken}, nil
+}
+
+// SnapshotsOver observes the servers of a listing against a cache its caller
+// reads: a face that reports the cache itself then walks it once for everything
+// it says, and one that asks the servers more than this does can ask it
+// meanwhile.
+//
+// A cache that cannot be read costs these only the line between downloading and
+// starting, and the phase reads starting. The caller read that cache, so it is
+// the one to say why it could not be (docs/specs/REMOTE.md, GET /v1/status).
+func (m *Manager) SnapshotsOver(servers []Server, cache func() (*hubcache.Cache, error)) ([]Status, error) {
+	statuses, failures := m.observeAll(servers, cache)
+	for _, err := range failures {
+		if err != nil && !errors.As(err, new(cacheUnread)) {
+			return nil, err
+		}
+	}
+	return statuses, nil
+}
+
+// observeAll observes servers side by side, so the ones that do not answer cost
+// one probe's bound between them rather than one each. It returns once every
+// observation has.
+func (m *Manager) observeAll(servers []Server, cache cacheReader) ([]Status, []error) {
+	statuses := make([]Status, len(servers))
+	failures := make([]error, len(servers))
+	var observing sync.WaitGroup
+	for i, server := range servers {
+		observing.Go(func() { statuses[i], failures[i] = m.observe(server, cache) })
+	}
+	observing.Wait()
+	return statuses, failures
 }
 
 // observe is one look at one server, in the order that asks for the least: the

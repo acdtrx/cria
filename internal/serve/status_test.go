@@ -696,35 +696,35 @@ func TestACacheThatCannotBeWalkedFailsTheObservation(t *testing.T) {
 // A caller that reads the cache itself, and reports it, keeps the rest of the
 // observation when that read failed: what the process and its port said is still
 // true.
-func TestSnapshotOverKeepsWhatAnUnreadableCacheDoesNotTell(t *testing.T) {
+func TestSnapshotsOverKeepsWhatAnUnreadableCacheDoesNotTell(t *testing.T) {
 	o := newObserved(t)
 	record := o.start(t, llamaEntry(), 4242)
 	unreadable := func() (*hubcache.Cache, error) { return nil, errors.New("permission denied") }
 
-	status, err := o.manager.SnapshotOver(Server{Record: record, Live: true}, unreadable)
+	observed, err := o.manager.SnapshotsOver([]Server{{Record: record, Live: true}}, unreadable)
 
 	if err != nil {
 		t.Fatalf("observing over an unreadable cache: %v", err)
 	}
-	if status.Phase != PhaseStarting || status.PID != 4242 || status.Health.Detail != refused().Detail {
+	if status := observed[0]; status.Phase != PhaseStarting || status.PID != 4242 || status.Health.Detail != refused().Detail {
 		t.Errorf("the observation is %+v, want a starting server with what its probe said", status)
 	}
 }
 
 // The cache it was handed is the one it reads: the phase comes from it, and no
 // other walk is taken.
-func TestSnapshotOverReadsTheCacheItIsGiven(t *testing.T) {
+func TestSnapshotsOverReadsTheCacheItIsGiven(t *testing.T) {
 	o := newObserved(t)
 	record := o.start(t, llamaEntry(), 4242)
 	landing := cacheOf(downloadingRepo(llamaEntry().Repo, 1000))
 
-	status, err := o.manager.SnapshotOver(Server{Record: record, Live: true}, func() (*hubcache.Cache, error) { return landing, nil })
+	observed, err := o.manager.SnapshotsOver([]Server{{Record: record, Live: true}}, func() (*hubcache.Cache, error) { return landing, nil })
 
 	if err != nil {
 		t.Fatalf("observing: %v", err)
 	}
-	if status.Phase != PhaseDownloading {
-		t.Errorf("phase is %q, want %q off the cache it was given", status.Phase, PhaseDownloading)
+	if observed[0].Phase != PhaseDownloading {
+		t.Errorf("phase is %q, want %q off the cache it was given", observed[0].Phase, PhaseDownloading)
 	}
 	if o.cache.walks != 0 {
 		t.Errorf("the manager walked the cache %d times of its own, want none", o.cache.walks)

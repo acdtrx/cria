@@ -60,7 +60,7 @@ const (
 // Servers is the part of the lifecycle the listener reads.
 type Servers interface {
 	List() (serve.Listing, error)
-	SnapshotOver(server serve.Server, cache func() (*hubcache.Cache, error)) (serve.Status, error)
+	SnapshotsOver(servers []serve.Server, cache func() (*hubcache.Cache, error)) ([]serve.Status, error)
 	Generating(record serve.Record) serve.Generation
 	ServedModels(record serve.Record) serve.ServedModels
 	statusdoc.RouterManager

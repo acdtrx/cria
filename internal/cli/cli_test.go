@@ -145,8 +145,8 @@ func (f *fakeServers) Snapshots() (serve.StatusListing, error) {
 	return f.snapshots, nil
 }
 
-func (f *fakeServers) SnapshotOver(server serve.Server, _ func() (*hubcache.Cache, error)) (serve.Status, error) {
-	return f.Snapshot(server.Record)
+func (f *fakeServers) SnapshotsOver([]serve.Server, func() (*hubcache.Cache, error)) ([]serve.Status, error) {
+	return f.snapshots.Servers, nil
 }
 
 func (f *fakeServers) ServedModels(serve.Record) serve.ServedModels { return serve.ServedModels{} }

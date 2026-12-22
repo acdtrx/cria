@@ -100,7 +100,7 @@ type servers interface {
 
 	// What the listener asks beyond those (remote.go): an observation over a
 	// cache it reads itself, and the model ids a server lists.
-	SnapshotOver(server serve.Server, cache func() (*hubcache.Cache, error)) (serve.Status, error)
+	SnapshotsOver(servers []serve.Server, cache func() (*hubcache.Cache, error)) ([]serve.Status, error)
 	ServedModels(record serve.Record) serve.ServedModels
 
 	PortUse(port int) (serve.PortUse, error)

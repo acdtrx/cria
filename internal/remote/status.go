@@ -71,7 +71,8 @@ type fileDocument struct {
 
 // status observes every server this host records, and the router. Everything is
 // asked side by side, so a status costs its slowest question and not the sum of
-// them, and the cache is walked once for all of it.
+// them, and the cache is walked once for all of it. The lifecycle observes the
+// servers; asked here is only what no other face asks of all of them.
 func (l *listener) status() (any, error) {
 	listing, err := l.Servers.List()
 	if err != nil {
@@ -79,16 +80,25 @@ func (l *listener) status() (any, error) {
 	}
 	cache := sync.OnceValues(l.Cache)
 
-	servers := make([]serverDocument, len(listing.Servers))
-	failures := make([]error, len(listing.Servers))
+	var observed []serve.Status
+	var failure error
+	busy := make([]serve.Generation, len(listing.Servers))
+	models := make([]serve.ServedModels, len(listing.Servers))
 	var router statusdoc.RouterObservation
 	var routerFailure error
 
 	var asking sync.WaitGroup
-	for i, server := range listing.Servers {
-		asking.Go(func() { servers[i], failures[i] = l.server(server, cache) })
-	}
+	asking.Go(func() { observed, failure = l.Servers.SnapshotsOver(listing.Servers, cache) })
 	asking.Go(func() { router, routerFailure = statusdoc.ObserveRouter(l.Servers) })
+	for i, server := range listing.Servers {
+		if !server.Live {
+			busy[i] = serve.Generation{Busy: serve.BusyUnverifiable, Detail: hasExited}
+			models[i] = serve.ServedModels{Detail: hasExited}
+			continue
+		}
+		asking.Go(func() { busy[i] = l.Servers.Generating(server.Record) })
+		asking.Go(func() { models[i] = l.Servers.ServedModels(server.Record) })
+	}
 	asking.Wait()
 
 	// A router record cria refused is reported like any other it refused: every
@@ -98,10 +108,12 @@ func (l *listener) status() (any, error) {
 	if errors.As(routerFailure, &refused) {
 		listing.Broken, routerFailure = append(listing.Broken, *refused), nil
 	}
-	for _, err := range append(failures, routerFailure) {
-		if err != nil {
-			return nil, err
-		}
+	if err := errors.Join(failure, routerFailure); err != nil {
+		return nil, err
+	}
+	servers := make([]serverDocument, len(observed))
+	for i, status := range observed {
+		servers[i] = serverOf(status, busy[i], models[i], cache)
 	}
 
 	// A machine whose name cannot be read has none: it labels a result, and
@@ -120,45 +132,29 @@ func (l *listener) status() (any, error) {
 	return document, nil
 }
 
-// server is one server's document: its snapshot, whether it is busy and what it
-// lists, asked at once, then what the cache holds for it.
-func (l *listener) server(server serve.Server, cache func() (*hubcache.Cache, error)) (serverDocument, error) {
-	var status serve.Status
-	var failure error
-	busy := serve.Generation{Busy: serve.BusyUnverifiable, Detail: hasExited}
-	models := serve.ServedModels{Detail: hasExited}
-
-	var asking sync.WaitGroup
-	asking.Go(func() { status, failure = l.Servers.SnapshotOver(server, cache) })
-	if server.Live {
-		asking.Go(func() { busy = l.Servers.Generating(server.Record) })
-		asking.Go(func() { models = l.Servers.ServedModels(server.Record) })
-	}
-	asking.Wait()
-	if failure != nil {
-		return serverDocument{}, failure
-	}
-
+// serverOf is one server's document: what was observed of it, whether it is busy,
+// what it lists, and what the cache holds for it.
+func serverOf(status serve.Status, busy serve.Generation, models serve.ServedModels, cache func() (*hubcache.Cache, error)) serverDocument {
 	document := serverDocument{
 		Server:         statusdoc.ServerOf(status),
-		BackendVersion: server.BackendVersion,
+		BackendVersion: status.BackendVersion,
 		Client:         map[string]any{},
 		Busy:           busyWord(busy.Busy),
 		BusyDetail:     busy.Detail,
 		Endpoint: endpointDocument{
-			Port:         server.Port,
+			Port:         status.Port,
 			BasePath:     serve.APIPath,
 			API:          "openai",
 			Models:       orEmpty(models.IDs),
 			ModelsDetail: models.Detail,
 		},
-		Cache: cacheOf(server.Record, cache),
+		Cache: cacheOf(status.Record, cache),
 	}
 	document.LaunchedAt = document.LaunchedAt.UTC()
 	if status.Phase == serve.PhaseExited {
-		document.LogTail = crashTail(server.LogPath)
+		document.LogTail = crashTail(status.LogPath)
 	}
-	return document, nil
+	return document
 }
 
 // busyWord is the lifecycle's judgement in this document's words: they are the
