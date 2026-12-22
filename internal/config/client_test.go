@@ -165,9 +165,24 @@ name = "slots"
 	if !errors.As(err, &refused) || refused.Key != "choice.option.client" {
 		t.Fatalf("loaded %+v (%v), want the collision refused", loaded, err)
 	}
-	for _, want := range []string{"context_window", `option "256k" of choice "context"`, `option "four" of choice "slots"`} {
+	for _, want := range []string{`"context_window" is set by`, `option "256k" of choice "context"`, `option "four" of choice "slots"`} {
 		if !strings.Contains(refused.Reason, want) {
 			t.Errorf("the refusal is %q, want it to name %s", refused.Reason, want)
+		}
+	}
+}
+
+// A key is any string TOML can spell, and the refusal is printed on one row.
+func TestTheClientCollisionQuotesItsKey(t *testing.T) {
+	for key, want := range map[string]string{
+		`""`:           `"" is set by`,
+		`"a\nb\u001b"`: `"a\nb\x1b" is set by`,
+	} {
+		_, err := loadOne(t, "", clientEntry+
+			"[[choice]]\nname = \"a\"\n  [[choice.option]]\n  name = \"x\"\n  client = { "+key+" = 1 }\n"+
+			"[[choice]]\nname = \"b\"\n  [[choice.option]]\n  name = \"y\"\n  client = { "+key+" = 2 }\n")
+		if err == nil || !strings.Contains(err.Error(), want) || strings.ContainsAny(err.Error(), "\n\x1b") {
+			t.Errorf("the key %s was refused with %q, want one line saying %s", key, err, want)
 		}
 	}
 }

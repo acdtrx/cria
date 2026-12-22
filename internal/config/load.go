@@ -363,7 +363,7 @@ func resolveChoices(table map[string]any, backend Backend) ([]Choice, error) {
 	if err := refuseCollisions(choices, "args", func(option ChoiceOption) []string { return flagTokens(option.Args) }); err != nil {
 		return nil, err
 	}
-	if err := refuseCollisions(choices, "client", func(option ChoiceOption) []string { return sortedNames(option.Client) }); err != nil {
+	if err := refuseCollisions(choices, "client", quotedClientKeys); err != nil {
 		return nil, err
 	}
 	return choices, nil

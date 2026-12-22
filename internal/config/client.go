@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
@@ -53,6 +54,17 @@ func clientTable(table map[string]any) map[string]any {
 		return nil
 	}
 	return carried(client).(map[string]any)
+}
+
+// quotedClientKeys is what an option sets in its client table, as a refusal names
+// it: a TOML key is any string, and one that is empty or holds a control
+// character would otherwise vanish from the message or break the line it is on.
+func quotedClientKeys(option ChoiceOption) []string {
+	names := sortedNames(option.Client)
+	for i, name := range names {
+		names[i] = strconv.Quote(name)
+	}
+	return names
 }
 
 // carried is one TOML value as JSON can hold it: a date or a time, `inf` and
