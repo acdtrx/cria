@@ -80,7 +80,10 @@ without becoming another process — macOS re-execs framework Python through
 Python.app moments after spawn, which every `mlx_lm.server` does, so a
 whole-command comparison read healthy MLX servers as exited; a command with no
 arguments falls back to the whole-string comparison). Otherwise the record is
-**exited**.
+**exited**. A process that has exited and has not yet been collected by the cria
+that spawned it is gone (amended 2026-12-26): it keeps its pid and start time
+in the process table, which is all a script entry is matched on, and a stop
+would otherwise wait out its grace on a process that no longer runs.
 
 - Exited records are kept — they are the crash report: the TUI and `cria status`
   show "exited" with the log tail one keypress away. An exited record disappears
@@ -486,7 +489,12 @@ server:
   through this one sequence, so no green read after a start is the old
   server's. Probed 2026-12-26: a start over a killed script's containers read
   `running` within a second, from the server the new script removed three
-  seconds later. A start over a quiet port is unchanged. Rejected: refusing the
+  seconds later. A start over a quiet port is unchanged. Quiet is a refused
+  connection, at the health probe's address; one that times out still answers.
+  While it waits, the cria making the start reports the entry as `starting`
+  and does not probe it, so neither its own screen nor its own listener reads
+  the old server's green; a script that exits during the wait ends it, and its
+  record reads `exited`. Rejected: refusing the
   start — the script's own cleanup then never runs, and the nodes are cleaned
   by hand; leaving it to the script — seconds of a green that is not the new
   server's, which a coordinator waiting for the first green acts on.
@@ -495,7 +503,8 @@ server:
   because what it protects is out of cria's reach. A script still alive after it is
   killed with its group, and the stop then says so: what the script started may
   still be running, since containers and other machines are out of a signal's
-  reach. The kill that skips the grace says the same.
+  reach. The kill that skips the grace says the same, and so does the
+  listener's answer to a stop (`docs/specs/REMOTE.md`).
 - **Memory and CPU are the script's own**, and say nothing of its server
   (`docs/BACKLOG.md`).
 - **cria sees this host only**: one process, one cache, one port. Cache
@@ -638,7 +647,11 @@ nobody holds means nothing to displace and nothing to restore — start, prove, 
   was left as. The one honest carve-out is a **target that will not stop**: it still
   holds the port, so restoring would spawn the displaced server onto a port nothing
   can bind. That exit names the two commands that undo the state instead
-  (`cria stop <target>`, then `cria start <displaced>`).
+  (`cria stop <target>`, then `cria start <displaced>`). A **script target that
+  had to be killed** is asked one thing more (amended 2026-12-26): what it
+  started may still hold the port, so the port is checked before the restore.
+  Quiet, validate warns and restores; still answering, it is the same exit and
+  the same two commands.
 
 **Exit codes.** Four outcomes an agent branches on, and nothing finer. Every
 non-zero exit prints one concise reason as its last line; with the code, that is the
@@ -654,7 +667,9 @@ whole contract.
   line and working directory, exactly as start refuses — validate cannot restore
   what has no record); the target already running on a port other than the one it
   launches on now (starting it again would leave that process with nothing naming
-  it); a busy holder. This is the same code an unroutable command line gets,
+  it); a busy holder; a program the target or the displaced server's restore
+  would need that is no longer there (amended 2026-12-26,
+  `docs/specs/TOOLS.md`, A program an entry names). This is the same code an unroutable command line gets,
   deliberately: both mean cria did nothing to the host, which is the only
   distinction a caller can act on.
 - `3` — the machine is **not** as validate found it: the holder would not stop, the

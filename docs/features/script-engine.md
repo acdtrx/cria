@@ -55,6 +55,8 @@ by the benches session with the user's word.
   attribution failure.
 - A fake script that replaces its own command line after the spawn still reads
   `running`; one whose pid is gone reads `exited`.
+- A script that has exited and that its parent has not collected reads
+  `exited`, and a stop of it returns without waiting.
 - A fake script that never answers reads `starting`, and `--wait` gives up
   only after the script window, not the two-minute one (the test shortens
   both).
@@ -68,7 +70,8 @@ by the benches session with the user's word.
   the new server and never from the old one.
 - When that port still answers at the end of the grace, the script is ended,
   the start is refused naming the port, and no record is left. A start over a
-  quiet port waits for nothing.
+  quiet port waits for nothing. During the wait the cria that made the start
+  reads the entry as `starting`; a script that exits in it reads `exited`.
 - The record's version is what `<program> --version` printed.
 - `cria docs` prints the script backend's example entry, `engines/script.toml`
   and the contract; `cria new <id> --script` scaffolds that entry.
@@ -86,11 +89,19 @@ by the benches session with the user's word.
   `backend_version`, `command`, `picks`, `client` and `cache`; `POST` start of
   a script entry whose model is not whole in this host's cache is refused
   `not_cached`.
+- `POST /v1/stop` answers `killed: true` for a script that outlasted the
+  grace and `false` otherwise; the agent `cria remote launchd` prints gives
+  the listener four minutes to exit.
+- `cria validate` of a script target that had to be killed checks the port
+  before the restore: quiet, it warns and restores; still answering, it exits
+  3 naming the two commands.
 - `cria bench` measures a script entry's server.
 - The foreign scan lists a server process of the user running cria and not
   one of another user's.
-- The TUI lists script entries under their backend, shows the composed command
-  and the phases, and its kill shows the same warning the stop does.
+- The TUI lists script entries under their backend — after splash and before
+  the router in the toggle, drawn in Rosewater `#f5e0dc` — shows the composed
+  command and the phases, and its stop, kill and restart show the same warning
+  the CLI's stop does.
 - Live, on the dev Mac: a script that runs `llama-server` in the foreground
   serves a cached model through start, status, bench, validate and stop.
 

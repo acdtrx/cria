@@ -364,7 +364,11 @@ What this host's config tree declares, and how much of it is ready to serve.
 ```
 
 - It is `cria stop <id>` (`docs/specs/SERVE.md`, Stop) and answers
-  `{ "entry": "qwen4-35b-splash" }` once the process is confirmed gone. The id is
+  `{ "entry": "qwen4-35b-splash", "killed": false }` once the process is
+  confirmed gone. `killed` (*added* 2026-12-26) is true when the server
+  outlasted the stop's grace and was killed. For a script entry that means what
+  the script started may still be running, on this host or another, and the
+  coordinator is the one that can act on it. The id is
   required: there is no "the only one running".
 - It does not refuse a busy server, as `cria stop` does not. A coordinator that
   must not cut somebody off reads `busy` first and decides.
@@ -397,7 +401,10 @@ What this host's config tree declares, and how much of it is ready to serve.
   printed steps say that one exported in a shell alone does not reach the
   listener.
 - The agent gives the listener as long to exit as a change in hand can take,
-  so stopping it through launchd does not kill a start half-way.
+  so stopping it through launchd does not kill a start half-way: four minutes
+  (amended 2026-12-26, from two), since a script entry's start over a port
+  that has to go quiet can take about three and a half. An agent installed
+  before keeps its two until it is printed and installed again.
 - The agent is declared interactive (`ProcessType`), because launchd throttles
   the CPU and I/O of a job that declares nothing and the servers the listener
   spawns would inherit that; and its working directory is the user's home, which

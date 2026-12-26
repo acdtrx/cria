@@ -59,7 +59,14 @@ entry's tool, and the backend's own is not asked about for it:
   and an entry whose program is gone is unstartable beside entries that start.
 - **Presence is checked wherever the entry is read**: the file exists, is not a
   directory and is executable — the test a `[tools]` override gets. It costs
-  one `stat`, so the TUI asks it on every tick like the rest of the tree.
+  one `stat`, so the TUI asks it on every tick like the rest of the tree. The
+  mark is the one a missing tool gets: the refusal in the entry's detail, where
+  the command line would be. Rows carry none, and `cria list` does not ask.
+- **Nothing is stopped that could not be started again.** Before a restart
+  stops a server, and before validate displaces one, cria checks that the
+  program the launch to come needs is present, and refuses otherwise with the
+  server still running. A private build is rebuilt away or deleted far more
+  often than a host loses its `llama-server`.
 - **What needs an exec is asked at the start, before the spawn.** A llama
   entry's program is asked the cache question below, and refused on the same
   three verdicts with the same wording, naming the program. It is not asked

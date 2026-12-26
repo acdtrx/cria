@@ -40,7 +40,8 @@ a live check on a real host, which the user runs or clears.
 - A `program` that is not an absolute path, or is empty, is refused at load
   naming the key, and disables that entry alone.
 - A `program` that names no file, a directory, or a file that is not executable
-  loads: the entry is listed, marked unstartable with the path and the reason.
+  loads: the entry is listed, and its detail shows the path and the reason
+  where the command line would be.
   `cria start` refuses it with exit 1, `cria validate` with exit 2, and a start
   through `cria remote` with `tool_missing`.
 - With the backend's own tool missing, an entry whose `program` is usable
@@ -50,6 +51,10 @@ a live check on a real host, which the user runs or clears.
   build cannot be read is refused with the unverified wording. Neither changes
   the tool check's verdict on the host's `llama-server`.
 - The version the record carries is what the entry's program printed.
+- A restart of a server whose program is no longer there refuses before it
+  stops anything. `cria validate` refuses with exit 2, nothing touched, when
+  the target's program or the program the displaced server's restore needs is
+  not there.
 - An entry with a `program`, included in the router, is skipped with that
   reason on `cria router models`; the other models compose as before.
 - `cria docs` prints the key in the schema and, commented out, in every
@@ -57,7 +62,8 @@ a live check on a real host, which the user runs or clears.
 - `GET /v1/entries` returns `program` as the file wrote it, empty when it wrote
   none.
 - Live: on the dev Mac, a llama entry naming a second `llama-server` build
-  starts, goes green, and `cria status` shows that build's path and version.
+  starts and goes green; `cria status` shows that build's path, and
+  `GET /v1/status` its version.
 
 ### 2. An option names it
 
