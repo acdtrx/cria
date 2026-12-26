@@ -409,7 +409,35 @@ What this host's config tree declares, and how much of it is ready to serve.
   the CPU and I/O of a job that declares nothing and the servers the listener
   spawns would inherit that; and its working directory is the user's home, which
   is what a relative path in an entry's `args` then resolves against.
-- Off macOS `cria remote launchd` refuses, naming the platform.
+- Off macOS `cria remote launchd` refuses, naming the platform, and on Linux
+  names `cria remote systemd`.
+- **On Linux the same thing is a systemd user unit** (settled 2026-12-27,
+  user): `cria remote systemd` prints `cria-remote.service` to stdout and its
+  install, check and remove steps to stderr. It promises what the agent
+  promises: the binary by the path the command was run from; the `PATH` of the
+  shell that ran it and the three cache variables when they are set, never
+  `HF_TOKEN`; output appended to the same log; the user's home as its working
+  directory; a restart when it exits; four minutes to stop. A user unit needs
+  no sudo, as a user agent needs none. Three things are systemd's own:
+  - **Only the listener is ended when the unit stops or restarts**
+    (`KillMode=process`). systemd otherwise ends every process in the unit's
+    control group, and every server the listener started is in it: without
+    that line a restart of the listener would stop the models, which no cria
+    process ever does by exiting (`docs/cria.md`, daemonless).
+  - **The steps name `loginctl enable-linger`.** A user unit starts at the
+    user's first login and ends at their last logout; lingering starts it at
+    boot with nobody logged in and keeps it across logouts, which is what a
+    host that must answer after a reboot needs in place of the automatic
+    login a Mac is given.
+  - **A value is written so that systemd reads back the same string**: a
+    path with a space, a quote or a percent sign is quoted and escaped by
+    systemd's rules, not printed raw.
+  Off Linux it refuses, naming the platform, and on macOS names
+  `cria remote launchd`. First run by hand on a four-node cluster's head
+  (2026-12-27): with those lines a start and a stop through the listener
+  worked, and the unit's stop left the servers up. Rejected: a system unit —
+  it needs sudo to install and a `User=` line to not run as root, for a
+  listener that only ever acts as one user.
 - Rejected: `cria remote start|stop` spawning the listener detached with a
   record, as the router is — it survives the SSH session but not a reboot, and
   is the most code of the three.
