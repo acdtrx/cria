@@ -98,6 +98,12 @@ Group entries under headings as themes emerge.
   the surgery guard does not know a running server holds that repo. (noted
   2026-12-12.) Revisit trigger: a first start reported stuck while its draft
   downloads, or a draft deleted under a running server.
+- **A start that spawned and could not write its record.** Validate reads that
+  as nothing started, and can restore the displaced server while the one it
+  spawned still runs with no record naming it. It predates script entries and
+  holds for every backend. (noted 2026-12-26, from the build of script-served
+  entries.) Revisit trigger: a validate that leaves two servers on a host, or
+  work on the start's error paths.
 - **The foreign scan and Splash's two processes.** The scan's rule (argv[0], or
   a path in argv[1], names a managed program) misses Splash's frontend, which
   runs as `python3 -m server.server`, and matches its engine child, whose
