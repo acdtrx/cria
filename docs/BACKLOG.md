@@ -329,7 +329,24 @@ Group entries under headings as themes emerge.
   linux/amd64 smoke test passed (2026-08-18: profile added, download with
   progress, serve, logs, stop). Still short of *supported*: CI runs only the
   short suite there and nobody lives on it. Revisit trigger: a Linux machine
-  runs cria daily, or a linux-specific bug arrives.
+  runs cria daily, or a linux-specific bug arrives. Since 2026-12-26 a
+  linux/arm64 cluster head runs 0.14.0 with a script entry and `cria remote`
+  (start, status, stop and the listener ran live there), which is the first
+  half of that trigger; the two entries below are what it turned up.
+- **`memory_bytes` is 0 on Linux.** `GET /v1/status` reports the host's
+  memory only on macOS (`hw.memsize`); elsewhere it answers the 0 the contract
+  allows (`docs/specs/REMOTE.md`), on a node with 121 GiB. The reader is
+  shared with `cria wired-limit`, which must go on refusing off macOS, so the
+  two part ways: `/proc/meminfo` for the status document. (noted 2026-12-26.)
+  Revisit trigger: a coordinator sizes or refuses work by a Linux host's
+  memory.
+- **A listener that stays up off macOS.** `cria remote launchd` refuses off
+  macOS, and nothing in cria says how to keep the listener running on Linux.
+  The cluster head runs it under a systemd user unit written by hand
+  (`KillMode=process`, so the servers outlive the unit; `TimeoutStopSec=240`,
+  the four minutes the launchd agent gives; linger on). (noted 2026-12-26.)
+  Revisit trigger: a second Linux host needs the listener, or that unit
+  proves wrong.
 - **The listener's first spawn after `cria update` exited on code signing,
   once.** On a macOS host, restarting the launchd agent right after an update
   from 0.13.0 to 0.14.0 left no listener for about ten seconds: launchd showed
