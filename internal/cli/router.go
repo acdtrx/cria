@@ -381,6 +381,10 @@ func (a *app) routerInclude(args []string) int {
 	if err != nil {
 		return a.fail("router include %s: %v", id, err)
 	}
+	launch, err := config.Resolve(entry, selection)
+	if err != nil {
+		return a.fail("router include %s: %v", id, err)
+	}
 
 	already := held.Holds(id)
 	held.Include(id, selection)
@@ -395,10 +399,6 @@ func (a *app) routerInclude(args []string) int {
 	a.printf("%s: %s\n", what, format.HubReference(entry.Repo, entry.Quant))
 	if line := picksLine(selection); line != "" {
 		a.printf("  held under %s\n", line)
-	}
-	launch, err := config.Resolve(entry, selection)
-	if err != nil {
-		return a.fail("router include %s: %v", id, err)
 	}
 	// The inclusion stands whatever this combination runs: it is asked for by id,
 	// and the entry's file or its picks may change before the router starts again.
