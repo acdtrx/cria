@@ -668,7 +668,7 @@ whole contract.
   what has no record); the target already running on a port other than the one it
   launches on now (starting it again would leave that process with nothing naming
   it); a busy holder; a program the target or the displaced server's restore
-  would need that is no longer there (amended 2026-12-26,
+  would need that is no longer one cria may use (amended 2026-12-26,
   `docs/specs/TOOLS.md`, A program an entry names). This is the same code an unroutable command line gets,
   deliberately: both mean cria did nothing to the host, which is the only
   distinction a caller can act on.

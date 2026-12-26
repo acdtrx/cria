@@ -64,9 +64,12 @@ entry's tool, and the backend's own is not asked about for it:
   the command line would be. Rows carry none, and `cria list` does not ask.
 - **Nothing is stopped that could not be started again.** Before a restart
   stops a server, and before validate displaces one, cria checks that the
-  program the launch to come needs is present, and refuses otherwise with the
-  server still running. A private build is rebuilt away or deleted far more
-  often than a host loses its `llama-server`.
+  program the launch to come needs is one it may use, and refuses otherwise
+  with the server still running. It is the start's own check, the exec
+  included: a private build is deleted, or rebuilt to one cria refuses, far
+  more often than a host loses its `llama-server`, and a check for presence
+  alone would stop the server and then refuse to start it. Both are deliberate
+  actions, off the path cria opens on, so one run of the program is affordable.
 - **What needs an exec is asked at the start, before the spawn.** A llama
   entry's program is asked the cache question below, and refused on the same
   three verdicts with the same wording, naming the program. It is not asked

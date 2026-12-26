@@ -51,10 +51,10 @@ a live check on a real host, which the user runs or clears.
   build cannot be read is refused with the unverified wording. Neither changes
   the tool check's verdict on the host's `llama-server`.
 - The version the record carries is what the entry's program printed.
-- A restart of a server whose program is no longer there refuses before it
-  stops anything. `cria validate` refuses with exit 2, nothing touched, when
-  the target's program or the program the displaced server's restore needs is
-  not there.
+- A restart of a server whose program is no longer one cria may use — gone,
+  or a llama build it refuses — refuses before it stops anything. `cria
+  validate` refuses with exit 2, nothing touched, when that is true of the
+  target's program or of the program the displaced server's restore needs.
 - An entry with a `program`, included in the router, is skipped with that
   reason on `cria router models`; the other models compose as before.
 - `cria docs` prints the key in the schema and, commented out, in every
