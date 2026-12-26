@@ -238,6 +238,7 @@ func TestValidateReportsAFailedRestore(t *testing.T) {
 func TestValidateReportsATargetThatWouldNotStop(t *testing.T) {
 	fake := greenTarget(heldServer("gemma", nil))
 	fake.stopErr = errors.New("qwen did not exit: pid 4242 is still running after 5s")
+	fake.runningOnceStarted = &serve.Server{Record: testRecord(), Live: true}
 	app, _, errOut := newTestApp(testTree(), fake)
 
 	if code := app.validate([]string{"qwen"}); code != exitUnrestored {
@@ -251,6 +252,41 @@ func TestValidateReportsATargetThatWouldNotStop(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("cria's last line is %q, want it to contain %q", got, want)
 		}
+	}
+}
+
+// A stop that failed because nothing would say whether the target is gone claims neither
+// that it is there nor that it is not. Its record stays, so a stop is still a way on; a
+// killed script may have left the port taken besides, and then only a question is.
+func TestValidateClaimsNothingOfATargetItCannotAskAbout(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		killed  bool
+		holding bool
+		says    string
+	}{
+		{"not killed", false, true, "gemma was not put back; `cria stop cluster`, then `cria start gemma`"},
+		{"not killed, nothing displaced", false, false, "`cria stop cluster` ends it if it is still running"},
+		{"killed", true, true, "gemma was not put back; `cria status` says whether cluster is still running"},
+		{"killed, nothing displaced", true, false, "`cria status` says whether cluster is still running"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fake := greenTarget(nil)
+			if test.holding {
+				fake = greenTarget(heldServer("gemma", nil))
+			}
+			fake.record, fake.killedOnStop = clusterRecord(), test.killed
+			fake.stopErr, fake.runningErr = errors.New("ps did not answer"), errors.New("ps did not answer")
+			app, _, errOut := newTestApp(scriptTree(t), fake)
+
+			if code := app.validate([]string{"cluster"}); code != exitUnrestored || len(fake.restored) != 0 {
+				t.Fatalf("exit code %d after restoring %+v, want %d and nothing put back (stderr: %s)", code, fake.restored, exitUnrestored, errOut)
+			}
+			got := lastLine(errOut.String())
+			if !strings.HasSuffix(got, "ps did not answer; "+test.says) {
+				t.Errorf("cria's last line is %q, want it to end in %q", got, test.says)
+			}
+		})
 	}
 }
 
@@ -292,9 +328,9 @@ func TestValidateChecksThePortAfterKillingAScript(t *testing.T) {
 		{"killed, and the port still answers", true, nil, true, exitUnrestored, 0,
 			[]string{"port 8080 still answers", "gemma was not put back", "`cria start cluster`, whose script removes what the killed one left, then `cria stop cluster`, then `cria start gemma`"}},
 		{"killed by its own refused start, still answering", false, unseen, true, exitUnrestored, 0,
-			[]string{"port 8080 still answers, as it did before the start", "gemma was not put back", "`cria start cluster`, whose script removes what the killed one left, then `cria stop cluster`, then `cria start gemma`"}},
+			[]string{"port 8080 still answers, as it did before the start", "gemma was not put back; `cria start gemma`"}},
 		{"killed by a start that then failed to end it", false, unconfirmed, true, exitUnrestored, 0,
-			[]string{"port 8080 still answers, as it did before the start", "gemma was not put back"}},
+			[]string{"port 8080 still answers, as it did before the start", "gemma was not put back; `cria start gemma`"}},
 		{"killed by its own refused start, quiet since", false, unseen, false, exitFailure, 1, []string{"cannot see"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -314,10 +350,14 @@ func TestValidateChecksThePortAfterKillingAScript(t *testing.T) {
 			if warned := strings.Contains(errOut.String(), "may still be running"); warned != (test.killed || test.startErr != nil) {
 				t.Errorf("cria said %q, want a word on what the kill may have left: %v", errOut, !warned)
 			}
+			got := lastLine(errOut.String())
 			for _, want := range test.last {
-				if got := lastLine(errOut.String()); !strings.Contains(got, want) {
+				if !strings.Contains(got, want) {
 					t.Errorf("cria's last line is %q, want it to contain %q", got, want)
 				}
+			}
+			if test.startErr != nil && strings.Contains(got, "cria start cluster") {
+				t.Errorf("cria's last line is %q, though that start was just refused", got)
 			}
 		})
 	}
@@ -339,8 +379,9 @@ func TestValidateReportsWhatAKilledScriptLeftOnAFreePort(t *testing.T) {
 }
 
 // A listener that was there before a validation that displaced nothing is not said to be
-// the target's: its own start has just failed to remove it.
-func TestValidateNamesNoOwnerForAPortThatAnsweredBefore(t *testing.T) {
+// the target's, whose own start has just failed to remove it. No command ends it, so the
+// line says that and where the target's log is.
+func TestValidateNamesNoCommandForAPortThatAnsweredBefore(t *testing.T) {
 	fake := greenTarget(nil)
 	fake.stillAnswers = "0.0.0.0:8080"
 	fake.startErr = &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, Script: clusterRecord(), Killed: true}}
@@ -349,8 +390,9 @@ func TestValidateNamesNoOwnerForAPortThatAnsweredBefore(t *testing.T) {
 	if code := app.validate([]string{"cluster"}); code != exitUnrestored {
 		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitUnrestored, errOut)
 	}
-	if got := lastLine(errOut.String()); !strings.Contains(got, "as it did before the start") || strings.Contains(got, "what it started") || strings.Contains(got, "`cria start") {
-		t.Errorf("cria's last line is %q, want only that the port answered before too", got)
+	if got := lastLine(errOut.String()); !strings.Contains(got, "as it did before the start; no cria command ends that") ||
+		!strings.Contains(got, clusterRecord().LogPath) || strings.Contains(got, "`") {
+		t.Errorf("cria's last line is %q, want that the port answered before too, the log and no command", got)
 	}
 }
 
@@ -389,21 +431,58 @@ func TestValidateDoesNotCallAnAnsweringPortUnserved(t *testing.T) {
 // A start that failed with its script still there left a target that will not stop:
 // nothing is restored onto its port.
 func TestValidateReportsAScriptItsStartCouldNotEnd(t *testing.T) {
-	fake := greenTarget(heldServer("gemma", nil))
-	fake.startErr = errors.New("the script could not be ended")
-	fake.runningOnceStarted = &serve.Server{Record: clusterRecord(), Live: true}
-	app, _, errOut := newTestApp(scriptTree(t), fake)
+	for _, test := range []struct {
+		name   string
+		holder *serve.Server
+		says   []string
+	}{
+		{"with a server displaced", heldServer("gemma", nil),
+			[]string{"still running as pid 4242", "gemma was not put back; `cria stop cluster`, then `cria start gemma`"}},
+		{"with nothing displaced", nil,
+			[]string{"still running as pid 4242", "the port was held before its start", "`cria stop cluster` tries again"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fake := greenTarget(test.holder)
+			fake.startErr = &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, Script: clusterRecord(), Killed: true,
+				EndErr: errors.New("cluster did not exit")}}
+			fake.runningOnceStarted = &serve.Server{Record: clusterRecord(), Live: true}
+			app, _, errOut := newTestApp(scriptTree(t), fake)
 
-	if code := app.validate([]string{"cluster"}); code != exitUnrestored {
+			if code := app.validate([]string{"cluster"}); code != exitUnrestored {
+				t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitUnrestored, errOut)
+			}
+			if len(fake.restored) != 0 {
+				t.Errorf("cria put %+v back beside a script that still runs", fake.restored)
+			}
+			got := lastLine(errOut.String())
+			for _, want := range append(test.says, "could not be ended") {
+				if !strings.Contains(got, want) {
+					t.Errorf("cria's last line is %q, want it to contain %q", got, want)
+				}
+			}
+			for _, untrue := range []string{"cluster still holds", "still serving"} {
+				if strings.Contains(got, untrue) {
+					t.Errorf("cria's last line is %q, which says cluster serves on a port something else held", got)
+				}
+			}
+		})
+	}
+}
+
+// A holder whose restore was refused and whose script could not be ended is running, so
+// its start alone would be refused.
+func TestValidateNamesAStopForAHolderItsRestoreLeftRunning(t *testing.T) {
+	holder := heldServer("gemma", nil)
+	fake := greenTarget(holder)
+	fake.restoreErr = errors.New("cannot put gemma back on port 8080: the script could not be ended")
+	fake.runningOnceStarted, fake.stillAnswers = holder, "0.0.0.0:8080"
+	app, _, errOut := newTestApp(testTree(), fake)
+
+	if code := app.validate([]string{"qwen"}); code != exitUnrestored {
 		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitUnrestored, errOut)
 	}
-	if len(fake.restored) != 0 {
-		t.Errorf("cria put %+v back onto a port cluster still holds", fake.restored)
-	}
-	for _, want := range []string{"could not be ended", "cluster still holds port 8080", "`cria stop cluster`", "`cria start gemma`"} {
-		if got := lastLine(errOut.String()); !strings.Contains(got, want) {
-			t.Errorf("cria's last line is %q, want it to contain %q", got, want)
-		}
+	if got := lastLine(errOut.String()); !strings.HasSuffix(got, "`cria stop gemma`, then `cria start gemma`") {
+		t.Errorf("cria's last line is %q, want the stop first", got)
 	}
 }
 

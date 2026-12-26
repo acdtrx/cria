@@ -239,28 +239,39 @@ func (a *app) swap(manager servers, tree *config.Tree, entry config.Entry, selec
 	record, failure := a.runTarget(manager, entry, selection, report, interrupted)
 
 	mayRemain := serve.LeftByStart(failure)
+	var unseen *serve.Unseen // why the target's own start was refused; nil when that is not why
+	if refused := (*serve.StartRefusal)(nil); errors.As(failure, &refused) {
+		unseen = refused.Unseen
+	}
 	if record != nil {
 		a.printf("stopping %s\n", record.EntryID)
 		killed, err := manager.Stop(*record)
 		a.noteKilled(*record, killed)
-		if err != nil {
-			return a.failWith(exitUnrestored, "validate %s: started it but cannot stop it again: %v; %s",
-				entry.ID, err, unrestorable(*record, holding, held))
-		}
 		mayRemain = serve.MayRemain(*record, killed)
+		if err != nil {
+			left := untold(entry, mayRemain, holding, held)
+			if _, running, unanswered := manager.Running(entry.ID); unanswered == nil && running {
+				left = unrestorable(*record, holding, held)
+			}
+			return a.failWith(exitUnrestored, "validate %s: started it but cannot stop it again: %v; %s", entry.ID, err, left)
+		}
 	} else if left, running, err := manager.Running(entry.ID); err != nil {
-		return a.failWith(exitUnrestored, "validate %s: %v; %v; %s", entry.ID, failure, err, untold(entry, holding, held))
+		return a.failWith(exitUnrestored, "validate %s: %v; %v; %s", entry.ID, failure, err, untold(entry, mayRemain, holding, held))
 	} else if running {
 		// A start can fail with its process still there: a script no signal ended.
-		return a.failWith(exitUnrestored, "validate %s: %v; %s", entry.ID, failure, unrestorable(left.Record, holding, held))
+		remains := unrestorable(left.Record, holding, held)
+		if unseen != nil {
+			remains = unended(left.Record, holding, held)
+		}
+		return a.failWith(exitUnrestored, "validate %s: %v; %s", entry.ID, failure, remains)
 	}
 	if mayRemain && manager.StillAnswers(entry.Host, entry.Port) {
 		if failure != nil {
 			a.note("%s did not validate: %v", entry.ID, failure)
 		}
 		left := unclearable(entry, holding, held)
-		if record == nil {
-			left = unremoved(entry, holding, held)
+		if unseen != nil {
+			left = unremoved(unseen.Script, holding, held)
 		}
 		return a.failWith(exitUnrestored, "validate %s: it was killed, and port %d still answers%s", entry.ID, entry.Port, left)
 	}
@@ -273,8 +284,12 @@ func (a *app) swap(manager servers, tree *config.Tree, entry config.Entry, selec
 			if manager.StillAnswers(held.Host, held.Port) {
 				serving = "something still answers on"
 			}
-			return a.failWith(exitUnrestored, "validate %s: %v; %s port %d now — `cria start %s` once that is fixed",
-				entry.ID, err, serving, held.Port, held.EntryID)
+			way := fmt.Sprintf("`cria start %s` once that is fixed", held.EntryID)
+			if _, running, unanswered := manager.Running(held.EntryID); unanswered != nil || running {
+				// What its start could not end refuses the next one.
+				way = fmt.Sprintf("`cria stop %s`, then `cria start %s`", held.EntryID, held.EntryID)
+			}
+			return a.failWith(exitUnrestored, "validate %s: %v; %s port %d now — %s", entry.ID, err, serving, held.Port, way)
 		}
 		a.printf("restored %s as pid %d on %s\n", restored.EntryID, restored.PID, address(restored))
 	}
@@ -328,40 +343,52 @@ func unrestorable(target serve.Record, holding bool, held serve.Record) string {
 		target.EntryID, target.Port, held.EntryID, target.EntryID, held.EntryID)
 }
 
-// untold is the same for a target cria cannot tell is running or not.
-func untold(target config.Entry, holding bool, held serve.Record) string {
-	if !holding {
-		return fmt.Sprintf("`cria stop %s` ends it if it is", target.ID)
+// untold is the same for a target cria cannot tell is running or not. A script that was
+// killed may have left the port taken however it is, so the way on is a question first.
+func untold(target config.Entry, mayRemain, holding bool, held serve.Record) string {
+	switch {
+	case mayRemain && !holding:
+		return fmt.Sprintf("`cria status` says whether %s is still running", target.ID)
+	case mayRemain:
+		return fmt.Sprintf("%s was not put back; `cria status` says whether %s is still running", held.EntryID, target.ID)
+	case !holding:
+		return fmt.Sprintf("`cria stop %s` ends it if it is still running", target.ID)
 	}
 	return fmt.Sprintf("%s was not put back; `cria stop %s`, then `cria start %s`", held.EntryID, target.ID, held.EntryID)
 }
 
-// unremoved is the same for a target whose start was refused over a port that never
-// went quiet, which answered before anything of the target's was there.
-func unremoved(target config.Entry, holding bool, held serve.Record) string {
-	const before = ", as it did before the start, from something cria cannot see"
+// unended is the same for a target whose start was refused over a port something else
+// held, and whose script outlived that refusal.
+func unended(script serve.Record, holding bool, held serve.Record) string {
 	if !holding {
-		return before
+		return fmt.Sprintf("the script is still running as pid %d, and the port was held before its start; `cria stop %s` tries again to end it",
+			script.PID, script.EntryID)
 	}
-	return fmt.Sprintf("%s; %s was not put back; %s", before, held.EntryID, wayBack(target, held))
+	return fmt.Sprintf("the script is still running as pid %d and %s was not put back; `cria stop %s`, then `cria start %s`",
+		script.PID, held.EntryID, script.EntryID, held.EntryID)
 }
 
-// unclearable is the same for a target that is gone while what it started still holds
-// the port.
+// unremoved is the same for a target killed by that refusal. Its script had the whole
+// wait to free the port and did not, so the displaced server's own start is the one that
+// may (docs/specs/SERVE.md, Validate).
+func unremoved(script serve.Record, holding bool, held serve.Record) string {
+	const before = ", as it did before the start"
+	if !holding {
+		return fmt.Sprintf("%s; no cria command ends that (log: %s)", before, script.LogPath)
+	}
+	return fmt.Sprintf("%s; %s was not put back; `cria start %s`", before, held.EntryID, held.EntryID)
+}
+
+// unclearable is the same for a target that served, was killed, and left what it started
+// on the port. Its record went with the kill, so a stop alone finds nothing: its next
+// start is what removes what the killed script left, which a script owes
+// (docs/specs/SERVE.md, Script-served entries).
 func unclearable(target config.Entry, holding bool, held serve.Record) string {
 	if !holding {
 		return fmt.Sprintf("; what it started is still there; `cria start %s` has its script remove it, then `cria stop %s`", target.ID, target.ID)
 	}
-	return fmt.Sprintf("; what it started still holds it and %s was not put back; %s", held.EntryID, wayBack(target, held))
-}
-
-// wayBack is the commands that put a displaced server back once its target was killed.
-// The target's record went with the kill, so a stop alone finds nothing: its next start
-// is what removes what the killed script left, which a script owes
-// (docs/specs/SERVE.md, Script-served entries).
-func wayBack(target config.Entry, held serve.Record) string {
-	return fmt.Sprintf("`cria start %s`, whose script removes what the killed one left, then `cria stop %s`, then `cria start %s`",
-		target.ID, target.ID, held.EntryID)
+	return fmt.Sprintf("; what it started still holds it and %s was not put back; `cria start %s`, whose script removes what the killed one left, then `cria stop %s`, then `cria start %s`",
+		held.EntryID, target.ID, target.ID, held.EntryID)
 }
 
 // watchInterrupt arms the Ctrl-C watch a swap runs under and hands back the two
