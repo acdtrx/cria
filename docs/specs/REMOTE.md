@@ -418,12 +418,19 @@ What this host's config tree declares, and how much of it is ready to serve.
   shell that ran it and the three cache variables when they are set, never
   `HF_TOKEN`; output appended to the same log; the user's home as its working
   directory; a restart when it exits; four minutes to stop. A user unit needs
-  no sudo, as a user agent needs none. Three things are systemd's own:
+  no sudo, as a user agent needs none. Four things are systemd's own:
   - **Only the listener is ended when the unit stops or restarts**
     (`KillMode=process`). systemd otherwise ends every process in the unit's
     control group, and every server the listener started is in it: without
     that line a restart of the listener would stop the models, which no cria
     process ever does by exiting (`docs/cria.md`, daemonless).
+  - **A server the kernel kills for memory does not take the listener with
+    it** (`OOMPolicy=continue`; reviewed 2026-12-27). systemd 243 and later
+    stops a unit when any process in its control group is killed that way,
+    and the servers are in the listener's: a model too large for the host
+    would have ended the listener just as a coordinator asks what became of
+    it, and the one that came back would have forgotten which servers had
+    answered green. Read in systemd's source, not reproduced.
   - **The steps name `loginctl enable-linger`.** A user unit starts at the
     user's first login and ends at their last logout; lingering starts it at
     boot with nobody logged in and keeps it across logouts, which is what a

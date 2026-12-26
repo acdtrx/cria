@@ -28,8 +28,9 @@ Linux job; the live criterion is run on the Linux host by its user.
   of `HF_HOME`, `HF_HUB_CACHE` and `XDG_CACHE_HOME` that are set, and never
   `HF_TOKEN`; stdout and stderr are appended to
   `~/.local/state/cria/remote/remote.log`; it restarts when it exits; only the
-  listener is ended at a stop (`KillMode=process`); the stop is given 240
-  seconds; it is wanted by `default.target`.
+  listener is ended at a stop (`KillMode=process`); a process the kernel
+  kills for memory leaves the unit running (`OOMPolicy=continue`); the stop
+  is given 240 seconds; it is wanted by `default.target`.
 - The steps go to stderr: where to save the unit
   (`~/.config/systemd/user/cria-remote.service`), how to load, enable and
   start it, `loginctl enable-linger` and what it is for, how to check it, how
