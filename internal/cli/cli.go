@@ -85,6 +85,11 @@ const (
 	// waiting is a readable page rather than a thousand lines, frequent enough
 	// to prove the fetch is moving.
 	waitProgressEvery = 30 * time.Second
+
+	// waitUnanswered is how long a wait goes on asking when it gets no answer at
+	// all: a `ps` that times out on a host busy loading a model says nothing
+	// about the server (docs/specs/SERVE.md, Start 4).
+	waitUnanswered = 30 * time.Second
 )
 
 // servers is the part of serve.Manager the subcommands drive. Naming it on the
@@ -205,6 +210,7 @@ type app struct {
 	startWindow    func(engine.Engine) time.Duration
 	downloadWindow time.Duration
 	progressEvery  time.Duration
+	unanswered     time.Duration
 }
 
 // Dispatch runs the invocation described by args — os.Args without the program
@@ -243,6 +249,7 @@ func newApp(tui func() error) *app {
 		startWindow:      engine.Engine.StartWithin,
 		downloadWindow:   waitDownloadWindow,
 		progressEvery:    waitProgressEvery,
+		unanswered:       waitUnanswered,
 	}
 }
 

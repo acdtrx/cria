@@ -174,7 +174,13 @@ interval, CLI status is a one-shot probe. Health probes go to loopback when the 
    (amended 2026-08-18): the pid listening on the port must be the pid cria
    spawned — a green answered by some other process fails the wait naming both
    pids. Attribution that cannot be obtained degrades to a note, never a
-   failure: the health signal is primary, `lsof` corroborates. The wait is
+   failure: the health signal is primary, `lsof` corroborates. **An
+   observation that gets no answer is asked again** (settled 2026-12-27): a
+   `ps` that times out says nothing about the server, and the wait gives up
+   on it only when nothing has answered for 30 seconds. On a cluster's head
+   busy reading a model on two nodes, one `ps` slower than its 3 s ended the
+   wait for a start that was fine and went green; eight other starts that
+   night never met it. The wait is
    bounded: a start still downloading its model gets 30 minutes (the network's
    budget, selected by the `downloading` phase and kept once seen); a cached
    model gets its **engine's start window** (amended 2026-09-24) — 2 minutes for

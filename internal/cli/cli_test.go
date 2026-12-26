@@ -54,6 +54,7 @@ type fakeServers struct {
 	specs              []serve.BenchSpec
 	asked              []int // the ports PortUse was asked about, in order
 	observed           int   // how many snapshots the wait took
+	snapshotsAsked     int   // how many it asked for, the unanswered ones included
 
 	// A swap's own trail (validate.go): the holders it stopped keeping their
 	// records, the held records it put back, and the servers it asked for a
@@ -101,16 +102,18 @@ type fakeServers struct {
 	loadErr          error
 	unloadErr        error
 
-	startErr     error
-	stopErr      error
-	listErr      error
-	snapshotErr  error
-	portErr      error
-	listenersErr error
-	warmErr      error
-	displaceErr  error
-	restoreErr   error
-	proveErr     error
+	startErr    error
+	stopErr     error
+	listErr     error
+	snapshotErr error
+	// snapshotFails are the observations of one server, counted from 0, that get no answer.
+	snapshotFails map[int]error
+	portErr       error
+	listenersErr  error
+	warmErr       error
+	displaceErr   error
+	restoreErr    error
+	proveErr      error
 }
 
 func (f *fakeServers) Start(entry config.Entry, selection config.Selection, _ tools.Report) (serve.Record, error) {
@@ -169,6 +172,11 @@ func (f *fakeServers) ServedModels(serve.Record) serve.ServedModels { return ser
 func (f *fakeServers) Snapshot(record serve.Record) (serve.Status, error) {
 	if f.snapshotErr != nil {
 		return serve.Status{}, f.snapshotErr
+	}
+	asked := f.snapshotsAsked
+	f.snapshotsAsked++
+	if err := f.snapshotFails[asked]; err != nil {
+		return serve.Status{}, err
 	}
 	phase := serve.PhaseStarting
 	if len(f.phases) > 0 {
@@ -388,6 +396,7 @@ func newTestApp(tree *config.Tree, fake *fakeServers) (*app, *bytes.Buffer, *byt
 		startWindow:      testStartWindow,
 		downloadWindow:   400 * time.Millisecond,
 		progressEvery:    time.Millisecond,
+		unanswered:       50 * time.Millisecond,
 		jobs:             func() (backupJobs, error) { return idleJobs{}, nil },
 		runJob:           func(context.Context) error { return errors.New("no backup job runs in this test") },
 	}, out, errOut

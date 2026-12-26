@@ -261,7 +261,7 @@ func (a *app) awaitGreen(manager servers, record serve.Record, interrupted func(
 		return serve.Status{}, since(began), err
 	}
 	window := a.startWindow(served)
-	var lastProgress time.Time
+	var lastProgress, unansweredSince time.Time
 
 	for {
 		if interrupted() {
@@ -270,8 +270,18 @@ func (a *app) awaitGreen(manager servers, record serve.Record, interrupted func(
 
 		status, err := manager.Snapshot(record)
 		if err != nil {
-			return status, since(began), fmt.Errorf("cannot tell whether it is serving: %w", err)
+			// No answer is not an answer about the server: ask again, and give up
+			// only on a question nothing has answered for a while.
+			if unansweredSince.IsZero() {
+				unansweredSince = time.Now()
+			}
+			if time.Since(unansweredSince) >= a.unanswered || time.Since(began) >= window {
+				return status, since(began), fmt.Errorf("cannot tell whether it is serving: %w", err)
+			}
+			time.Sleep(a.poll)
+			continue
 		}
+		unansweredSince = time.Time{}
 
 		switch status.Phase {
 		case serve.PhaseRunning:

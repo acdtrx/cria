@@ -593,6 +593,47 @@ func TestStartWaitWindowIsTheEngines(t *testing.T) {
 	}
 }
 
+// A process table that does not answer says nothing about the server: on a host busy
+// loading a model one slow `ps` ended the wait for a four-minute start that was fine
+// (docs/specs/SERVE.md, Start 4). The wait asks again, and gives up only when nothing
+// has answered for a while.
+func TestStartWaitAsksAgainWhenTheHostDoesNotAnswer(t *testing.T) {
+	silent := errors.New("identifying pid 4242: ps did not answer within 3s")
+
+	t.Run("an answer comes back", func(t *testing.T) {
+		fake := &fakeServers{
+			record:        testRecord(),
+			phases:        []serve.Phase{serve.PhaseStarting, serve.PhaseStarting, serve.PhaseRunning},
+			health:        serve.Health{URL: "http://127.0.0.1:8080/health", Green: true, Status: 200, Detail: "200 OK"},
+			snapshotFails: map[int]error{1: silent, 2: silent},
+		}
+		app, _, errOut := newTestApp(testTree(), fake)
+
+		status, _, err := app.awaitGreen(fake, fake.record, uninterrupted)
+		if err != nil {
+			t.Fatalf("the wait gave up on a start that went green: %v (stderr: %s)", err, errOut)
+		}
+		if status.Phase != serve.PhaseRunning || fake.snapshotsAsked != 5 {
+			t.Errorf("the wait settled on %s after asking %d times, want running after 5", status.Phase, fake.snapshotsAsked)
+		}
+	})
+
+	t.Run("nothing answers", func(t *testing.T) {
+		fake := &fakeServers{record: testRecord(), snapshotErr: silent}
+		app, _, _ := newTestApp(testTree(), fake)
+		app.poll = 10 * time.Millisecond
+		began := time.Now()
+
+		_, _, err := app.awaitGreen(fake, fake.record, uninterrupted)
+		if err == nil || !strings.Contains(err.Error(), "cannot tell whether it is serving") || !errors.Is(err, silent) {
+			t.Fatalf("the wait answered %v, want it to say it cannot tell, with the reason", err)
+		}
+		if waited := time.Since(began); waited < app.unanswered {
+			t.Errorf("the wait gave up after %s, before the %s it goes on asking for", waited, app.unanswered)
+		}
+	})
+}
+
 // A downloading start prints where the fetch has got to, and buys the download
 // budget: a model coming over the network must not be cut off by the window a
 // cached model is judged against.
