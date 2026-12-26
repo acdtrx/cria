@@ -106,6 +106,10 @@ arguments falls back to the whole-string comparison). Otherwise the record is
   rule for three engines that never needed it; capturing the identity again
   once the command settles — the exec can come after cria is gone.
 
+- **A script entry's server is matched on its pid and start time alone**
+  (settled 2026-12-26; Script-served entries, below): what the script's pid goes
+  on to run is the script's own, so its command line is not compared.
+
 ## Phases
 
 `starting` → (`downloading` →) `running`, with `unhealthy` and `exited` as the
@@ -116,8 +120,8 @@ Derive the phase in this order; the first that holds wins:
 - `exited` — the record no longer names the live process cria launched.
 - `running` — the backend's documented health signal is green (2xx) now:
   llama-server's and vLLM's `/health`; Splash's `/ready`; for a backend without a
-  health endpoint, a successful response from a documented endpoint
-  (`/v1/models`). Splash's is `/ready` and not its `/health` (settled
+  health endpoint, and for a script entry, a successful response from a
+  documented endpoint (`/v1/models`). Splash's is `/ready` and not its `/health` (settled
   2026-12-12): `/health` says only that its HTTP listener is up, while `/ready`
   follows the engine — 503 while it drains for a stop or relaunches an engine
   that failed (read in 1.8.0's server).
@@ -152,10 +156,14 @@ interval, CLI status is a one-shot probe. Health probes go to loopback when the 
    one-shot picks over stored picks over config defaults, per choice; an unknown
    choice or option refuses up front, naming the valid ones. Refuse if the
    entry's tool is missing (naming the tool and what its absence disables) or
-   the entry is already running.
+   the entry is already running. The tool is the program the resolved launch
+   names, where it names one (amended 2026-12-26, `docs/specs/TOOLS.md`, A
+   program an entry names).
 2. Check the port. Held by a live record → refuse: stop that entry first. Held by
    anything else → refuse with the holder's pid, command line and working
-   directory (`lsof` + `ps`); the TUI offers the kill.
+   directory (`lsof` + `ps`); the TUI offers the kill. A script entry's start
+   over a port that answers with no holder cria can name waits for it to go
+   quiet (amended 2026-12-26, Script-served entries).
 3. Compose the command (`docs/specs/CONFIG.md`), spawn detached, write the record.
 4. `cria start <id>` returns once the record is written; `--wait` blocks until the
    phase settles (`running` → exit 0; `exited`/`unhealthy` → non-zero) — agent
@@ -175,7 +183,9 @@ interval, CLI status is a one-shot probe. Health probes go to loopback when the 
    2026-12-12, user): a cached 27B Q4 was ready 9.5 s after its spawn on the
    dev Mac, but a first start also fetches the model's draft repo, which cache
    presence does not count (`docs/BACKLOG.md`), and calibrates once per
-   machine. A single fixed 2-minute window failed
+   machine; and 30 minutes for a script entry, which is also not asked the
+   attribution question (settled 2026-12-26, Script-served entries). A single
+   fixed 2-minute window failed
    healthy vLLM starts; the window stays bounded so a wedged start is still
    reported. `cria validate` waits under the same budget.
 5. Lazily-loading backends are **warmed by default** (settled 2026-08-18):
@@ -211,6 +221,9 @@ two llama-servers on different ports.
   skips the grace.
 - `cria stop` with no argument stops the only running server; with several
   running, the entry id is required.
+- **The grace is the engine's answer** (amended 2026-12-26): ten seconds for
+  every server that is a process on this host, sixty for a script entry, whose
+  teardown may reach other machines (Script-served entries).
 - **Signals go to the spawned server's process group** (amended 2026-09-24).
   A server cria spawned leads its own session, so `kill(-pid)` reaches it and
   everything it started — vLLM's engine core, the router's child servers. On
@@ -319,13 +332,17 @@ inclusion (`docs/specs/CONFIG.md`).
   2026-08-31). One entry whose args are not expressible as preset keys would
   otherwise take every other model down with it. The verdict is per model and
   **every surface prints it** — a silently dropped model is a client's 404 hours
-  later. Six things skip one model: its args are not writable as preset keys (the
+  later. Seven things skip one model: its args are not writable as preset keys (the
   three refusals above), its args set `alias` (cria writes that key itself, and
   two would hand upstream two answers), two models resolve to the same
   `repo:quant` (one section written twice — the later is skipped naming both
-  entries), the tree no longer declares the id, its file no longer loads, or an
+  entries), the tree no longer declares the id, its file no longer loads, an
   entry served by another program is included (`mlx` entries are served by
-  `mlx_lm.server`; only llama entries can be in a llama-server router). The
+  `mlx_lm.server`; only llama entries can be in a llama-server router), or the
+  combination it is held under names a `program` (amended 2026-12-26: the
+  router is one `llama-server` and serves every model with itself. Rejected:
+  serving it with the router's build and saying nothing — an entry names a
+  program most often because the host's build cannot load its model). The
   engine file's own args remain the one thing that refuses the whole composition:
   that is the router's configuration, not one of its models.
 - **The composition is pure**: it reads the store and the tree, writes nothing and
@@ -385,6 +402,122 @@ table: it asks the router, which publishes one row per model it holds
   `engines/router.toml` should set `--models-max` deliberately (the memory cap
   is the residency cap — nothing upstream is memory-aware).
 
+## Script-served entries (settled 2026-12-26, user)
+
+An entry with `backend = "script"` is served by a script its author wrote, named
+by the entry's `program` (`docs/specs/CONFIG.md`, The program an entry names).
+It is for a server cria has no engine for, and for one that does not run as a
+process on this host: vLLM in containers across the nodes of a cluster was the
+first. There is still one lifecycle. The script is the process cria spawns,
+records, watches and signals, and the script makes whatever it starts live and
+die with it.
+
+**What the script owes cria.** This is the contract `cria docs` prints, for
+whoever writes one:
+
+- **Its command line** is `<program> --model <repo> --host <host> --port <port>`
+  and then the launch's args, verbatim. `HF_TOKEN` is in its environment when
+  the host holds one.
+- **Options of its own are args like any other**: an image, a node count, an
+  environment variable for its server. The script takes out the flags it knows
+  and hands the rest to its server. cria cannot tell the two kinds apart and
+  does not try, so an engine file, an entry and an option set and override them
+  by the one merge. Rejected: a `--` between the script's options and the
+  server's — in an args list it is a value of the flag before it
+  (`docs/specs/CONFIG.md`, flag groups), so an option overriding that flag
+  would take the separator with it.
+- **It stays in the foreground for as long as its server serves**, and exits
+  when the server, or any part of it on any machine, is gone. Its stdout and
+  stderr are the log.
+- **On SIGTERM it ends everything it started, wherever that runs, and then
+  exits**, within the stop's grace.
+- **A start first removes what an earlier run of the script left behind.** A
+  SIGKILL cannot be trapped, and nothing else will remove it.
+- **Its server answers the OpenAI endpoints on that host and port** —
+  `/v1/models`, `/v1/completions`, `/v1/chat/completions` — and names the model
+  by its repo.
+- **It serves the model from this host's Hugging Face hub cache**
+  (`docs/cria.md`, principle 2). A copy another machine needs is the script's
+  to check, and to refuse the start over.
+- **`<program> --version` prints one line**, promptly: what serves, as its
+  author wants it recorded (`docs/specs/TOOLS.md`, The version a launch
+  records).
+
+Run in a terminal and interrupted, the script leaves nothing running anywhere:
+that is the whole of it, and how it is tried before cria ever starts it.
+
+**What cria does differently**, each because the process it holds is not the
+server:
+
+- **Liveness is the pid and its start time.** The command line is not compared.
+  Rejected for every engine on 2026-12-12 as looser than three known servers
+  needed, it is the only rule that holds for a program cria has never seen: a
+  script ending in `exec docker run` kept its pid under a new command line, and
+  the argument match read it as exited 2 s after the spawn while its container
+  went on loading the model, owned by nobody (probed 2026-12-26).
+- **Health is `GET /v1/models` answering 2xx**: the one endpoint any
+  OpenAI-compatible server has. A server that died behind a listener that still
+  answers is the script's to notice, and its exit is how cria learns: with one
+  of four nodes' containers removed, vLLM's head answered 200 on `/health` and
+  on `/v1/models` for as long as it was asked, while a completion got no answer
+  (probed 2026-12-26). No endpoint would have told cria.
+- **A cached model has 30 minutes to go green.** Starts of a four-node DGX
+  Spark cluster took 15 to 380 s (some forty starts, 2026-12), and the first
+  after a reboot no longer than the next (3 min 50 s against 3 min 43 s, probed
+  2026-12-26). The margin is for a model's first load on cold compile caches,
+  which once outlasted vLLM's own ten-minute engine timeout and was not timed.
+- **It is never warmed, and publishes no per-slot signal**: green is taken as
+  loaded, validate's proof is a completion as for every backend, and a busy
+  question is answered unverifiable.
+- **The wait for green asks no attribution.** The listener is a process the
+  script started, often another user's and not always on this host: for root's
+  server in a container on the host's network, `lsof` run by the user names no
+  listener at all, and the wait every other engine gets failed a healthy start
+  on exactly that (probed 2026-12-26).
+- **A start over a port that already answers waits for it to go quiet**
+  (user, 2026-12-26). The port check refuses over a holder it can name; another
+  user's listener, as a container's server is, has none, and is most often what
+  a killed script left serving. So before the spawn cria notes whether the port
+  accepts a connection, and when it does, the start spawns the script and
+  returns only once the port has stopped accepting them, within the stop's
+  grace. A port still answering at its end is held by something the script did
+  not remove: the script is ended as a stop ends it, and the start is refused,
+  saying that something cria cannot see holds the port. Every face starts
+  through this one sequence, so no green read after a start is the old
+  server's. Probed 2026-12-26: a start over a killed script's containers read
+  `running` within a second, from the server the new script removed three
+  seconds later. A start over a quiet port is unchanged. Rejected: refusing the
+  start — the script's own cleanup then never runs, and the nodes are cleaned
+  by hand; leaving it to the script — seconds of a green that is not the new
+  server's, which a coordinator waiting for the first green acts on.
+- **The grace of a stop is 60 seconds.** The cluster's script removed its
+  containers on four nodes in 2 s (probed 2026-12-26); the grace is long
+  because what it protects is out of cria's reach. A script still alive after it is
+  killed with its group, and the stop then says so: what the script started may
+  still be running, since containers and other machines are out of a signal's
+  reach. The kill that skips the grace says the same.
+- **Memory and CPU are the script's own**, and say nothing of its server
+  (`docs/BACKLOG.md`).
+- **cria sees this host only**: one process, one cache, one port. Cache
+  presence, the downloading phase and the listener's start condition
+  (`docs/specs/REMOTE.md`) read this host's cache, as for every entry.
+
+Everything else is every entry's: the record, the log, the phases, picks,
+`client`, validate, bench. The record and every answer built from it say
+`script` for the backend. A coordinator that wants to know what really serves
+keeps that fact itself: cria reports what it was asked to run (user,
+2026-12-26). Rejected, with it: keeping the served engine's backend and marking
+the entry as wrapped — it would answer that coordinator's question in cria's
+config.
+
+Rejected: a script with `start`, `stop` and `status` verbs. It makes a stop the
+script's own and asks the server's real owner whether it lives, but every part
+of the lifecycle that holds a spawned process would need a second path beside
+the first — the start, liveness, the stop and the kill, the log, the record,
+validate's displacement — and liveness would be an exec per server per
+observation. Rejected: the script reporting its server's pid — a signal is the
+wrong way to stop a container, and a cluster has no one pid.
+
 ## Foreign servers (settled 2026-08-18)
 
 - Any `llama-server`, `mlx_lm.server`, `vllm` or `splash` process without a matching live
@@ -393,6 +526,14 @@ table: it asks the router, which publishes one row per model it holds
   line and working directory, with an offered kill — the forgotten-terminal
   case. Detection is `ps` with explicit field selectors (`docs/TECH-STACK.md`); a
   busy port is attributed with `lsof`.
+- **Only the processes of the user running cria are scanned** (settled
+  2026-12-26, user). The list is for the forgotten terminal, and the offered
+  kill can end nobody else's process. What prompted it: a script entry's vLLM
+  in a container is root's process in the host's table
+  (`/usr/bin/python3 /usr/local/bin/vllm serve …`, probed 2026-12-26), which
+  the scan's rule matches. Rejected: listing another user's server with its
+  owner and no kill. No screen lists foreign servers yet (`docs/specs/TUI.md`,
+  Open): this is the scan's rule for when one does.
 
 ## `cria status`
 

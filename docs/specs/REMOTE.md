@@ -261,6 +261,7 @@ What this host's config tree declares, and how much of it is ready to serve.
       "host": "0.0.0.0",
       "port": 8080,
       "args": ["--idle-release", "0"],
+      "program": "",
       "client": { "reasoning": true },
       "choices": [
         {
@@ -268,8 +269,8 @@ What this host's config tree declares, and how much of it is ready to serve.
           "default": "high",
           "pick": "xhigh",
           "options": [
-            { "name": "high", "repo": "", "quant": "", "args": ["--effort", "high"], "client": {} },
-            { "name": "xhigh", "repo": "", "quant": "", "args": ["--effort", "xhigh"], "client": {} }
+            { "name": "high", "repo": "", "quant": "", "args": ["--effort", "high"], "program": "", "client": {} },
+            { "name": "xhigh", "repo": "", "quant": "", "args": ["--effort", "xhigh"], "program": "", "client": {} }
           ]
         }
       ],
@@ -287,6 +288,10 @@ What this host's config tree declares, and how much of it is ready to serve.
 - An entry is everything `cria list` says of it and what its file declares:
   `args` and each option's `args` are the file's own tokens, as written.
   `choices` is empty for an entry with none.
+- `program` on the entry and on each option (*added* 2026-12-26) is the path
+  the file wrote, empty when it wrote none (`docs/specs/CONFIG.md`, The program
+  an entry names). The program a running server was launched with is the first
+  word of its `command` in `/v1/status`.
 - A choice's `default` is its first option. `pick` is the option a start that
   names nothing for this choice would take: the pick stored on the host, else
   the default.

@@ -43,13 +43,14 @@ carries the reality.
 
 | key       | type     | rules                                                                    |
 | --------- | -------- | ------------------------------------------------------------------------ |
-| `backend` | string   | required; `"llama"`, `"mlx"`, `"vllm"` or `"splash"`                      |
+| `backend` | string   | required; `"llama"`, `"mlx"`, `"vllm"`, `"splash"` or `"script"`          |
 | `repo`    | string   | required; Hugging Face repo id (`org/name`)                               |
-| `quant`   | string   | llama and splash only (error on mlx and vllm); omitted → the server picks the repo's default |
+| `quant`   | string   | llama and splash only (error on mlx, vllm and script); omitted → the server picks the repo's default |
 | `port`    | integer  | optional when `config.toml` sets `default_port`, required otherwise       |
 | `host`    | string   | optional; bind address, default `0.0.0.0` (via `config.toml` `default_host` if set) |
 | `name`    | string   | optional display name; defaults to the id                                 |
 | `args`    | string[] | optional; the server's own flags, token for token, passed verbatim        |
+| `program` | string   | optional; an absolute path to the program that serves this entry, in place of the backend's own (The program an entry names, below) |
 | `client`  | table    | optional; what a client of this model needs to know, passed through unread (The client table, below) |
 
 **Args are passthrough, not schema** (settled 2026-08-18). cria types only what it
@@ -84,7 +85,7 @@ group with its dashes stripped, derived where the preset is composed.
   repeated flags (`--override-kv`); within one list there is no more specific side
   to prefer, so the list stands as written.
 - cria composes the model-reference, port and host flags itself (`-hf repo[:quant]`
-  for llama, `--model repo` for mlx, `serve --model repo` for vllm,
+  for llama, `--model repo` for mlx and for a script, `serve --model repo` for vllm,
   `serve --model repo[:quant]` for splash, `--port N`,
   `--host A`); `args` restating a cria-owned flag
   (`-hf`, `--model`, `--host`, `--port`, in either the separate-value or
@@ -160,6 +161,7 @@ next to the options, where fit measurements already live.
 | `[[choice.option]]` `quant`  | string   | optional; replaces the entry's `quant`; llama and splash entries only |
 | `[[choice.option]]` `repo`   | string   | optional; replaces the entry's `repo` (an MLX or vLLM quant is its own repo) |
 | `[[choice.option]]` `args`   | string[] | optional; merged over the entry's args when the option is picked |
+| `[[choice.option]]` `program` | string  | optional; replaces the entry's `program`, or the backend's own, when the option is picked |
 | `[[choice.option]]` `client` | table    | optional; laid over the entry's `client` table when the option is picked |
 
 - A choice needs at least one option, and the **first option is the config
@@ -188,7 +190,7 @@ next to the options, where fit measurements already live.
   The comparison is by flag token, values ignored — two options setting one flag
   to the same value still have no winner, and `--ctx-size 8192` collides with
   `--ctx-size=8192`. For the same reason `quant` may be set by only one choice's
-  options, and likewise `repo`. An option restating a cria-owned flag is refused
+  options, and likewise `repo` and `program`. An option restating a cria-owned flag is refused
   exactly as entry `args` are.
 - **Picks are state, not config** (settled 2026-08-22): the current pick per entry per
   choice lives in `~/.local/state/cria/choices.json` — cria-owned, strict-decoded; a
@@ -210,6 +212,50 @@ next to the options, where fit measurements already live.
 - An entry with no choices behaves exactly as today. A running server is never
   confused by choice edits: its record carries the picks it composed and the
   full command line (`docs/specs/SERVE.md`).
+
+## The program an entry names (settled 2026-12-26, user)
+
+A backend's entries are served by one program per host: the one `[tools]` names,
+else the one on `PATH` (`docs/specs/TOOLS.md`). An entry that needs another
+build of that server — a model the host's build cannot load yet, a fork, a build
+to compare against — names it:
+
+```toml
+backend = "llama"
+repo = "org/New-Model-GGUF"
+program = "/Users/x/src/llama.cpp-pr/build/bin/llama-server"
+```
+
+- **The most specific wins**: a picked option's `program`, else the entry's,
+  else `[tools]`, else `PATH`. Nothing is merged: it is one path.
+- **It is the backend's program in another build.** cria composes the same
+  command line under it, flag for flag, and asks its server the same questions.
+  Whether the file is such a program is not checked: one that takes another
+  command line fails at its own start, and the log says so.
+- **An absolute path, as `[tools]` takes.** Anything else is refused at load,
+  naming the key. No `~`, no `PATH` lookup: a name that resolved somewhere
+  unexpected would look like a working entry.
+- **Whether the file can be run is the host's state, not the file's.** A path
+  that names nothing cria can run leaves the entry listed and unstartable, with
+  the reason, as a missing tool does (`docs/specs/TOOLS.md`).
+- **An entry with a `program` starts only on a machine that has that file.**
+  Every other key in an entry describes the model, so the file can be copied to
+  another host and start there. A path to a build is true of one machine: on
+  another host the line is changed or removed. That is accepted. Rejected:
+  giving each build a name in `config.toml` and writing the name in the entry —
+  the entry still would not start on a host with no build under that name, and
+  there would be two files to edit for one path.
+- The router serves every model with its own `llama-server`, so an entry held
+  under a combination that names a program is skipped there
+  (`docs/specs/SERVE.md`, The models under the router).
+- **A script entry has no other program.** `backend = "script"` names no
+  server of the host's, so its `program` is required on the entry — refused at
+  load without one — and is the script that serves it; an option may still
+  replace it. What that script owes cria, and what cria does differently for
+  it, is `docs/specs/SERVE.md`, Script-served entries. A script takes no
+  `quant`: nothing served this way has needed one, and how its API would name
+  a quantized model is not a thing cria can know for a server it has no engine
+  for.
 
 ## The client table (settled 2026-12-22, user)
 
@@ -298,10 +344,10 @@ there rather than repeated in fifteen profiles.
 | `router_args` | string[] | router only; the router process's own flags, verbatim                |
 
 - One file per engine, named after it (`engines/llama.toml`, `engines/mlx.toml`,
-  `engines/vllm.toml`, `engines/splash.toml`, `engines/router.toml`). Both the directory and every file in it are optional: an
+  `engines/vllm.toml`, `engines/splash.toml`, `engines/script.toml`, `engines/router.toml`). Both the directory and every file in it are optional: an
   engine with no file serves entries with what they declare themselves.
 - **An engine is not always a backend an entry may declare** (settled 2026-08-31).
-  `llama`, `mlx`, `vllm` and `splash` run one server per entry, and an entry names one of them in its
+  `llama`, `mlx`, `vllm`, `splash` and `script` run one server per entry, and an entry names one of them in its
   `backend` key. The router runs **one server for the host** that serves the models
   included in it — ordinary entries — so no entry declares it: `backend = "router"`
   is refused, naming the backends that do serve an entry, and `cria new --router`
@@ -391,13 +437,15 @@ there, is `docs/specs/BACKUP.md`'s.
   `config.toml` or `engines/<engine>.toml` fails the load, naming the file and the
   key.
 - `cria docs` output = this schema, a complete commented example entry per backend,
-  an example engine file per **engine** (the router's included), and a `config.toml`
-  example. The examples are the templates agents copy from.
+  an example engine file per **engine** (the router's included), a `config.toml`
+  example, and the contract a script entry's script is written against (added
+  2026-12-26, `docs/specs/SERVE.md`, Script-served entries). The examples are
+  the templates agents copy from.
 - **The engine set and its per-key metadata live in the schema** (settled
   2026-08-31): which engines the tree may configure, which of them a file may
   declare as its backend, which keys each of them takes, the value each key carries
   in that engine's example, and the flag cria composes that engine's models under
-  (`-hf`, `--model` — mlx, vllm and splash share it —, `--models-preset`) — the flag no args list may restate. A key states one example that holds
+  (`-hf`, `--model` — mlx, vllm, splash and script share it —, `--models-preset`) — the flag no args list may restate. A key states one example that holds
   under every backend or one per backend — never one backend's value standing in
   for another's, which would hand an agent a repo the backend it names cannot
   serve. `cria docs` walks that set, so a backend cria serves is a backend the

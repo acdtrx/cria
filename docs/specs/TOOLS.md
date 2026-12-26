@@ -48,6 +48,32 @@ each one's absence disables.
   advisory: gated repos will fail to fetch until the user authenticates, and a
   delete through the shared store leaves those bytes for `hf cache prune`.
 
+## A program an entry names (settled 2026-12-26, user)
+
+An entry, or one of its options, may name the program that serves it
+(`docs/specs/CONFIG.md`, The program an entry names). That program is the
+entry's tool, and the backend's own is not asked about for it:
+
+- **The entry is startable or not by its own program.** A host with no
+  `llama-server` on `PATH` still starts a llama entry that names a usable one,
+  and an entry whose program is gone is unstartable beside entries that start.
+- **Presence is checked wherever the entry is read**: the file exists, is not a
+  directory and is executable — the test a `[tools]` override gets. It costs
+  one `stat`, so the TUI asks it on every tick like the rest of the tree.
+- **What needs an exec is asked at the start, before the spawn.** A llama
+  entry's program is asked the cache question below, and refused on the same
+  three verdicts with the same wording, naming the program. It is not asked
+  when cria opens: the check runs on the TUI's startup path, and one exec per
+  entry that names a program would be paid by every invocation. Until a start
+  asks, such an entry reads as startable.
+- The report and the tools pane are the host's tools and do not list it: it is
+  one entry's, and that entry's detail shows it.
+- The version a launch records (below) is this program's.
+- **A script entry's program is its only tool** (`docs/specs/SERVE.md`,
+  Script-served entries): there is no `[tools]` key for it, no `PATH` lookup,
+  no row in the report and no recipe in the install guide. It is asked
+  `--version` at the launch like every program, and nothing else.
+
 ## The install guide (settled 2026-09-24)
 
 - `docs/BACKENDS.md` holds one recipe per managed tool: what to install and how,

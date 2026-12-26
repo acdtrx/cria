@@ -15,7 +15,10 @@ don't own.
 1. **Manage the tools you already have; never replace them.** The host provides
    `llama-server`, `mlx_lm.server`, `vllm`, `splash` and `hf`; cria orchestrates them. No bundled
    runtimes, no private model registry, no downloader of its own. A missing tool
-   disables its features and is reported — nothing gets installed.
+   disables its features and is reported — nothing gets installed. A script the
+   user wrote is such a tool (amended 2026-12-26): a `script` entry is served by
+   one, for a server cria has no engine for or one that does not run as a
+   process on this host (`docs/specs/SERVE.md`, Script-served entries).
 2. **The Hugging Face cache is the single source of truth** (settled 2026-08-18).
    Every model on disk lives in the HF hub cache, and servers launch **by Hub
    reference** (`-hf org/repo:QUANT` for llama-server, `--model org/repo` for
@@ -71,7 +74,9 @@ don't own.
    on; the remote story is SSH-ing there and running it — or, for a program, asking
    that host's own `cria remote` (amended 2026-12-22, user: switching models
    became a coordinator's job between two benchmark builds). Either way a cria
-   manages its own host and knows of no other. macOS (two Macs) is the
+   manages its own host and knows of no other. A script entry's script may
+   start its server on other machines (amended 2026-12-26): cria still manages
+   the one process it spawned, on its own host, and sees nothing of the rest. macOS (two Macs) is the
    lived-on platform; Linux keeps compiling but earns support only when someone
    actually runs it.
 

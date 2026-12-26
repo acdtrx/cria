@@ -47,7 +47,9 @@ Group entries under headings as themes emerge.
   deciding what fits on dgx from cria's numbers and getting it wrong.
   A Splash server is the same shape on a Mac (noted 2026-12-12): the recorded
   pid is its frontend (~0.4 GiB RSS), the weights are its engine child's, and
-  Metal memory is in neither's RSS.
+  Metal memory is in neither's RSS. A script entry is the far end of it (noted
+  2026-12-26): the recorded pid is the script, and the server may be in
+  containers on other machines.
 - **Splash's busy signal.** Splash's `/status` publishes `active_requests` (and
   request counters), so validate's busy gate could ask a Splash holder instead
   of answering "unverifiable", and the slots view could show it. It is a second
@@ -100,7 +102,9 @@ Group entries under headings as themes emerge.
   a path in argv[1], names a managed program) misses Splash's frontend, which
   runs as `python3 -m server.server`, and matches its engine child, whose
   program is `splash` — the child of a server cria may itself hold a record
-  for. (noted 2026-12-12.) Revisit trigger: building the foreign-server
+  for. (noted 2026-12-12.) A script entry's server is the same case when the
+  script runs it as the same user: a child of the recorded pid, matched as
+  foreign. (noted 2026-12-26.) Revisit trigger: building the foreign-server
   surfacing (`docs/specs/TUI.md`, Open).
 - **Does llama-server with MTP stream several tokens per chunk?** The bench now
   counts tokens from `usage` (fixed 2026-09-24 for vLLM), so llama's numbers are
