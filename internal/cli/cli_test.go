@@ -383,7 +383,6 @@ func newTestApp(tree *config.Tree, fake *fakeServers) (*app, *bytes.Buffer, *byt
 		interrupts:       func() (func() bool, func()) { return uninterrupted, func() {} }, // nobody hits Ctrl-C in a test unless it says so
 		stateRoot:        func() (string, error) { return "", errors.New("this test gave no state root") },
 		signalled:        func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) },
-		launchd:          func() error { return nil }, // a Mac, whatever runs the suite
 		executable:       func() (string, error) { return "/Users/u/.local/bin/cria", nil },
 		poll:             time.Millisecond,
 		startWindow:      testStartWindow,

@@ -194,9 +194,8 @@ type app struct {
 	stateRoot func() (string, error)
 	signalled func() (context.Context, context.CancelFunc)
 
-	// What `cria remote launchd` asks of the host: whether it has a launchd, and
-	// which file this binary is (remotelaunchd.go).
-	launchd    func() error
+	// Which file this binary is, for what keeps the listener running
+	// (remotekeeper.go).
 	executable func() (string, error)
 
 	// The --wait windows, held rather than read from the constants and the
@@ -239,7 +238,6 @@ func newApp(tui func() error) *app {
 		interrupts:       watchInterrupt,
 		stateRoot:        serve.Root,
 		signalled:        watchSignals,
-		launchd:          launchdHere,
 		executable:       selfupdate.ExecutablePath,
 		poll:             waitPoll,
 		startWindow:      engine.Engine.StartWithin,

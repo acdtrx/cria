@@ -2,11 +2,9 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"cria/internal/remote"
 )
@@ -94,59 +92,27 @@ Uninstall; the model servers it started stay up:
   rm ~/Library/LaunchAgents/local.cria-remote.plist
 `
 
-// agentEnvironment is what the agent carries of the shell that printed it:
-// launchd gives an agent a bare environment, in which neither Homebrew's programs
-// nor a moved cache would be found.
-var agentEnvironment = []string{"PATH", "HF_HOME", "HF_HUB_CACHE", "XDG_CACHE_HOME"}
-
 // remoteLaunchd runs `cria remote launchd`: the agent to stdout, so a redirect
 // yields a clean file, and the steps to stderr.
 func (a *app) remoteLaunchd() int {
-	if err := a.launchd(); err != nil {
-		return a.fail("remote launchd: %v", err)
+	if a.platform != "darwin" {
+		return a.fail("remote launchd: launchd is macOS's; this host runs %s", a.platform)
 	}
-	program, err := a.executable()
-	if err != nil {
-		return a.fail("remote launchd: cannot tell which binary this is: %v", err)
-	}
-	home, err := os.UserHomeDir()
+	setup, err := a.listenerSetup()
 	if err != nil {
 		return a.fail("remote launchd: %v", err)
 	}
-	root, err := a.stateRoot()
-	if err != nil {
+	if err := setup.check("a plist", unwritableInPlist); err != nil {
 		return a.fail("remote launchd: %v", err)
 	}
-	output := remote.OutputPath(root)
 
-	written := []struct{ name, value string }{
-		{"this binary's path", program}, {"the home directory", home}, {"the output file's path", output},
-	}
 	var environment strings.Builder
-	for _, name := range agentEnvironment {
-		value := os.Getenv(name)
-		if value == "" {
-			continue
-		}
-		// The agent's working directory is the home, so a folder named relative to
-		// this one would be another there. PATH is a list, and stays as it is.
-		if name != "PATH" {
-			if value, err = filepath.Abs(value); err != nil {
-				return a.fail("remote launchd: cannot resolve %s: %v", name, err)
-			}
-		}
-		written = append(written, struct{ name, value string }{name, value})
-		fmt.Fprintf(&environment, "    <key>%s</key>\n    <string>%s</string>\n", name, plistText(value))
+	for _, variable := range setup.environment {
+		fmt.Fprintf(&environment, "    <key>%s</key>\n    <string>%s</string>\n", variable.name, plistText(variable.value))
 	}
-	for _, held := range written {
-		if !utf8.ValidString(held.value) || strings.ContainsFunc(held.value, unwritable) {
-			return a.fail("remote launchd: %s holds a character a plist cannot carry: %q", held.name, held.value)
-		}
-	}
-
-	a.printf(remoteAgentPlist, plistText(program), environment.String(), plistText(home), plistText(output),
+	a.printf(remoteAgentPlist, plistText(setup.program), environment.String(), plistText(setup.home), plistText(setup.output),
 		int(remote.FinishWithin/time.Second))
-	fmt.Fprintf(a.err, remoteAgentHelp, program, filepath.Dir(output), output)
+	fmt.Fprintf(a.err, remoteAgentHelp, setup.program, filepath.Dir(setup.output), setup.output)
 	return exitOK
 }
 
@@ -155,7 +121,7 @@ func plistText(value string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(value)
 }
 
-// unwritable reports a character XML has no spelling for, escaped or not.
-func unwritable(r rune) bool {
+// unwritableInPlist reports a character XML has no spelling for, escaped or not.
+func unwritableInPlist(r rune) bool {
 	return r < ' ' && r != '\n' && r != '\t' || r == '\uFFFE' || r == '\uFFFF'
 }

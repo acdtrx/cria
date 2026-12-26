@@ -237,10 +237,15 @@ func TestRemoteLaunchdSaysTheStepsOnStderr(t *testing.T) {
 // Off macOS there is no launchd: the refusal names the platform and prints no
 // file.
 func TestRemoteLaunchdRefusesOffMacOS(t *testing.T) {
-	app, out, errOut := newTestApp(testTree(), &fakeServers{})
-	app.launchd = func() error { return errors.New("launchd is macOS's; this host runs linux") }
-	if code := app.run([]string{"remote", "launchd"}, "9.9.9-test"); code != exitFailure || out.Len() != 0 || !strings.Contains(errOut.String(), "this host runs linux") {
-		t.Errorf("it exited %d, printing %q and %q, want 1 and the platform", code, out, errOut)
+	for platform, want := range map[string]string{
+		"linux":   "cria remote launchd: launchd is macOS's; this host runs linux\n",
+		"freebsd": "cria remote launchd: launchd is macOS's; this host runs freebsd\n",
+	} {
+		app, out, errOut := newTestApp(testTree(), &fakeServers{})
+		app.platform = platform
+		if code := app.run([]string{"remote", "launchd"}, "9.9.9-test"); code != exitFailure || out.Len() != 0 || errOut.String() != want {
+			t.Errorf("on %s it exited %d, printing %q and %q, want 1 and %q", platform, code, out, errOut, want)
+		}
 	}
 }
 
@@ -306,14 +311,5 @@ func TestRemoteLaunchdOverTheRealHost(t *testing.T) {
 	}
 	if want := filepath.Join(home, ".local", "state", "cria", "remote", "remote.log"); agent["StandardOutPath"] != want {
 		t.Errorf("the agent writes to %q, want %q", agent["StandardOutPath"], want)
-	}
-}
-
-// On a Mac a check that always passes behaves as the real one does, so what the
-// real app holds is compared with it outright.
-func TestTheRealAppAsksTheRealPlatform(t *testing.T) {
-	held := reflect.ValueOf(newApp(nil).launchd).Pointer()
-	if held != reflect.ValueOf(launchdHere).Pointer() {
-		t.Error("the real app does not ask launchdHere whether this host has a launchd")
 	}
 }
