@@ -396,6 +396,16 @@ func (a *app) routerInclude(args []string) int {
 	if line := picksLine(selection); line != "" {
 		a.printf("  held under %s\n", line)
 	}
+	launch, err := config.Resolve(entry, selection)
+	if err != nil {
+		return a.fail("router include %s: %v", id, err)
+	}
+	// The inclusion stands whatever this combination runs: it is asked for by id,
+	// and the entry's file or its picks may change before the router starts again.
+	if err := engine.RouterCarries(launch); err != nil {
+		a.note("the router skips %s as it is now: %v", id, err)
+		return exitOK
+	}
 	a.printf("  clients address it as %q; the router composes its preset at every start, so restart it to serve this change\n", id)
 	return exitOK
 }

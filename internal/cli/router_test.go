@@ -331,6 +331,29 @@ func TestRouterIncludeHoldsAnEntryUnderThePicksItNames(t *testing.T) {
 	}
 }
 
+// An entry that names its own program is held like any other and skipped when the
+// preset is composed, so the include says which of the two happened.
+func TestRouterIncludeNotesAnEntryThatNamesItsProgram(t *testing.T) {
+	tree := routerTree()
+	tree.Entries = append(tree.Entries, namingProgram("qwen-pr", "/src/llama.cpp-pr/build/bin/llama-server"))
+	app, out, errOut, stored := routerApp(tree, &fakeServers{}, picks.Router{})
+
+	if code := app.run([]string{"router", "include", "qwen-pr"}, "test"); code != exitOK {
+		t.Fatalf("including an entry with a program exited %d, want %d (stderr: %s)", code, exitOK, errOut)
+	}
+	if !stored.Holds("qwen-pr") {
+		t.Errorf("the router holds %v, want the entry that was included", stored.IDs())
+	}
+	for _, want := range []string{"note: the router skips qwen-pr", "a program of its own (/src/llama.cpp-pr/build/bin/llama-server)"} {
+		if !strings.Contains(errOut.String(), want) {
+			t.Errorf("the include noted\n%s\nwant it to say %q", errOut, want)
+		}
+	}
+	if strings.Contains(out.String(), "clients address it as") {
+		t.Errorf("the include printed\n%s\nwant no address for a model the router skips", out)
+	}
+}
+
 // Only the entries the router's own program serves can be included, and the
 // refusal names why rather than saying "no".
 func TestRouterIncludeRefusesAnEntryTheRouterCannotServe(t *testing.T) {

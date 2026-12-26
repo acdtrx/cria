@@ -284,6 +284,15 @@ func TestValidateRefusesWithoutTouchingTheMachine(t *testing.T) {
 	elsewhere := testRecord()
 	elsewhere.Port = 9999
 
+	// A target whose program is gone or too old, and a holder whose program is gone.
+	const gone = "/nowhere/llama-server"
+	targetGone := testTree()
+	targetGone.Entries[0].Program = gone
+	targetOld := testTree()
+	targetOld.Entries[0].Program = printing(t, "version: 7000 (0f1e2d3c4)")
+	holderGone := testTree()
+	holderGone.Entries = append(holderGone.Entries, namingProgram("gemma", gone))
+
 	cases := []struct {
 		name string
 		tree *config.Tree
@@ -319,6 +328,27 @@ func TestValidateRefusesWithoutTouchingTheMachine(t *testing.T) {
 				}
 			},
 			want: []string{"llama-server is missing", "install llama.cpp"},
+		},
+		{
+			name: "the target's program is not there",
+			tree: targetGone,
+			args: []string{"qwen"},
+			fake: greenTarget(heldServer("gemma", nil)),
+			want: []string{gone + " is missing", "no such file", "correct `program` in " + targetGone.Entries[0].Path},
+		},
+		{
+			name: "the target's program is a build cria may not use",
+			tree: targetOld,
+			args: []string{"qwen"},
+			fake: greenTarget(heldServer("gemma", nil)),
+			want: []string{targetOld.Entries[0].Program + " is outdated", "upgrade llama.cpp to build 8498"},
+		},
+		{
+			name: "the program the holder's restore needs is not there",
+			tree: holderGone,
+			args: []string{"qwen"},
+			fake: greenTarget(heldServer("gemma", nil)),
+			want: []string{"gemma holds port 8080", "could not put it back", gone + " is missing"},
 		},
 		{
 			name: "the port is held by a process cria did not start",

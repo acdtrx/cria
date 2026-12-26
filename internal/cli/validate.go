@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"cria/internal/config"
-	"cria/internal/engine"
 	"cria/internal/serve"
 	"cria/internal/tools"
 )
@@ -83,7 +82,8 @@ func (a *app) validate(args []string) int {
 	// Resolution ahead of every gate, as a start does it (docs/specs/SERVE.md,
 	// Start 1): a pick that names nothing must be answered with the valid names,
 	// never with a stopped server behind it.
-	if _, err := config.Resolve(entry, selection); err != nil {
+	launch, err := config.Resolve(entry, selection)
+	if err != nil {
 		return a.failWith(exitRefused, "validate %s: %v", id, err)
 	}
 
@@ -91,12 +91,8 @@ func (a *app) validate(args []string) int {
 	if err != nil {
 		return a.failWith(exitRefused, "validate %s: %v", id, err)
 	}
-	served, err := engine.For(entry.Backend)
-	if err != nil {
-		return a.failWith(exitRefused, "validate %s: %v", id, err)
-	}
 	report := a.tools(tree.Settings)
-	if _, err := engine.LaunchTool(served, report); err != nil {
+	if err := serve.CheckTool(entry, launch, report); err != nil {
 		return a.failWith(exitRefused, "validate %s: %v", id, err)
 	}
 
@@ -104,7 +100,7 @@ func (a *app) validate(args []string) int {
 	if err != nil {
 		return a.failWith(exitRefused, "validate %s: %v", id, err)
 	}
-	if refusal := a.displacementRefusal(manager, entry, displaced, ignoreBusy); refusal != "" {
+	if refusal := a.displacementRefusal(manager, tree, entry, report, displaced, ignoreBusy); refusal != "" {
 		return a.failWith(exitRefused, "validate %s: %s", id, refusal)
 	}
 	return a.swap(manager, tree, entry, selection, report, displaced)
@@ -116,11 +112,11 @@ func (a *app) validate(args []string) int {
 // judgement: what cria could not check about the server it is about to stop.
 //
 // ignoreBusy is the operator's word that a generation cut off mid-answer is
-// acceptable, and it lifts that one gate. The other two refusals stand under it,
-// because neither is about anybody's patience: a process cria did not start has
-// no record to put it back from, and a target already serving elsewhere would be
-// orphaned by its own second start.
-func (a *app) displacementRefusal(manager servers, entry config.Entry, displaced serve.Displacement, ignoreBusy bool) string {
+// acceptable, and it lifts that one gate. The other refusals stand under it,
+// because none is about anybody's patience: a process cria did not start has no
+// record to put it back from, a target already serving elsewhere would be orphaned
+// by its own second start, and a holder whose program is gone could not come back.
+func (a *app) displacementRefusal(manager servers, tree *config.Tree, entry config.Entry, report tools.Report, displaced serve.Displacement, ignoreBusy bool) string {
 	if len(displaced.Foreign) > 0 {
 		return foreignRefusal(entry, displaced.Foreign)
 	}
@@ -145,11 +141,25 @@ func (a *app) displacementRefusal(manager servers, entry config.Entry, displaced
 	if displaced.Holder == nil {
 		return ""
 	}
+	if err := unreturnable(tree, *displaced.Holder, report); err != nil {
+		return fmt.Sprintf("%s holds port %d, and cria could not put it back afterwards: %v", displaced.Holder.EntryID, displaced.Port, err)
+	}
 	refusal, warning := a.busyGate(manager, *displaced.Holder, ignoreBusy)
 	if warning != "" {
 		a.note("%s", warning)
 	}
 	return refusal
+}
+
+// unreturnable is why the program a holder's restore needs is not there, or nil
+// when it is. A record the tree can no longer replay is not judged here: the swap
+// goes ahead over it, and its restore reports it.
+func unreturnable(tree *config.Tree, holder serve.Record, report tools.Report) error {
+	entry, selection, err := serve.Replay(tree, holder)
+	if err != nil {
+		return nil
+	}
+	return serve.Startable(entry, selection, func() tools.Report { return report })
 }
 
 // busyGate is what the port holder's own work says about stopping it right now:
