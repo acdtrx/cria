@@ -553,7 +553,13 @@ func (m model) composedCommand(entry config.Entry, selection config.Selection) (
 	if err != nil {
 		return err.Error(), true
 	}
-	command, err := serve.ComposedCommand(entry, launch, m.report, func(path string) error { return m.programs[path] })
+	// A path no read has looked at is not one cria can run: saying nothing about
+	// it here would show a command line for a file nobody has checked.
+	unrunnable, looked := m.programs[launch.Program]
+	if launch.Program != "" && !looked {
+		return fmt.Sprintf("cria has not looked at %s, so it cannot say whether this entry starts", launch.Program), true
+	}
+	command, err := serve.ComposedCommand(entry, launch, m.report, func(string) error { return unrunnable })
 	if err != nil {
 		return err.Error(), true
 	}

@@ -39,8 +39,9 @@ func TestDetailShowsWhyAnEntrysProgramCannotRun(t *testing.T) {
 	frame, world, program := programFrame(t, &fakeServers{})
 	qwen, gemma := world.tree.Entries[2], world.tree.Entries[0]
 
-	if list := plain(frame.View().Content); !strings.Contains(list, qwen.Name) {
-		t.Errorf("the entry is not listed:\n%s", list)
+	rows := list(frame, 10)
+	if !slices.ContainsFunc(rows, func(row string) bool { return strings.Contains(row, " "+qwen.ID+" ") && strings.Contains(row, qwen.Repo) }) {
+		t.Errorf("the list draws %q, want a row for %s", rows, qwen.ID)
 	}
 	shown, refused := frame.composedCommand(qwen, nil)
 	if !refused || !strings.Contains(shown, program+" is missing") || !strings.Contains(shown, "no such file") {
@@ -61,6 +62,24 @@ func TestDetailShowsWhyAnEntrysProgramCannotRun(t *testing.T) {
 	frame = load(t, frame)
 	if shown, refused := frame.composedCommand(qwen, nil); refused || !strings.HasPrefix(shown, program+" -hf ") {
 		t.Errorf("with the program built the pane shows %q, want its command line", shown)
+	}
+}
+
+// A path no read of the tree has looked at is said to be that: neither a command
+// line, which would claim the file runs, nor a reason it does not.
+func TestDetailSaysWhenNobodyHasLookedAtAProgram(t *testing.T) {
+	frame, world := serveFrame(t)
+	entry := world.tree.Entries[2]
+	entry.Program = filepath.Join(t.TempDir(), "llama-server")
+	built(t, entry.Program)
+
+	shown, refused := frame.composedCommand(entry, nil)
+
+	if !refused || !strings.Contains(shown, "has not looked at "+entry.Program) {
+		t.Errorf("the pane shows %q, want it to say nobody has looked at the program", shown)
+	}
+	if strings.Contains(shown, "-hf") || strings.Contains(shown, "missing") {
+		t.Errorf("the pane shows %q, want no verdict on a file nobody has looked at", shown)
 	}
 }
 
