@@ -447,6 +447,38 @@ func TestRouterModelsListsWhatTheRouterWouldServe(t *testing.T) {
 	}
 }
 
+// An included entry that names its program is on that listing with the reason the
+// real composition gives, not only on the include that added it.
+func TestRouterModelsPrintsWhyAnEntryWithItsOwnProgramIsSkipped(t *testing.T) {
+	entry := namingProgram("qwen-pr", "/src/llama.cpp-pr/build/bin/llama-server")
+	tree := routerTree()
+	tree.Entries = append(tree.Entries, entry)
+	held := picks.Router{}
+	held.Include("qwen", nil)
+	held.Include(entry.ID, nil)
+	state := t.TempDir()
+	if err := picks.SaveRouter(serve.RouterStateDir(state), held); err != nil {
+		t.Fatalf("writing the models the router holds: %v", err)
+	}
+	models, err := serve.New(state, procs.System{}).RouterModels(tree)
+	if err != nil {
+		t.Fatalf("composing what the router serves: %v", err)
+	}
+	app, out, _, _ := routerApp(tree, &fakeServers{routerModels: models}, held)
+
+	if code := app.run([]string{"router", "models"}, "test"); code != exitOK {
+		t.Fatalf("`cria router models` exited %d, want %d", code, exitOK)
+	}
+	for _, want := range []string{
+		"qwen  unsloth/Qwen3-30B-A3B-GGUF:UD-Q4_K_XL",
+		"qwen-pr  skipped: it names a program of its own (" + entry.Program + ")",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the listing printed\n%s\nwant the line %q", out, want)
+		}
+	}
+}
+
 // A router holding nothing says so, and points at the verb that changes it.
 func TestRouterModelsSaysWhenTheRouterHoldsNothing(t *testing.T) {
 	app, out, _, _ := routerApp(routerTree(), &fakeServers{}, picks.Router{})
