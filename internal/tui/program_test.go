@@ -26,7 +26,13 @@ func programFrame(t *testing.T, fake *fakeServers) (model, *testHost, string) {
 // built puts a program at a path that prints a build cria may use.
 func built(t *testing.T, path string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte("#!/bin/sh\necho 'version: 9000 (8c7957ca3)'\n"), 0o755); err != nil {
+	builtPrinting(t, path, "version: 9000 (8c7957ca3)")
+}
+
+// builtPrinting puts a program at a path that prints one line whatever it is asked.
+func builtPrinting(t *testing.T, path, line string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho '"+line+"'\n"), 0o755); err != nil {
 		t.Fatalf("cannot write %s: %v", path, err)
 	}
 }
@@ -115,19 +121,29 @@ func TestDetailComposesANamedProgramWithoutTheHostsTool(t *testing.T) {
 }
 
 // A restart stops nothing it could not start again: the program the entry names,
-// or the host's own, is looked for before the running server is touched.
-func TestRestartRefusesBeforeTheStopWhenTheProgramIsGone(t *testing.T) {
+// or the host's own, is checked before the running server is touched.
+func TestRestartRefusesBeforeTheStopWhenTheProgramMayNotBeUsed(t *testing.T) {
 	live := serve.StatusListing{Servers: []serve.Status{liveStatus(serve.PhaseRunning)}}
 
 	for name, test := range map[string]struct {
 		frame func(*testing.T, *fakeServers) model
 		want  string
 	}{
-		"the entry's own": {func(t *testing.T, fake *fakeServers) model {
+		"the entry's own is gone": {func(t *testing.T, fake *fakeServers) model {
 			frame, _, _ := programFrame(t, fake)
 			return frame
 		}, "no such file"},
-		"the host's": {func(t *testing.T, fake *fakeServers) model {
+		"the entry's own is too old": {func(t *testing.T, fake *fakeServers) model {
+			frame, _, program := programFrame(t, fake)
+			builtPrinting(t, program, "version: 7000 (0f1e2d3c4)")
+			return frame
+		}, "upgrade llama.cpp to build 8498"},
+		"the entry's own has no build cria can read": {func(t *testing.T, fake *fakeServers) model {
+			frame, _, program := programFrame(t, fake)
+			builtPrinting(t, program, "a server")
+			return frame
+		}, "reported no build number"},
+		"the host's is missing": {func(t *testing.T, fake *fakeServers) model {
 			frame, world, _ := startFrame(t, fake)
 			world.report.LlamaServer = missingLlamaServer()
 			return frame

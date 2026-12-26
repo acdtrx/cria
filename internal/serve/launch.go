@@ -142,21 +142,16 @@ func CheckTool(entry config.Entry, launch config.Launch, report tools.Report) er
 	return nil
 }
 
-// Startable answers whether the program a launch to come needs is there, for a
-// caller about to stop a server it means to start again: what could not come back
-// must not be stopped (docs/specs/TOOLS.md, A program an entry names). It runs
-// nothing of the entry's; a build cria would refuse is the start's to find.
+// Startable answers whether the program a launch to come needs is one cria may use,
+// for a caller about to stop a server it means to start again: what could not come
+// back must not be stopped (docs/specs/TOOLS.md, A program an entry names). It is a
+// start's own tool step, the run of the entry's program included.
 func Startable(entry config.Entry, selection config.Selection, check func() tools.Report) error {
 	launch, err := config.Resolve(entry, selection)
 	if err != nil {
 		return err
 	}
-	served, err := engine.For(entry.Backend)
-	if err != nil {
-		return err
-	}
-	_, err = engine.EntryTool(served, launch, entry.Path, hostTools(launch, check), tools.Runnable)
-	return err
+	return CheckTool(entry, launch, hostTools(launch, check))
 }
 
 // refuseIfHeld refuses a start whose port is somebody's. A port the entry itself

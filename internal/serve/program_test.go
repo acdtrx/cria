@@ -2,7 +2,6 @@ package serve
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -148,26 +147,26 @@ func TestAStartRefusesAProgramItMayNotUse(t *testing.T) {
 	}
 }
 
-// What a stop may cost is asked without running the program: only whether the
-// one the next launch needs is there, its own or the host's.
-func TestStartableAsksOnlyWhetherTheProgramIsThere(t *testing.T) {
-	asked := filepath.Join(t.TempDir(), "asked")
-	entry := naming(t, llamaEntry(), oldVersion)
-	program(t, entry.Program, "touch "+asked)
-
-	if err := Startable(entry, nil, noCheck(t)); err != nil {
-		t.Errorf("an entry whose program is there reads as unstartable: %v", err)
-	}
-	if _, err := os.Stat(asked); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the program was run (%v), want it looked at alone", err)
+// Before a stop, the next launch's program is held to the start's own check, its
+// build included: anything less would stop a server and then refuse to start it.
+func TestStartableHoldsTheProgramToTheStartsOwnCheck(t *testing.T) {
+	if err := Startable(naming(t, llamaEntry(), fitVersion), nil, noCheck(t)); err != nil {
+		t.Errorf("an entry whose program is fit reads as unstartable: %v", err)
 	}
 
-	if err := os.Remove(entry.Program); err != nil {
-		t.Fatal(err)
+	gone := llamaEntry()
+	gone.Program = filepath.Join(t.TempDir(), "gone")
+	for status, entry := range map[tools.Status]config.Entry{
+		tools.StatusMissing:    gone,
+		tools.StatusOutdated:   naming(t, llamaEntry(), oldVersion),
+		tools.StatusUnverified: naming(t, llamaEntry(), "a server"),
+	} {
+		var refused *engine.ToolError
+		if err := Startable(entry, nil, noCheck(t)); !errors.As(err, &refused) || refused.Tool.Status != status {
+			t.Errorf("an entry whose program is %s answered %v, want it refused over that", status, err)
+		}
 	}
-	if err := Startable(entry, nil, noCheck(t)); !errors.As(err, new(*engine.ToolError)) {
-		t.Errorf("an entry whose program is gone answered %v, want it refused", err)
-	}
+
 	if err := Startable(llamaEntry(), nil, func() tools.Report {
 		return tools.Report{LlamaServer: tools.Tool{Name: tools.LlamaServer, Status: tools.StatusMissing}}
 	}); !errors.As(err, new(*engine.ToolError)) {

@@ -432,9 +432,10 @@ func (m model) dismissRecord(record serve.Record) (tea.Model, tea.Cmd) {
 // again — the one-keypress swap-back after a stop. Both legs are one action, so
 // the box says "restarting" until the second one lands.
 //
-// The program the second leg needs is looked for ahead of the first: a server
-// whose build has been deleted keeps running rather than being stopped for a
-// start that cannot be (docs/specs/TOOLS.md). Both legs read one tool check.
+// The program the second leg needs is checked ahead of the first: a server whose
+// build has been deleted, or rebuilt to one cria refuses, keeps running rather than
+// being stopped for a start that cannot be (docs/specs/TOOLS.md). Both legs read
+// one check of the host's tools.
 func (m model) restartServer(record serve.Record) (tea.Model, tea.Cmd) {
 	entry, selection, err := m.replayOf(record)
 	if err != nil {
