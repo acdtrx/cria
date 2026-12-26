@@ -29,7 +29,7 @@ import (
 type driven struct {
 	Servers
 	start func(config.Entry, config.Selection) (serve.Record, error)
-	stop  func(serve.Record) error
+	stop  func(serve.Record) (bool, error)
 
 	started, stopped atomic.Int32
 }
@@ -47,7 +47,7 @@ func (d *driven) Stop(record serve.Record) (bool, error) {
 	if d.stop == nil {
 		return d.Servers.Stop(record)
 	}
-	return false, d.stop(record)
+	return d.stop(record)
 }
 
 // launched is a start that worked, without a process.
@@ -92,7 +92,7 @@ func startable(t *testing.T) (*testHost, *driven) {
 	h.Tools = func(config.Settings) tools.Report {
 		return tools.Report{LlamaServer: tools.Tool{Name: tools.LlamaServer, Status: tools.StatusFound, Path: "/opt/llama-server"}}
 	}
-	servers := &driven{Servers: h.Servers, start: launched, stop: func(serve.Record) error { return nil }}
+	servers := &driven{Servers: h.Servers, start: launched, stop: func(serve.Record) (bool, error) { return false, nil }}
 	h.Servers = servers
 	return h, servers
 }
@@ -175,8 +175,8 @@ func TestAStartSpawnsTheEntryAndAStopEndsIt(t *testing.T) {
 	}
 
 	status, answered = h.post("/v1/stop", `{"id": "qwen"}`)
-	if status != http.StatusOK || !reflect.DeepEqual(answered, map[string]any{"entry": "qwen"}) {
-		t.Errorf("the stop answered %d %v, want the entry", status, answered)
+	if status != http.StatusOK || !reflect.DeepEqual(answered, map[string]any{"entry": "qwen", "killed": false}) {
+		t.Errorf("the stop answered %d %v, want the entry, not killed", status, answered)
 	}
 	if _, found, err := (procs.System{}).Identify(int(listed[0]["pid"].(float64))); err != nil || found {
 		t.Errorf("the process is still there (found %v, %v) once the stop has answered", found, err)
@@ -402,6 +402,61 @@ func TestAStartTheLifecycleTurnsDown(t *testing.T) {
 	})
 }
 
+// scriptModel is a script entry served by the program at path.
+func (h *testHost) scriptModel(repo string) {
+	h.t.Helper()
+	program := h.write(h.t.TempDir(), "serve-cluster", "#!/bin/sh\necho fake 1.0\n")
+	if err := os.Chmod(program, 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+	h.write(h.config, "models/cluster.toml", fmt.Sprintf("backend = \"script\"\nprogram = %q\nrepo = %q\nport = 8080\n", program, repo))
+}
+
+// A script entry starts from here like any other, and like any other only when its
+// model is whole in this host's cache.
+func TestAScriptEntrysModelHasToBeCached(t *testing.T) {
+	h, lifecycle := startable(t)
+	h.scriptModel("org/Cluster-FP8")
+
+	status, answered := h.post("/v1/start", `{"id":"cluster"}`)
+	if status != http.StatusConflict || answered["error"] != "not_cached" || !strings.Contains(answered["detail"].(string), "org/Cluster-FP8") {
+		t.Errorf("with nothing cached it answered %d %v, want not_cached naming the model", status, answered)
+	}
+	if lifecycle.started.Load() != 0 {
+		t.Error("a start was begun whose model is not there")
+	}
+
+	h.cached("org/Cluster-FP8", "model.safetensors", modelBlob, "the weights")
+	if status, answered = h.post("/v1/start", `{"id":"cluster"}`); status != http.StatusOK || answered["entry"] != "cluster" {
+		t.Errorf("with the model whole it answered %d %v, want the start", status, answered)
+	}
+}
+
+// killed is the stop's own answer, and a stop that killed and still failed says what
+// the kill may have left.
+func TestAStopSaysWhetherItKilled(t *testing.T) {
+	for _, killed := range []bool{true, false} {
+		h, lifecycle := startable(t)
+		h.record(func(r *serve.Record) { r.EntryID, r.Backend, r.Quant = "cluster", config.BackendScript, "" })
+		lifecycle.stop = func(serve.Record) (bool, error) { return killed, nil }
+
+		status, answered := h.post("/v1/stop", `{"id":"cluster"}`)
+
+		if want := map[string]any{"entry": "cluster", "killed": killed}; status != http.StatusOK || !reflect.DeepEqual(answered, want) {
+			t.Errorf("answered %d %v, want %v", status, answered, want)
+		}
+	}
+
+	h, lifecycle := startable(t)
+	h.record(func(r *serve.Record) { r.EntryID, r.Backend, r.Quant = "cluster", config.BackendScript, "" })
+	lifecycle.stop = func(serve.Record) (bool, error) { return true, errors.New("pid 4242 is still running") }
+	status, answered := h.post("/v1/stop", `{"id":"cluster"}`)
+	detail, _ := answered["detail"].(string)
+	if status != http.StatusInternalServerError || !strings.Contains(detail, "pid 4242") || !strings.Contains(detail, "may still be running") {
+		t.Errorf("a stop that failed after its kill answered %d %v, want both said", status, answered)
+	}
+}
+
 // A stop acts on the entry's live server and on nothing else, and never reads
 // the tree.
 func TestAStopActsOnALiveServerAlone(t *testing.T) {
@@ -433,7 +488,9 @@ func TestAStopActsOnALiveServerAlone(t *testing.T) {
 		}, status: 409, code: "refused", detail: "servers/qwen.json"},
 		{name: "a server that survives", body: `{"id":"qwen"}`, host: func(h *testHost, d *driven) {
 			h.record(nil)
-			d.stop = func(serve.Record) error { return errors.New("qwen did not exit: pid 4242 is still running") }
+			d.stop = func(serve.Record) (bool, error) {
+				return true, errors.New("qwen did not exit: pid 4242 is still running")
+			}
 		}, status: 500, code: "internal", detail: "pid 4242", stopped: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -527,12 +584,12 @@ func TestAStartWaitsForTheStopInHand(t *testing.T) {
 			overlapped.Add(1)
 		}
 	}
-	lifecycle.stop = func(serve.Record) error {
+	lifecycle.stop = func(serve.Record) (bool, error) {
 		enter()
 		defer inHand.Add(-1)
 		close(stopping)
 		<-release
-		return nil
+		return false, nil
 	}
 	lifecycle.start = func(entry config.Entry, selection config.Selection) (serve.Record, error) {
 		enter()
@@ -599,10 +656,10 @@ func blocked(t *testing.T) (h *testHost, lifecycle *driven, stopping, release ch
 	h, lifecycle = startable(t)
 	h.record(func(r *serve.Record) { r.EntryID, r.PID = "gemma", 4343 })
 	stopping, release = make(chan struct{}), make(chan struct{})
-	lifecycle.stop = func(serve.Record) error {
+	lifecycle.stop = func(serve.Record) (bool, error) {
 		close(stopping)
 		<-release
-		return nil
+		return false, nil
 	}
 	return h, lifecycle, stopping, release
 }

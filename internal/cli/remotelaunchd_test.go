@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"cria/internal/remote"
 )
 
 // The paths the agent is made of hold what XML has to escape, and the shell holds
@@ -171,7 +169,7 @@ func TestRemoteLaunchdPrintsTheAgent(t *testing.T) {
 				"StandardErrorPath":    agentOutput,
 				"RunAtLoad":            true,
 				"KeepAlive":            true,
-				"ExitTimeOut":          int(remote.FinishWithin.Seconds()),
+				"ExitTimeOut":          240, // four minutes, in seconds
 				"ProcessType":          "Interactive",
 			}
 			if got := plistOf(t, plist); !reflect.DeepEqual(got, want) {

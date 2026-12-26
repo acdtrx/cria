@@ -53,10 +53,11 @@ const (
 	headerLimit = 16 << 10
 
 	// FinishWithin is how long the requests in hand are given once the listener
-	// was told to stop. Everything behind one is bounded well under it, a client
-	// that has stopped reading included. Whoever stops the listener has to wait as
-	// long before killing it.
-	FinishWithin = 2 * time.Minute
+	// was told to stop. Everything behind one is bounded under it, a client that has
+	// stopped reading included; the longest is a script entry's start that waits a
+	// stop's grace for its port and then as long for the script to end. Whoever stops
+	// the listener has to wait as long before killing it.
+	FinishWithin = 4 * time.Minute
 )
 
 // Servers is the part of the lifecycle the listener reads and drives.

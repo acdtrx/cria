@@ -45,7 +45,8 @@ type startedDocument struct {
 }
 
 type stoppedDocument struct {
-	Entry string `json:"entry"`
+	Entry  string `json:"entry"`
+	Killed bool   `json:"killed"` // it outlasted the stop's grace
 }
 
 // changing is an endpoint that changes what this host runs: its body read, its
@@ -310,10 +311,11 @@ func (l *listener) stop(asked *change) (any, error) {
 		if server.EntryID != asked.id || !server.Live {
 			continue
 		}
-		if _, err := l.Servers.Stop(server.Record); err != nil {
-			return nil, err
+		killed, err := l.Servers.Stop(server.Record)
+		if err != nil {
+			return nil, serve.WithKilledNote(err, server.Record, killed)
 		}
-		return stoppedDocument{Entry: asked.id}, nil
+		return stoppedDocument{Entry: asked.id, Killed: killed}, nil
 	}
 	return nil, refusal{notRunning, fmt.Sprintf("%q has no live server on this host", asked.id)}
 }

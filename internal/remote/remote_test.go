@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"cria/internal/engine"
 )
 
 // Every path answers 401 without this host's token, those that do not exist and
@@ -155,6 +157,19 @@ func TestTheServerItselfAnswersNobodyWithoutTheToken(t *testing.T) {
 
 	if response.StatusCode != http.StatusUnauthorized {
 		t.Errorf("OPTIONS * answered %s, want 401", response.Status)
+	}
+}
+
+// A script entry's start may wait a grace for its port and another for the script to
+// end, and neither the listener nor whoever stops it may cut that short.
+func TestTheListenerOutlastsTheLongestChange(t *testing.T) {
+	if FinishWithin != 4*time.Minute {
+		t.Errorf("the requests in hand are given %s, want four minutes", FinishWithin)
+	}
+	for _, served := range engine.All() {
+		if longest := 2 * served.StopGrace(); longest >= FinishWithin {
+			t.Errorf("a %s start may take %s, longer than the %s a request in hand is given", served.ID(), longest, FinishWithin)
+		}
 	}
 }
 

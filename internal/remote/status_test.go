@@ -90,6 +90,40 @@ func TestStatusIsTheDocumentTheContractSpells(t *testing.T) {
 	}
 }
 
+// A script's server is one of the servers: what was launched, as its record has it,
+// and what this host's cache holds of its model.
+func TestStatusOfAScriptServer(t *testing.T) {
+	h := newTestHost(t)
+	h.cached("org/Cluster-FP8", "model.safetensors", modelBlob, "the weights")
+	address, port := modelServer(t, "")
+	h.record(func(r *serve.Record) {
+		r.EntryID, r.Backend, r.Repo, r.Quant, r.Host, r.Port = "cluster", config.BackendScript, "org/Cluster-FP8", "", address, port
+		r.BackendVersion = "vllm 0.12.0 on four nodes"
+		r.Command = []string{"/home/u/serve-cluster", "--model", "org/Cluster-FP8", "--nodes", "4"}
+		r.Selection = config.Selection{"nodes": "four"}
+		r.Client = map[string]any{"context_window": 131072}
+	})
+
+	_, document := h.ask(http.MethodGet, "/v1/status")
+
+	server := servers(t, document)[0]
+	for key, want := range map[string]any{
+		"backend":         "script",
+		"backend_version": "vllm 0.12.0 on four nodes",
+		"phase":           "running",
+		"command":         []any{"/home/u/serve-cluster", "--model", "org/Cluster-FP8", "--nodes", "4"},
+		"picks":           map[string]any{"nodes": "four"},
+		"client":          map[string]any{"context_window": 131072.0},
+		"busy":            "unverifiable",
+		"cache": map[string]any{"revision": revision, "whole": true, "detail": "",
+			"files": []any{map[string]any{"name": "model.safetensors", "bytes": 11.0, "oid": modelBlob}}},
+	} {
+		if !reflect.DeepEqual(server[key], want) {
+			t.Errorf("%s is %v, want %v", key, server[key], want)
+		}
+	}
+}
+
 // A host serving nothing answers the same shape, with nothing in it.
 func TestStatusOfAnIdleHost(t *testing.T) {
 	status, document := newTestHost(t).ask(http.MethodGet, "/v1/status")
@@ -114,6 +148,7 @@ func TestStatusSaysWhetherAServerIsBusy(t *testing.T) {
 		{name: "one slot working", slots: `[{"is_processing":false},{"is_processing":true}]`, want: "busy"},
 		{name: "the endpoint refused", slots: "", want: "unverifiable", detail: "501 Not Implemented"},
 		{name: "an engine without the signal", slots: idleSlots, backend: "splash", want: "unverifiable", detail: "splash publishes no per-slot signal"},
+		{name: "a script entry", slots: idleSlots, backend: "script", want: "unverifiable", detail: "a script entry publishes no per-slot signal"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := newTestHost(t)
@@ -125,6 +160,9 @@ func TestStatusSaysWhetherAServerIsBusy(t *testing.T) {
 					r.Backend = config.Backend(test.backend)
 					r.Identity.Command = "/opt/splash --port 8080"
 					r.Command = []string{"/opt/splash", "--port", "8080"}
+				}
+				if r.Backend == config.BackendScript {
+					r.Quant = "" // its model reference is the repo alone
 				}
 			})
 
