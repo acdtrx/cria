@@ -272,6 +272,9 @@ func TestAStartIsRefusedUnderTheReasonsOwnCode(t *testing.T) {
 			return tools.Report{LlamaServer: tools.Tool{Name: tools.LlamaServer, Status: tools.StatusMissing, Disables: "starting llama entries", Fix: "install llama.cpp"}}
 		}
 	}
+	ownProgramGone := func(h *testHost) {
+		h.write(h.config, "models/qwen.toml", "program = \"/nowhere/llama-server\"\n"+fmt.Sprintf(qwen, 8080))
+	}
 	noModel := func(h *testHost) { h.Cache = func() (*hubcache.Cache, error) { return hubcache.Read(t.TempDir()) } }
 	otherOnThePort := func(h *testHost) {
 		h.record(func(r *serve.Record) { r.EntryID, r.Port = "gemma", 8080 })
@@ -296,6 +299,8 @@ func TestAStartIsRefusedUnderTheReasonsOwnCode(t *testing.T) {
 		{"running as asked", `{"id":"qwen"}`, []func(*testHost){running(config.Selection{"quant": "full", "effort": "high"}), noTool}, 409, "already_running", []string{"pid 4242"}},
 		{"running as something else", `{"id":"qwen"}`, []func(*testHost){running(config.Selection{"quant": "full", "effort": "xhigh"}), noTool}, 409, "running_other_picks", []string{"pid 4242"}},
 		{"no tool", `{"id":"qwen"}`, []func(*testHost){noTool, noModel, otherOnThePort}, 409, "tool_missing", []string{"llama-server", "install llama.cpp"}},
+		{"the entry's own program is not there", `{"id":"qwen"}`, []func(*testHost){ownProgramGone, noModel, otherOnThePort}, 409, "tool_missing",
+			[]string{"/nowhere/llama-server", "no such file", "qwen.toml"}},
 		{"nothing cached", `{"id":"qwen"}`, []func(*testHost){noModel, otherOnThePort}, 409, "not_cached", []string{modelRepo + ":Q8_0", "`cria start qwen`"}},
 		{"the pick's quant is not cached", `{"id":"qwen","picks":{"quant":"small"}}`, []func(*testHost){otherOnThePort}, 409, "not_cached", []string{modelRepo + ":Q4_K_M"}},
 		{"another entry on the port", `{"id":"qwen"}`, []func(*testHost){otherOnThePort}, 409, "port_busy", []string{"8080", "gemma"}},

@@ -26,6 +26,7 @@ type entryDocument struct {
 	Host    string           `json:"host"`
 	Port    int              `json:"port"`
 	Args    []string         `json:"args"`
+	Program string           `json:"program"`
 	Client  map[string]any   `json:"client"`
 	Choices []choiceDocument `json:"choices"`
 	Models  []modelDocument  `json:"models"`
@@ -122,6 +123,7 @@ func entryOf(entry config.Entry, stored config.Selection, cache *hubcache.Cache)
 		Host:    entry.Host,
 		Port:    entry.Port,
 		Args:    orEmpty(entry.Args),
+		Program: entry.Program,
 		Client:  orEmptyTable(entry.Client),
 		Choices: make([]choiceDocument, 0, len(entry.Choices)),
 		Models:  models,

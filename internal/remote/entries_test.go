@@ -15,6 +15,7 @@ import (
 // The whole document of a tree with an entry that has choices, a flat one and a
 // broken one, key for key (docs/specs/REMOTE.md, GET /v1/entries). Each client
 // table is as the file wrote it: the stored pick's is not laid over the entry's.
+// So is the program, whether or not this host has it.
 func TestEntriesIsTheDocumentTheContractSpells(t *testing.T) {
 	h := newTestHost(t)
 	h.cached(modelRepo, modelFile, modelBlob, "the weights")
@@ -26,6 +27,7 @@ quant = "Q8_0"
 name = "Qwen4 35B"
 host = "127.0.0.1"
 args = ["--jinja", "-c", "4096"]
+program = "/src/llama.cpp-pr/build/bin/llama-server"
 
 [client]
 context_window = 4096
@@ -74,12 +76,13 @@ name = "quant"
 	want := asJSON(t, `{"entries": [
 		{
 			"id": "plain", "name": "plain", "backend": "splash", "repo": "org/Plain-MLX", "quant": "",
-			"host": "0.0.0.0", "port": 8090, "args": [], "client": {}, "choices": [],
+			"host": "0.0.0.0", "port": 8090, "args": [], "program": "", "client": {}, "choices": [],
 			"models": [{"repo": "org/Plain-MLX", "quant": "", "cached": false, "bytes": 0}]
 		},
 		{
 			"id": "qwen", "name": "Qwen4 35B", "backend": "llama", "repo": "org/Qwen4-35B-GGUF", "quant": "Q8_0",
 			"host": "127.0.0.1", "port": 8080, "args": ["--jinja", "-c", "4096"],
+			"program": "/src/llama.cpp-pr/build/bin/llama-server",
 			"client": {"context_window": 4096, "reasoning": true, "flag": "--effort", "levels": ["high", "xhigh"]},
 			"choices": [
 				{"name": "effort", "default": "high", "pick": "xhigh", "options": [
