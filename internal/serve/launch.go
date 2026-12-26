@@ -24,8 +24,7 @@ type StartRefusal struct {
 
 // Unseen is a port that went on answering through a whole start of a script: held by
 // something cria can neither name nor end, or taken over by the script's own server with
-// no gap cria could see. The script is ended by then, unless
-// EndErr says otherwise.
+// no gap cria could see. The script is ended by then, unless EndErr says otherwise.
 type Unseen struct {
 	Within time.Duration // how long the port was given to go quiet
 	Script Record        // the script's own record, which its end removed

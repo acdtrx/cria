@@ -76,8 +76,8 @@ func probeAddress(host string, port int) string {
 
 // awaitQuiet holds a start until the port has refused a connection once, and
 // refuses it when the port still answers once the stop's grace is over: the script
-// removed nothing there, or served again with no gap to see. The script is ended before the refusal, and leaves its
-// log and no record.
+// removed nothing there, or served again with no gap to see. The script is ended before
+// the refusal, and leaves its log and no record.
 //
 // A connection that failed any other way says nothing of the port, whose last known
 // answer stands: taken for quiet, it would let the old server's green through.
