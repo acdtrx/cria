@@ -77,7 +77,8 @@ the model card. Everything supports that loop:
   that includes loading the weights); `cria status --json` is the stable machine
   contract; `cria list --paths` locates entry files
 - an entry that needs another build of its server — a pull request, a fork — names
-  it with `program = "/absolute/path"`; every other entry keeps the host's own
+  it with `program = "/absolute/path"`; every other entry keeps the host's own,
+  and the options of a `[[choice]]` can each name one, to compare builds
 - a broken entry file disables only itself, and the error names the file, the
   key, and the fix
 
