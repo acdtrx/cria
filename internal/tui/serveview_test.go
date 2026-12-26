@@ -12,6 +12,7 @@ import (
 	"cria/internal/hubcache"
 	"cria/internal/picks"
 	"cria/internal/serve"
+	"cria/internal/tools"
 )
 
 // cachedQwen is a hub cache holding all of the qwen entry's model and none of
@@ -528,7 +529,7 @@ func TestDetailCommandIsTheOneStartWouldRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolving the entry's picks: %v", err)
 	}
-	want, err := serve.ComposedCommand(entry, launch, world.report)
+	want, err := serve.ComposedCommand(entry, launch, world.report, tools.Runnable)
 	if err != nil {
 		t.Fatalf("composing the entry's command: %v", err)
 	}

@@ -385,6 +385,9 @@ func (m model) entryDetail(entry config.Entry, inner int) (facts, command []stri
 	add("name", entry.Name, factStyle)
 	add("file", entry.Path, factStyle)
 	add("backend", string(entry.Backend), backendTone(entry.Backend))
+	if entry.Program != "" {
+		add("program", entry.Program, factStyle)
+	}
 	// Repo and quant are the launch's, not the file's: an axis may replace
 	// either (docs/specs/CONFIG.md), and a pane showing the declared pair — or,
 	// for a quant that lives only in options, no quant at all — would document
@@ -537,7 +540,8 @@ func launchedModel(entry config.Entry, selection config.Selection) (config.Entry
 // composedCommand is the argv a start would run under one selection, or why
 // cria cannot spell it. A missing or unfit tool is the honest answer: the
 // program cria would exec is half of that line, and the tool check is what
-// names it (docs/specs/TOOLS.md).
+// names it (docs/specs/TOOLS.md). For an entry that names its own program, that is
+// what the last read of the tree found at its path.
 //
 // The selection is handed in rather than read here, so the pane's axes and its
 // command line are one launch (entryDetail).
@@ -549,7 +553,7 @@ func (m model) composedCommand(entry config.Entry, selection config.Selection) (
 	if err != nil {
 		return err.Error(), true
 	}
-	command, err := serve.ComposedCommand(entry, launch, m.report)
+	command, err := serve.ComposedCommand(entry, launch, m.report, func(path string) error { return m.programs[path] })
 	if err != nil {
 		return err.Error(), true
 	}

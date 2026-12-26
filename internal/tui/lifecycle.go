@@ -6,6 +6,7 @@ import (
 	"maps"
 	"strconv"
 	"strings"
+	"sync"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -430,6 +431,10 @@ func (m model) dismissRecord(record serve.Record) (tea.Model, tea.Cmd) {
 // restartServer is r on a server cria can see: stop it, then start its entry
 // again — the one-keypress swap-back after a stop. Both legs are one action, so
 // the box says "restarting" until the second one lands.
+//
+// The program the second leg needs is looked for ahead of the first: a server
+// whose build has been deleted keeps running rather than being stopped for a
+// start that cannot be (docs/specs/TOOLS.md). Both legs read one tool check.
 func (m model) restartServer(record serve.Record) (tea.Model, tea.Cmd) {
 	entry, selection, err := m.replayOf(record)
 	if err != nil {
@@ -440,10 +445,14 @@ func (m model) restartServer(record serve.Record) (tea.Model, tea.Cmd) {
 	settings := m.settings()
 	check, servers := m.host.tools, m.host.servers
 	return m.pend(entry.ID, verbRestarting), func() tea.Msg {
+		checked := sync.OnceValue(func() tools.Report { return check(settings) })
+		if err := serve.Startable(entry, selection, checked); err != nil {
+			return startedMsg{entry: entry, err: err}
+		}
 		if err := servers.Stop(record); err != nil {
 			return startedMsg{entry: entry, err: err}
 		}
-		return startEntry(entry, selection, settings, check, servers)
+		return startEntry(entry, selection, settings, func(config.Settings) tools.Report { return checked() }, servers)
 	}
 }
 

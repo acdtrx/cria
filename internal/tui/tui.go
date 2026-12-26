@@ -149,7 +149,8 @@ type (
 		tree     *config.Tree
 		err      error
 		report   tools.Report
-		reported bool // the tool check ran; it runs once, on the first tree read
+		reported bool             // the tool check ran; it runs once, on the first tree read
+		programs map[string]error // why cria cannot run each program an entry names; nil when it can
 		read     *hubcache.Cache
 		walked   bool // the cache was read, so read is the whole answer
 		cacheErr error
@@ -193,6 +194,10 @@ type model struct {
 	treeErr  error
 	report   tools.Report
 	reported bool
+	// Why cria cannot run each program an entry names, by path, and nil for one
+	// it can. The read of the tree looks at the files, so drawing never waits on
+	// a disk.
+	programs map[string]error
 	cache    *hubcache.Cache
 	cacheErr error
 
@@ -470,6 +475,7 @@ func (m model) loaded(msg entriesMsg) model {
 		return m
 	}
 	m.tree, m.treeErr = msg.tree, nil
+	m.programs = msg.programs
 	if msg.reported {
 		m.report, m.reported = msg.report, true
 	}
@@ -823,14 +829,16 @@ func (m model) observeRouter() routerState {
 // The tool check runs once: it execs `llama-server --version`, and asking again
 // every two seconds would put an exec between the display and every frame. A
 // start asks for its own fresh report, because that is the moment the answer has
-// to be current (docs/specs/SERVE.md).
+// to be current (docs/specs/SERVE.md). A program an entry names is looked at on
+// every read instead, like the rest of the tree: that is one stat, and a build
+// that has just landed or gone shows on the next tick (docs/specs/TOOLS.md).
 func (m model) readEntries() tea.Msg {
 	tree, err := m.host.entries()
 	if err != nil {
 		return entriesMsg{err: err}
 	}
 
-	msg := entriesMsg{tree: tree}
+	msg := entriesMsg{tree: tree, programs: namedPrograms(tree)}
 	if !m.reported {
 		msg.report, msg.reported = m.host.tools(tree.Settings), true
 	}
@@ -845,6 +853,18 @@ func (m model) readEntries() tea.Msg {
 	}
 	msg.read, msg.walked = read, true
 	return msg
+}
+
+// namedPrograms looks at every program the tree's entries name, once each.
+func namedPrograms(tree *config.Tree) map[string]error {
+	programs := map[string]error{}
+	for _, entry := range tree.Entries {
+		if _, looked := programs[entry.Program]; looked || entry.Program == "" {
+			continue
+		}
+		programs[entry.Program] = tools.Runnable(entry.Program)
+	}
+	return programs
 }
 
 // walksTheCache reports whether this tick has a reason to walk the cache. The
