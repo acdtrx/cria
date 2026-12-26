@@ -98,7 +98,8 @@ type Stats struct {
 // process. One interface, one real implementation: System.
 type Host interface {
 	// Identify reports what a pid is running. found is false when nothing holds
-	// the pid — the answer serve reads as "exited", not a failure.
+	// the pid, or a process that has exited and was not collected does — the answer
+	// serve reads as "exited", not a failure.
 	Identify(pid int) (identity Identity, found bool, err error)
 	// Stats reports what a pid costs. found is false when the pid is gone.
 	Stats(pid int) (stats Stats, found bool, err error)

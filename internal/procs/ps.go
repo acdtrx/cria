@@ -31,10 +31,15 @@ const (
 	psSelectPID    = "-p"
 )
 
-// psIdentityColumns is the row an identity is read from: who, when it started,
-// and what it runs. command stays last — it is the one column that can contain
-// spaces.
-const psIdentityColumns = "pid=,lstart=,command="
+// psIdentityColumns is the row an identity is read from: who, in what state, when
+// it started, and what it runs. command stays last — it is the one column that can
+// contain spaces.
+const psIdentityColumns = "pid=,stat=,lstart=,command="
+
+// defunct is the state column's first letter, on macOS and Linux alike, for a
+// process that has exited and that its parent has not collected. The row keeps the
+// pid and the start time, and the process is gone.
+const defunct = "Z"
 
 // psStatsColumns is the row a cost is read from. rss is kilobytes on both macOS
 // and Linux; %cpu is a percentage of one core.
@@ -48,7 +53,7 @@ const lstartWords = 5
 
 // Identify asks `ps` what one pid is running:
 //
-//	ps -ww -o pid=,lstart=,command= -p PID
+//	ps -ww -o pid=,stat=,lstart=,command= -p PID
 func (System) Identify(pid int) (Identity, bool, error) {
 	out, err := run(psProgram, psWide, psColumns, psIdentityColumns, psSelectPID, strconv.Itoa(pid))
 	if !answered(err) {
@@ -78,7 +83,7 @@ func (System) Stats(pid int) (Stats, bool, error) {
 
 // Servers walks the whole process table for the servers cria manages:
 //
-//	ps -A -ww -o pid=,lstart=,command=
+//	ps -A -ww -o pid=,stat=,lstart=,command=
 //
 // A `ps` that could not run gives back no servers and the reason: the caller
 // loses foreign-server detection, not its own records (docs/specs/SERVE.md).
@@ -96,7 +101,7 @@ func (System) Servers() ([]Process, error) {
 	return servers, nil
 }
 
-// parseProcesses reads every row of a `pid=,lstart=,command=` listing. A line
+// parseProcesses reads every row of a `pid=,stat=,lstart=,command=` listing. A line
 // that does not have the shape those columns produce is skipped rather than
 // guessed at: `ps` writes its warnings to stderr, which run() drops, so anything
 // here that does not parse is not a process (CODING-RULES §4).
@@ -110,12 +115,13 @@ func parseProcesses(out string) []Process {
 	return processes
 }
 
-// parseProcessRow reads one row: the pid, the five words of lstart, then the
-// command line. The command keeps the rest of the line as it stands — a run of
-// spaces inside it is an argument that contained one, not a column separator.
+// parseProcessRow reads one row: the pid, the state, the five words of lstart, then
+// the command line. The command keeps the rest of the line as it stands — a run of
+// spaces inside it is an argument that contained one, not a column separator. A
+// defunct row is no process.
 func parseProcessRow(line string) (Process, bool) {
-	fields, command, ok := cutFields(line, 1+lstartWords)
-	if !ok || command == "" {
+	fields, command, ok := cutFields(line, 2+lstartWords)
+	if !ok || command == "" || strings.HasPrefix(fields[1], defunct) {
 		return Process{}, false
 	}
 	pid, err := strconv.Atoi(fields[0])
@@ -129,7 +135,7 @@ func parseProcessRow(line string) (Process, bool) {
 			// The words of lstart are rejoined with single spaces, so the
 			// space-padded day gives one instant one spelling whichever day of
 			// the month it fell on.
-			StartedAt: strings.Join(fields[1:], " "),
+			StartedAt: strings.Join(fields[2:], " "),
 		},
 	}, true
 }

@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// The rows here are real `ps -ww -o pid=,lstart=,command=` output from macOS
-// 26.6: pid right-aligned in a padded column, lstart in five words with the day
+// The rows here are real `ps -ww -o pid=,stat=,lstart=,command=` output from macOS
+// 26.6: pid right-aligned in a padded column, the state, lstart in five words with the day
 // of the month space-padded, then the command line separated by a run of spaces.
 // Only the command column can contain spaces of its own, which is why it is
 // selected last and taken as the rest of the line.
@@ -21,7 +21,7 @@ func TestParseProcessRow(t *testing.T) {
 	}{
 		{
 			name:        "a real row",
-			line:        "79189 Tue Aug 18 14:57:30 2026     /bin/zsh -i",
+			line:        "79189 Ss   Tue Aug 18 14:57:30 2026     /bin/zsh -i",
 			wantPID:     79189,
 			wantStarted: "Tue Aug 18 14:57:30 2026",
 			wantCommand: "/bin/zsh -i",
@@ -29,7 +29,7 @@ func TestParseProcessRow(t *testing.T) {
 		},
 		{
 			name:        "pid padded to the column width",
-			line:        "    1 Thu Jul 30 00:25:55 2026     /sbin/launchd",
+			line:        "    1 Ss   Thu Jul 30 00:25:55 2026     /sbin/launchd",
 			wantPID:     1,
 			wantStarted: "Thu Jul 30 00:25:55 2026",
 			wantCommand: "/sbin/launchd",
@@ -40,7 +40,7 @@ func TestParseProcessRow(t *testing.T) {
 			// spaces apart there. Rejoining on single spaces gives one instant one
 			// spelling whichever day of the month it fell on.
 			name:        "space-padded day of the month",
-			line:        "  523 Thu Jul  9 00:26:51 2026     /usr/libexec/logd",
+			line:        "  523 Ss   Thu Jul  9 00:26:51 2026     /usr/libexec/logd",
 			wantPID:     523,
 			wantStarted: "Thu Jul 9 00:26:51 2026",
 			wantCommand: "/usr/libexec/logd",
@@ -51,7 +51,7 @@ func TestParseProcessRow(t *testing.T) {
 			// command is an argument that contained one. The command has to come
 			// back as it stands.
 			name:        "spaces inside an argument survive",
-			line:        "79596 Tue Aug 18 15:01:12 2026     /usr/bin/python3 -c import time;  time.sleep(20)",
+			line:        "79596 Ss   Tue Aug 18 15:01:12 2026     /usr/bin/python3 -c import time;  time.sleep(20)",
 			wantPID:     79596,
 			wantStarted: "Tue Aug 18 15:01:12 2026",
 			wantCommand: "/usr/bin/python3 -c import time;  time.sleep(20)",
@@ -59,7 +59,7 @@ func TestParseProcessRow(t *testing.T) {
 		},
 		{
 			name:        "unicode arguments",
-			line:        "79601 Tue Aug 18 15:02:03 2026     /usr/bin/python3 --модель=日本語 модель",
+			line:        "79601 Ss   Tue Aug 18 15:02:03 2026     /usr/bin/python3 --модель=日本語 модель",
 			wantPID:     79601,
 			wantStarted: "Tue Aug 18 15:02:03 2026",
 			wantCommand: "/usr/bin/python3 --модель=日本語 модель",
@@ -70,7 +70,7 @@ func TestParseProcessRow(t *testing.T) {
 			// than emitting it, so one process is always one line (verified on
 			// macOS 26.6).
 			name:        "an escaped newline stays on one line",
-			line:        `79610 Tue Aug 18 15:03:44 2026     /usr/bin/python3 first\012second --flag`,
+			line:        `79610 Ss   Tue Aug 18 15:03:44 2026     /usr/bin/python3 first\012second --flag`,
 			wantPID:     79610,
 			wantStarted: "Tue Aug 18 15:03:44 2026",
 			wantCommand: `/usr/bin/python3 first\012second --flag`,
@@ -78,20 +78,27 @@ func TestParseProcessRow(t *testing.T) {
 		},
 		{
 			name:        "tabs separate the columns",
-			line:        "700\tThu Jul 30 00:26:51 2026\t/usr/libexec/smd",
+			line:        "700\tSs\tThu Jul 30 00:26:51 2026\t/usr/libexec/smd",
 			wantPID:     700,
 			wantStarted: "Thu Jul 30 00:26:51 2026",
 			wantCommand: "/usr/libexec/smd",
 			wantOK:      true,
 		},
 		{
+			// An exited child its parent has not collected: the pid and the start
+			// time are still there, and the process is not.
+			name:   "a defunct row",
+			line:   "79702 Z    Tue Aug 18 15:11:00 2026     <defunct>",
+			wantOK: false,
+		},
+		{
 			name:   "a row with no command at all",
-			line:   "79189 Tue Aug 18 14:57:30 2026",
+			line:   "79189 Ss   Tue Aug 18 14:57:30 2026",
 			wantOK: false,
 		},
 		{
 			name:   "a pid that is not a number",
-			line:   "PID Tue Aug 18 14:57:30 2026     /bin/zsh",
+			line:   "PID Ss   Tue Aug 18 14:57:30 2026     /bin/zsh",
 			wantOK: false,
 		},
 		{
@@ -138,9 +145,9 @@ func TestParseProcesses(t *testing.T) {
 	}{
 		{
 			name: "a whole listing",
-			out: "    1 Thu Jul 30 00:25:55 2026     /sbin/launchd\n" +
-				"  523 Thu Jul 30 00:26:51 2026     /usr/libexec/logd\n" +
-				"79189 Tue Aug 18 14:57:30 2026     /bin/zsh -i\n",
+			out: "    1 Ss   Thu Jul 30 00:25:55 2026     /sbin/launchd\n" +
+				"  523 Ss   Thu Jul 30 00:26:51 2026     /usr/libexec/logd\n" +
+				"79189 Ss   Tue Aug 18 14:57:30 2026     /bin/zsh -i\n",
 			wantPIDs: []int{1, 523, 79189},
 		},
 		{
@@ -158,7 +165,7 @@ func TestParseProcesses(t *testing.T) {
 		{
 			name: "a broken row does not take the listing down with it",
 			out: "ps: some complaint\n" +
-				"79189 Tue Aug 18 14:57:30 2026     /bin/zsh -i\n",
+				"79189 Ss   Tue Aug 18 14:57:30 2026     /bin/zsh -i\n",
 			wantPIDs: []int{79189},
 		},
 	}
@@ -183,7 +190,7 @@ func TestParseProcesses(t *testing.T) {
 // own. TestSystemIdentifiesARealProcess runs the same string through a real `ps`.
 func TestParseProcessRowLongCommand(t *testing.T) {
 	long := strings.Repeat("a", 60000)
-	line := "79700 Tue Aug 18 15:10:00 2026     /usr/bin/python3 " + long
+	line := "79700 Ss   Tue Aug 18 15:10:00 2026     /usr/bin/python3 " + long
 
 	process, ok := parseProcessRow(line)
 	if !ok {
