@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"cria/internal/config"
+	"cria/internal/engine"
 	"cria/internal/format"
 	"cria/internal/picks"
 	"cria/internal/serve"
@@ -454,7 +455,8 @@ func (m model) skippedDetail(row routerRow, inner int) []string {
 //
 // It is the same pane as an included model's, minus the preset section: nothing
 // was composed for it, and a section drawn for a model the file does not carry
-// would be a launch nobody is about to start.
+// would be a launch nobody is about to start. An entry the router would skip once
+// it held it says so here, ahead of the inclusion that would change nothing.
 func (m model) excludedDetail(row routerRow, inner int) []string {
 	entry := row.entry
 	// The entry's config defaults: the first option of each axis, which is what
@@ -465,8 +467,14 @@ func (m model) excludedDetail(row routerRow, inner int) []string {
 	lines = append(lines, m.routerModelReference(entry, selection, inner)...)
 	lines = append(lines, detailField("client", row.id, inner, factStyle)...)
 	lines = append(lines, detailField("state", "not included", inner, factStyle)...)
+	including := "including it holds it under these defaults, and the router composes its preset at every start — restart it to serve the change"
+	if launch, err := config.Resolve(entry, selection); err == nil {
+		if err := engine.RouterCarries(launch); err != nil {
+			including = fmt.Sprintf("the router would skip it if it did: %v", err)
+		}
+	}
 	lines = append(lines, detailBlock("", wrapped(
-		"the router does not hold this entry; including it holds it under these defaults, and the router composes its preset at every start — restart it to serve the change",
+		"the router does not hold this entry; "+including,
 		inner-detailLabelWidth, quietStyle))...)
 	return append(lines, choiceRows(entry, selection, inner)...)
 }

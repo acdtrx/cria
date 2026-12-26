@@ -571,6 +571,31 @@ func TestAnExcludedProfileTheRouterStillServesShowsItsState(t *testing.T) {
 	}
 }
 
+// What including a profile would do is said before it is included: one that names
+// a program of its own would be skipped, so its pane promises no serving.
+func TestAnExcludedProfileThatNamesItsProgramSaysItWouldBeSkipped(t *testing.T) {
+	frame, world, _ := routerFrame(t, &fakeServers{routerModels: heldModels()})
+	frame = frame.reselect(2) // smol: a profile the router does not hold
+	const promise, skip = "restart it to serve the change", "the router would skip it"
+
+	pane := plain(strings.Join(frame.routerDetail(400, 20), "\n"))
+	if !strings.Contains(pane, promise) || strings.Contains(pane, skip) {
+		t.Errorf("the pane reads\n%s\nwant what including the profile does", pane)
+	}
+
+	smol := &world.tree.Entries[len(world.tree.Entries)-1]
+	smol.Program = "/src/llama.cpp-pr/build/bin/llama-server"
+	pane = plain(strings.Join(load(t, frame).routerDetail(400, 20), "\n"))
+	for _, want := range []string{skip, "a program of its own (" + smol.Program + ")"} {
+		if !strings.Contains(pane, want) {
+			t.Errorf("the pane reads\n%s\nwant it to carry %q", pane, want)
+		}
+	}
+	if strings.Contains(pane, promise) {
+		t.Errorf("the pane reads\n%s\nwant no serving promised for a profile the router skips", pane)
+	}
+}
+
 // p edits an inclusion. On a profile the router does not hold there is no
 // combination to edit — the key is not drawn and does nothing, the answer a flat
 // entry gets (docs/specs/TUI.md).
