@@ -20,8 +20,9 @@ import (
 // disables llama serving outright rather than warning (docs/specs/TOOLS.md).
 const hubCacheBuild = 8498
 
-// probeTimeout bounds every run of the only program this package runs: a
-// llama-server that hangs on --version must not hang cria's startup check.
+// probeTimeout bounds each question put to a llama-server, the host's own or one
+// an entry names: a binary that hangs on --version must hang neither cria's
+// startup check nor a start.
 // Generous on purpose — the first exec after a brew upgrade revalidates
 // signatures over ~15 MB of dylibs, and a machine busy serving a model pages
 // them in slowly; both were seen pushing an otherwise-40ms run over an earlier

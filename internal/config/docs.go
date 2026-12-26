@@ -294,10 +294,10 @@ const exampleEntryPreamble = "A complete models/<id>.toml for the %q backend: ev
 	"each under the rules that govern it. Required: %s. Delete the keys you do not " +
 	"need — cria never rewrites this file, so the comments you leave here stay."
 
-// writeExampleCommented writes a key whose example value would be wrong in the
-// entry it is copied into, commented out: a client table states facts of another
-// model, and nothing cria does goes wrong to say so; a program names a file this
-// host does not have, and the entry would not start.
+// writeExampleCommented writes a key commented out, because its example value would
+// be wrong in the entry it is copied into. A program that is not on this host would
+// keep the entry from starting. A client table would state another model's facts,
+// and cria, which reads none of them, could not warn about it.
 func writeExampleCommented(file *strings.Builder, k key, backend Backend) {
 	file.WriteString("\n")
 	writeComment(file, k.rulesFor(backend)+". "+k.uncomment)

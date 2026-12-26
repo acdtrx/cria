@@ -18,8 +18,8 @@ import (
 	"cria/internal/config"
 )
 
-// Name identifies a managed tool by the program cria would exec, which is also
-// the name looked up on PATH.
+// Name is what a finding calls its program: a managed tool by the name cria looks
+// up on PATH, and a program an entry names by its absolute path.
 type Name string
 
 const (
@@ -38,7 +38,7 @@ type Status int
 
 const (
 	StatusFound      Status = iota // resolved, and fit for what cria asks of it
-	StatusMissing                  // neither the config override nor PATH names a program cria can run
+	StatusMissing                  // no program cria can run where it was looked for: the config override, PATH, or the path an entry names
 	StatusOutdated                 // llama-server only: present, but older than hubCacheBuild
 	StatusUnverified               // llama-server only: present, but its build went unread — refused like an old one, though the cause is cria's ignorance rather than the build
 )
@@ -59,7 +59,7 @@ func (s Status) String() string {
 	}
 }
 
-// Tool is one managed tool's finding.
+// Tool is the finding on one program: a managed tool, or one an entry names.
 type Tool struct {
 	Name     Name
 	Status   Status
