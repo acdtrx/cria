@@ -40,11 +40,12 @@ type choiceDocument struct {
 }
 
 type optionDocument struct {
-	Name   string         `json:"name"`
-	Repo   string         `json:"repo"`
-	Quant  string         `json:"quant"`
-	Args   []string       `json:"args"`
-	Client map[string]any `json:"client"`
+	Name    string         `json:"name"`
+	Repo    string         `json:"repo"`
+	Quant   string         `json:"quant"`
+	Args    []string       `json:"args"`
+	Program string         `json:"program"`
+	Client  map[string]any `json:"client"`
 }
 
 type modelDocument struct {
@@ -138,7 +139,7 @@ func entryOf(entry config.Entry, stored config.Selection, cache *hubcache.Cache)
 		}
 		for _, option := range choice.Options {
 			described.Options = append(described.Options, optionDocument{
-				Name: option.Name, Repo: option.Repo, Quant: option.Quant, Args: orEmpty(option.Args), Client: orEmptyTable(option.Client),
+				Name: option.Name, Repo: option.Repo, Quant: option.Quant, Args: orEmpty(option.Args), Program: option.Program, Client: orEmptyTable(option.Client),
 			})
 		}
 		document.Choices = append(document.Choices, described)

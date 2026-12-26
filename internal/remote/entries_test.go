@@ -52,6 +52,7 @@ name = "quant"
   [[choice.option]]
   name = "small"
   quant = "Q4_K_M"
+  program = "/src/fork/llama-server"
   [[choice.option]]
   name = "same"
   quant = "Q8_0"
@@ -86,13 +87,13 @@ name = "quant"
 			"client": {"context_window": 4096, "reasoning": true, "flag": "--effort", "levels": ["high", "xhigh"]},
 			"choices": [
 				{"name": "effort", "default": "high", "pick": "xhigh", "options": [
-					{"name": "high", "repo": "", "quant": "", "args": ["--effort", "high"], "client": {}},
-					{"name": "xhigh", "repo": "", "quant": "", "args": ["--effort", "xhigh"], "client": {"context_window": 2048, "levels": ["xhigh"]}}
+					{"name": "high", "repo": "", "quant": "", "args": ["--effort", "high"], "program": "", "client": {}},
+					{"name": "xhigh", "repo": "", "quant": "", "args": ["--effort", "xhigh"], "program": "", "client": {"context_window": 2048, "levels": ["xhigh"]}}
 				]},
 				{"name": "quant", "default": "as-is", "pick": "as-is", "options": [
-					{"name": "as-is", "repo": "", "quant": "", "args": [], "client": {}},
-					{"name": "small", "repo": "", "quant": "Q4_K_M", "args": [], "client": {}},
-					{"name": "same", "repo": "", "quant": "Q8_0", "args": [], "client": {}}
+					{"name": "as-is", "repo": "", "quant": "", "args": [], "program": "", "client": {}},
+					{"name": "small", "repo": "", "quant": "Q4_K_M", "args": [], "program": "/src/fork/llama-server", "client": {}},
+					{"name": "same", "repo": "", "quant": "Q8_0", "args": [], "program": "", "client": {}}
 				]}
 			],
 			"models": [
