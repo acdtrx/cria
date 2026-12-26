@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -356,5 +357,43 @@ func TestValidateAsksAScriptsServerForTheRepo(t *testing.T) {
 	}
 	if listing, err := manager.List(); err != nil || len(listing.Servers) != 0 {
 		t.Errorf("the validation left %+v (%v)", listing, err)
+	}
+}
+
+func TestBenchMeasuresAScriptEntrysServer(t *testing.T) {
+	app, _, errOut := scripted(t, procs.System{}, "apart", serves)
+	if code := app.start([]string{"cluster", "--wait"}); code != exitOK {
+		t.Fatalf("the start exited %d (stderr: %s)", code, errOut)
+	}
+	out := app.out.(*bytes.Buffer)
+	out.Reset()
+
+	if code := app.bench([]string{"--sizes", "96", "--runs", "1", "--json"}); code != exitOK {
+		t.Fatalf("the bench exited %d (stderr: %s)", code, errOut)
+	}
+	var measured struct {
+		Backend string `json:"backend"`
+		Tasks   []struct {
+			Error      string  `json:"error"`
+			DecodeRate float64 `json:"decode_tokens_per_second"`
+		} `json:"tasks"`
+		Sizes []struct {
+			Error string `json:"error"`
+			Mean  struct {
+				PrefillRate float64 `json:"prefill_tokens_per_second"`
+				DecodeRate  float64 `json:"decode_tokens_per_second"`
+			} `json:"mean"`
+		} `json:"sizes"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &measured); err != nil || measured.Backend != "script" || len(measured.Tasks) == 0 || len(measured.Sizes) != 1 {
+		t.Fatalf("the bench printed %s (%v), want a script entry's tasks and one size", out, err)
+	}
+	for _, task := range measured.Tasks {
+		if task.Error != "" || task.DecodeRate <= 0 {
+			t.Errorf("a task came back as %+v, want it measured", task)
+		}
+	}
+	if size := measured.Sizes[0]; size.Error != "" || size.Mean.PrefillRate <= 0 || size.Mean.DecodeRate <= 0 {
+		t.Errorf("the size came back as %+v, want it measured", size)
 	}
 }
