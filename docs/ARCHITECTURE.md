@@ -151,7 +151,7 @@ tree the tools write.
 | --- | --- | --- | --- |
 | `internal/config` | the config tree, its schema, the schema's own documentation, and how an args list pairs into flag groups (`specs/CONFIG.md`) | `Load(root)`, `FlagGroups(args)` | — |
 | `internal/format` | how a size, a duration and a Hub reference are spelled, and the bench's table and progress wording the CLI and the TUI share | `Bytes`, `HubReference`, `BenchTaskHeader`, … | — |
-| `internal/tools` | which managed programs the host has and what each one's state disables (`specs/TOOLS.md`) | `Check(settings)` | `config` |
+| `internal/tools` | which managed programs the host has and what each one's state disables, and the same of a program an entry names (`specs/TOOLS.md`) | `Check(settings)`, `CheckEntryProgram` | `config` |
 | `internal/engine` | what cria knows about each way of serving — llama, mlx, vllm, splash and the router: the program, the model reference, the endpoints, the warm and slot rules, and the router's preset composition (`specs/SERVE.md`) | `For(backend)`, `All()`, `RouterPreset` | `config`, `tools` |
 | `internal/procs` | every `ps`/`lsof` exec and every signal cria sends (`specs/SERVE.md`) | `System{}` (a `Host`) | `engine`, `tools` |
 | `internal/picks` | what has been chosen: the option picked on each entry's axes, and which entries the router holds and under what (`specs/CONFIG.md`) | `Load`/`Save`, `LoadRouter`/`SaveRouter` | `config` |
