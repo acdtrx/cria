@@ -11,6 +11,7 @@ import (
 
 	"cria/internal/config"
 	"cria/internal/procs"
+	"cria/internal/scripttest"
 	"cria/internal/tools"
 )
 
@@ -38,9 +39,8 @@ const (
 // sleeper is checked first because it inherits the launcher's environment,
 // marker and all — that order is what keeps a server from launching a server.
 func TestMain(m *testing.M) {
+	scripttest.ServeIfAsked()
 	switch {
-	case os.Getenv(serverRole) != "":
-		runServer()
 	case os.Getenv(sleeperRole) == "1":
 		runSleeper()
 	case os.Getenv(launcherRole) == "1":
@@ -107,7 +107,7 @@ func TestAServerOutlivesTheCriaThatStartedIt(t *testing.T) {
 	}
 	root := t.TempDir()
 
-	launcher := exec.Command(testBinary(t))
+	launcher := exec.Command(scripttest.Binary(t))
 	launcher.Env = append(os.Environ(), launcherRole+"=1", stateRootEnv+"="+root)
 	// This also proves the spawn holds no pipe of cria's: the launcher's output
 	// is read to end-of-file, and a server still holding it would hang this call
@@ -176,16 +176,6 @@ func TestAServerOutlivesTheCriaThatStartedIt(t *testing.T) {
 	if names := records(t, manager); len(names) != 0 {
 		t.Errorf("a deliberate stop left the records %v", names)
 	}
-}
-
-// testBinary is the path to run to get another copy of this process.
-func testBinary(t *testing.T) string {
-	t.Helper()
-	program, err := os.Executable()
-	if err != nil {
-		t.Fatalf("finding this test binary: %v", err)
-	}
-	return program
 }
 
 // waitForLog waits for a line the server writes on its own schedule.

@@ -171,6 +171,7 @@ tree the tools write.
 | `internal/selfupdate` | replacing the running binary with the latest release, and which file that binary is (`specs/CLI.md`) | `New()`, `ExecutablePath()` | — |
 | `internal/cli` | parsing, ordering and output for the subcommands (`specs/CLI.md`) | `Dispatch(args, version, tui)` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `statusdoc`, `remote`, `hubcache`, `backup`, `format`, `selfupdate` |
 | `internal/tui` | the program frame and its screens (`specs/TUI.md`) | `Run()` | `config`, `tools`, `engine`, `procs`, `picks`, `serve`, `hubcache`, `backup`, `format` |
+| `internal/scripttest` | what the tests of script entries share: a script that starts a real server, and that server; only tests import it | `Write`, `ServeIfAsked` | `config`, `procs` |
 
 `serve` never imports `hubcache`'s delete side and `hubcache` never imports
 `serve`: the surgery guard takes the running servers as a list its caller

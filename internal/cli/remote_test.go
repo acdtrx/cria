@@ -20,6 +20,7 @@ import (
 
 	"cria/internal/config"
 	"cria/internal/procs"
+	"cria/internal/scripttest"
 	"cria/internal/serve"
 	"cria/internal/tools"
 )
@@ -29,9 +30,7 @@ import (
 const dispatchRole = "CRIA_CLI_DISPATCH"
 
 func TestMain(m *testing.M) {
-	if os.Getenv(scriptServerRole) != "" {
-		runScriptServer()
-	}
+	scripttest.ServeIfAsked()
 	if line := os.Getenv(dispatchRole); line != "" {
 		os.Exit(Dispatch(strings.Fields(line), "9.9.9-test", nil))
 	}
@@ -43,17 +42,6 @@ func remoteTree(port int) *config.Tree {
 	tree := testTree()
 	tree.Settings.Remote = config.Remote{Port: port, Host: "127.0.0.1"}
 	return tree
-}
-
-// freePort is a port nothing listens on.
-func freePort(t *testing.T) int {
-	t.Helper()
-	socket, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("finding a free port: %v", err)
-	}
-	defer socket.Close()
-	return socket.Addr().(*net.TCPAddr).Port
 }
 
 // With no port in the tree there is nothing to listen on, and the refusal names
@@ -99,7 +87,7 @@ func TestRemoteRefusesAHeldPort(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			port := freePort(t)
+			port := scripttest.FreePort(t)
 			app, out, errOut := newTestApp(remoteTree(port), &fakeServers{use: test.use})
 
 			if code := app.run([]string{"remote"}, "9.9.9-test"); code != exitFailure {
@@ -187,7 +175,7 @@ func TestRemoteRefusesATokenFileThatIsNotOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"remote"}, {"remote", "token"}} {
-		app, out, errOut := newTestApp(remoteTree(freePort(t)), &fakeServers{})
+		app, out, errOut := newTestApp(remoteTree(scripttest.FreePort(t)), &fakeServers{})
 		app.stateRoot = func() (string, error) { return root, nil }
 
 		if code := app.run(args, "9.9.9-test"); code != exitFailure {
@@ -209,7 +197,7 @@ func TestSIGTERMEndsTheListenerAndNoServer(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts real processes")
 	}
-	home, port := t.TempDir(), freePort(t)
+	home, port := t.TempDir(), scripttest.FreePort(t)
 	hub := filepath.Join(home, "hub")
 	put := func(path, content string, mode os.FileMode) {
 		t.Helper()
@@ -224,7 +212,7 @@ func TestSIGTERMEndsTheListenerAndNoServer(t *testing.T) {
 	put(program, "#!/bin/sh\ncase \"$1\" in --version) echo 'version: 9000 (abc)'; exit;; --help) exit;; esac\nsleep 60\nexit 1\n", 0o755)
 	configRoot := filepath.Join(home, ".config", "cria")
 	put(filepath.Join(configRoot, "config.toml"), fmt.Sprintf("[remote]\nport = %d\nhost = \"127.0.0.1\"\n[tools]\nllama_server = %q\n", port, program), 0o644)
-	put(filepath.Join(configRoot, "models", "second.toml"), fmt.Sprintf("backend = \"llama\"\nrepo = \"org/Model-GGUF\"\nquant = \"Q8_0\"\nhost = \"127.0.0.1\"\nport = %d\n", freePort(t)), 0o644)
+	put(filepath.Join(configRoot, "models", "second.toml"), fmt.Sprintf("backend = \"llama\"\nrepo = \"org/Model-GGUF\"\nquant = \"Q8_0\"\nhost = \"127.0.0.1\"\nport = %d\n", scripttest.FreePort(t)), 0o644)
 
 	// The model is whole in this host's cache, so nothing asks the Hub about it.
 	repo := filepath.Join(hub, "models--org--Model-GGUF")
@@ -234,7 +222,7 @@ func TestSIGTERMEndsTheListenerAndNoServer(t *testing.T) {
 	stateRoot := filepath.Join(home, ".local", "state", "cria")
 	manager := serve.New(stateRoot, procs.System{})
 	record, err := manager.Start(
-		config.Entry{ID: "model", Backend: config.BackendLlama, Repo: "org/Model-GGUF", Quant: "Q8_0", Host: "127.0.0.1", Port: freePort(t), LogsKept: 3},
+		config.Entry{ID: "model", Backend: config.BackendLlama, Repo: "org/Model-GGUF", Quant: "Q8_0", Host: "127.0.0.1", Port: scripttest.FreePort(t), LogsKept: 3},
 		nil, tools.Report{LlamaServer: tools.Tool{Name: tools.LlamaServer, Status: tools.StatusFound, Path: program, Build: 9000}})
 	if err != nil {
 		t.Fatalf("starting the server: %v", err)

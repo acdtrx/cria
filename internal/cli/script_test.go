@@ -4,108 +4,35 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"net"
-	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"cria/internal/config"
 	"cria/internal/engine"
 	"cria/internal/procs"
+	"cria/internal/scripttest"
 	"cria/internal/serve"
 )
 
-// scriptServerRole makes a copy of this binary the server a fake script starts. It is
-// "apart" when that server is to be in a session of its own, as a container's is.
-const scriptServerRole = "CRIA_CLI_SCRIPT_SERVER"
-
-// scriptServerLifetime is the ceiling on a server nothing stops.
-const scriptServerLifetime = 60 * time.Second
-
-// runScriptServer answers /v1/models with its pid, on the --host and --port it is given.
-func runScriptServer() {
-	time.AfterFunc(scriptServerLifetime, func() { os.Exit(0) })
-	flags := map[string]string{}
-	for i := 1; i+1 < len(os.Args); i++ {
-		flags[os.Args[i]] = os.Args[i+1]
-	}
-	if os.Getenv(scriptServerRole) == "apart" {
-		_, _ = syscall.Setsid() // out of the script's group, as a container's server is
-	}
-	http.HandleFunc("/v1/models", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"data": [{"id": "%d"}]}`, os.Getpid())
-	})
-	http.HandleFunc("/v1/completions", completing(flags["--model"]))
-	http.HandleFunc("/v1/chat/completions", completing(flags["--model"]))
-	fmt.Fprintln(os.Stderr, http.ListenAndServe(net.JoinHostPort(flags["--host"], flags["--port"]), nil))
-	os.Exit(1)
-}
-
-// completing answers a completion of one model, streamed when it is asked to be, and
-// knows no other model.
-func completing(model string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var asked struct {
-			Model  string `json:"model"`
-			Stream bool   `json:"stream"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil || asked.Model != model {
-			http.Error(w, fmt.Sprintf(`{"error": "no model %q here"}`, asked.Model), http.StatusNotFound)
-			return
-		}
-		if !asked.Stream {
-			fmt.Fprint(w, `{"choices": [{"text": "yes"}]}`)
-			return
-		}
-		for range 5 {
-			fmt.Fprint(w, `data: {"choices":[{"text":"word ","delta":{"content":"word "}}]}`+"\n\n")
-			w.(http.Flusher).Flush()
-			time.Sleep(2 * time.Millisecond)
-		}
-		fmt.Fprint(w, `data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":5}}`+"\n\ndata: [DONE]\n\n")
-	}
-}
-
 // scripted is an app over a real tree, real processes and a cache that holds the
-// model, with one entry, "cluster", served by a script that runs body. In it, `serve`
-// starts a server and leaves its pid in $server, and `linger` stays without one.
-func scripted(t *testing.T, host procs.Host, role, body string) (a *app, manager *serve.Manager, stderr fmt.Stringer) {
+// model, with one entry, "cluster", served by a script that runs body (scripttest.Write).
+func scripted(t *testing.T, host procs.Host, where scripttest.Where, body string) (a *app, manager *serve.Manager, stderr fmt.Stringer) {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("starts real processes")
-	}
+	program := scripttest.Write(t, where, body)
 	home := t.TempDir()
-	put := func(path, content string, mode os.FileMode) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), mode); err != nil {
-			t.Fatal(err)
-		}
-	}
-	program := filepath.Join(home, "serve-cluster")
-	put(program, fmt.Sprintf(`#!/bin/sh
-if [ "$1" = --version ]; then echo "vllm 0.12.0 on four nodes"; exit; fi
-args="$*"
-serve() { %s=%s '%s' $args & server=$!; echo $server >> "$0.servers"; }
-linger() { for _ in $(seq 600); do sleep 0.1; done; }
-%s
-`, scriptServerRole, role, testBinary(t), body), 0o755)
 	root := filepath.Join(home, "config")
-	put(filepath.Join(root, "models", "cluster.toml"), fmt.Sprintf(
-		"backend = \"script\"\nprogram = %q\nrepo = \"org/Model\"\nhost = \"127.0.0.1\"\nport = %d\nargs = [\"--nodes\", \"4\"]\n", program, freePort(t)), 0o644)
 	repo := filepath.Join(home, "hub", "models--org--Model")
-	put(filepath.Join(repo, "refs", "main"), "abc", 0o644)
-	put(filepath.Join(repo, "snapshots", "abc", "config.json"), "{}", 0o644)
-	put(filepath.Join(repo, "snapshots", "abc", "model.safetensors"), "weights", 0o644)
+	for path, content := range map[string]string{
+		filepath.Join(repo, "refs", "main"):                          "abc",
+		filepath.Join(repo, "snapshots", "abc", "config.json"):       "{}",
+		filepath.Join(repo, "snapshots", "abc", "model.safetensors"): "weights",
+	} {
+		put(t, path, content)
+	}
 	t.Setenv("HF_HUB_CACHE", filepath.Join(home, "hub"))
 
 	manager = serve.New(filepath.Join(home, "state"), host)
@@ -114,8 +41,8 @@ linger() { for _ in $(seq 600); do sleep 0.1; done; }
 	a.servers = func() (servers, error) { return manager, nil }
 	a.poll = 10 * time.Millisecond
 	a.startWindow = startWindowOf(20 * time.Second)
+	declare(t, root, "cluster", program, scripttest.FreePort(t), `args = ["--nodes", "4"]`)
 	t.Cleanup(func() {
-		defer killServers(t, program)
 		if listing, err := manager.List(); err == nil {
 			for _, server := range listing.Servers {
 				_, _ = manager.Stop(server.Record)
@@ -125,85 +52,34 @@ linger() { for _ in $(seq 600); do sleep 0.1; done; }
 	return a, manager, errOut
 }
 
-// oldServer is a server an earlier run left on a port, already answering. The entry's
-// script reads its pid from $0.old.
-func oldServer(t *testing.T, entry config.Entry) (pid string) {
+// declare writes a script entry into the tree at root. rest is the keys it has besides
+// the ones every entry of these tests has.
+func declare(t *testing.T, root, id, program string, port int, rest string) {
 	t.Helper()
-	old := exec.Command(testBinary(t), "--host", entry.Host, "--port", strconv.Itoa(entry.Port))
-	old.Env = append(os.Environ(), scriptServerRole+"=here")
-	if err := old.Start(); err != nil {
-		t.Fatalf("starting the old server: %v", err)
-	}
-	ended := make(chan struct{})
-	go func() { _ = old.Wait(); close(ended) }()
-	t.Cleanup(func() { _ = old.Process.Kill(); <-ended })
-	pid = strconv.Itoa(old.Process.Pid)
-	if err := os.WriteFile(entry.Program+".old", []byte(pid), 0o644); err != nil {
+	put(t, filepath.Join(root, "models", id+".toml"), fmt.Sprintf(
+		"backend = \"script\"\nprogram = %q\nrepo = \"org/Model\"\nhost = \"127.0.0.1\"\nport = %d\n%s\n", program, port, rest))
+}
+
+// put writes one file and the folders it is in.
+func put(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the old server answers", func() bool { return answeredBy(entry.Port) == pid })
-	return pid
-}
-
-// answeredBy is the pid of the server answering a port, or empty.
-func answeredBy(port int) string {
-	response, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/v1/models", port))
-	if err != nil {
-		return ""
-	}
-	defer response.Body.Close()
-	var listing struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	if json.NewDecoder(response.Body).Decode(&listing) != nil || len(listing.Data) == 0 {
-		return ""
-	}
-	return listing.Data[0].ID
-}
-
-// killServers ends every server a script started, by the pids the script wrote down,
-// whether or not the script is still there to.
-func killServers(t *testing.T, script string) {
-	started, _ := os.ReadFile(script + ".servers")
-	for _, line := range strings.Fields(string(started)) {
-		pid, err := strconv.Atoi(line)
-		if err != nil {
-			continue
-		}
-		// Only while it is still that server: the pid of one that has ended may be
-		// somebody else's.
-		if now, found, err := (procs.System{}).Identify(pid); err == nil && found && strings.HasPrefix(now.Command, testBinary(t)+" ") {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-		}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
-// testBinary is the path to run to get another copy of this process.
-func testBinary(t *testing.T) string {
+// onlyEntry is a scripted app's one entry, and the root of the tree it is in.
+func onlyEntry(t *testing.T, a *app) (config.Entry, string) {
 	t.Helper()
-	program, err := os.Executable()
-	if err != nil {
-		t.Fatalf("finding this test binary: %v", err)
+	tree, err := a.tree()
+	if err != nil || len(tree.Entries) != 1 {
+		t.Fatalf("the tree holds %+v (%v), want one entry", tree, err)
 	}
-	return program
+	return tree.Entries[0], tree.Root
 }
-
-func eventually(t *testing.T, what string, holds func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); !holds(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("it never came to be that %s", what)
-		}
-	}
-}
-
-// unlisted is this host's process table with nobody holding a port: what `lsof` run by
-// the user says of a container's server.
-type unlisted struct{ procs.System }
-
-func (unlisted) Listeners(int) ([]int, error) { return nil, nil }
 
 // theRecord is the one record a scripted app's start left.
 func theRecord(t *testing.T, manager *serve.Manager) serve.Record {
@@ -218,18 +94,18 @@ func theRecord(t *testing.T, manager *serve.Manager) serve.Record {
 // A script entry is started, waited on and stopped like any other, whoever holds the
 // port its server answers on.
 func TestAScriptEntryStartsServesAndStops(t *testing.T) {
-	for _, role := range []string{"here", "apart"} {
-		t.Run(role, func(t *testing.T) {
-			app, manager, errOut := scripted(t, procs.System{}, role, "trap 'kill $server; exit' TERM\nserve\nwait")
+	for _, where := range []scripttest.Where{scripttest.InGroup, scripttest.Apart} {
+		t.Run(string(where), func(t *testing.T) {
+			app, manager, errOut := scripted(t, procs.System{}, where, "trap 'kill $server; exit' TERM\nserve\nwait")
 
 			if code := app.start([]string{"cluster", "--wait"}); code != exitOK {
 				t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitOK, errOut)
 			}
 			record := theRecord(t, manager)
-			if record.Backend != config.BackendScript || record.BackendVersion != "vllm 0.12.0 on four nodes" {
+			if record.Backend != config.BackendScript || record.BackendVersion != scripttest.Version {
 				t.Errorf("the record says %q, version %q", record.Backend, record.BackendVersion)
 			}
-			if role == "apart" {
+			if where == scripttest.Apart {
 				if ours, pids, err := manager.ListensOn(record); err != nil || ours {
 					t.Errorf("the listeners %v (%v) are the script's own, want another process on the port", pids, err)
 				}
@@ -248,24 +124,21 @@ func TestAScriptEntryStartsServesAndStops(t *testing.T) {
 // Over a port an earlier run's server still answers on, held by nobody cria can name,
 // the wait reports the server this start brought up and never the old one.
 func TestAWaitedStartOverAnOldServerReportsTheNewOne(t *testing.T) {
-	app, manager, errOut := scripted(t, unlisted{}, "apart", `trap 'kill $server; exit' TERM
+	app, manager, errOut := scripted(t, scripttest.Unlisted{}, scripttest.Apart, `trap 'kill $server; exit' TERM
 sleep 0.3
 kill $(cat "$0.old")
 sleep 0.5
 serve
 wait`)
-	tree, err := app.tree()
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := oldServer(t, tree.Entries[0])
+	entry, _ := onlyEntry(t, app)
+	old := scripttest.OldServer(t, entry)
 
 	if code := app.start([]string{"cluster", "--wait"}); code != exitOK {
 		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitOK, errOut)
 	}
 
 	record := theRecord(t, manager)
-	if answered := answeredBy(record.Port); answered == "" || answered == old {
+	if answered := scripttest.AnsweredBy(record.Port); answered == "" || answered == old {
 		t.Errorf("the start is green from %q, want the new server and not the old one (%s)", answered, old)
 	}
 }
@@ -273,7 +146,7 @@ wait`)
 // A script whose server never answers is starting for the whole of the script's own
 // window, which is not the one a llama-server is held to.
 func TestAScriptThatNeverAnswersIsGivenItsOwnWindow(t *testing.T) {
-	app, manager, errOut := scripted(t, procs.System{}, "here", "linger")
+	app, manager, errOut := scripted(t, procs.System{}, scripttest.InGroup, "linger")
 	const others, own = 50 * time.Millisecond, 700 * time.Millisecond
 	app.startWindow = func(served engine.Engine) time.Duration {
 		if served.ID() == config.BackendScript {
@@ -303,29 +176,16 @@ const serves = "trap 'kill $server; exit' TERM\nserve\nwait"
 // whether it is busy, the target answers a completion naming its repo, and the holder
 // comes back under the picks its record had.
 func TestValidateSwapsScriptEntries(t *testing.T) {
-	app, manager, errOut := scripted(t, procs.System{}, "apart", serves)
-	tree, err := app.tree()
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := tree.Entries[0]
-	holder := fmt.Sprintf(`backend = "script"
-program = %q
-repo = "org/Model"
-host = "127.0.0.1"
-port = %d
-[[choice]]
+	app, manager, errOut := scripted(t, procs.System{}, scripttest.Apart, serves)
+	target, root := onlyEntry(t, app)
+	declare(t, root, "holder", target.Program, target.Port, `[[choice]]
 name = "size"
 [[choice.option]]
 name = "small"
 args = ["--nodes", "1"]
 [[choice.option]]
 name = "big"
-args = ["--nodes", "8"]
-`, target.Program, target.Port)
-	if err := os.WriteFile(filepath.Join(filepath.Dir(target.Path), "holder.toml"), []byte(holder), 0o644); err != nil {
-		t.Fatal(err)
-	}
+args = ["--nodes", "8"]`)
 	if code := app.start([]string{"holder", "size=big", "--wait"}); code != exitOK {
 		t.Fatalf("starting the holder exited %d (stderr: %s)", code, errOut)
 	}
@@ -342,12 +202,12 @@ args = ["--nodes", "8"]
 	if after.EntryID != "holder" || after.PID == before.PID || after.Selection["size"] != "big" || !slices.Equal(after.Command, before.Command) {
 		t.Errorf("the port is held by %+v, want the holder started again as it was: %+v", after, before)
 	}
-	eventually(t, "the holder serves again", func() bool { return answeredBy(target.Port) != "" })
+	scripttest.Eventually(t, "the holder serves again", func() bool { return scripttest.AnsweredBy(target.Port) != "" })
 }
 
 // A server that does not know the model by its repo has not proved the entry.
 func TestValidateAsksAScriptsServerForTheRepo(t *testing.T) {
-	app, manager, errOut := scripted(t, procs.System{}, "apart", strings.Replace(serves, "serve\n", "args=\"$args --model another\"\nserve\n", 1))
+	app, manager, errOut := scripted(t, procs.System{}, scripttest.Apart, strings.Replace(serves, "serve\n", "args=\"$args --model another\"\nserve\n", 1))
 
 	if code := app.validate([]string{"cluster"}); code != exitFailure {
 		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitFailure, errOut)
@@ -361,7 +221,7 @@ func TestValidateAsksAScriptsServerForTheRepo(t *testing.T) {
 }
 
 func TestBenchMeasuresAScriptEntrysServer(t *testing.T) {
-	app, _, errOut := scripted(t, procs.System{}, "apart", serves)
+	app, _, errOut := scripted(t, procs.System{}, scripttest.Apart, serves)
 	if code := app.start([]string{"cluster", "--wait"}); code != exitOK {
 		t.Fatalf("the start exited %d (stderr: %s)", code, errOut)
 	}
