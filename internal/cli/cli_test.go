@@ -377,7 +377,8 @@ func newTestApp(tree *config.Tree, fake *fakeServers) (*app, *bytes.Buffer, *byt
 		picksStore:       func() (picks.Picks, error) { return picks.Picks{}, nil },   // nothing picked yet
 		routerModels:     func() (picks.Router, error) { return picks.Router{}, nil }, // an empty router store
 		saveRouterModels: func(picks.Router) error { return nil },
-		memoryMB:         func() (int, error) { return 16384, nil }, // a 16 GiB machine
+		memory:           func() (int64, error) { return 16 << 30, nil },
+		platform:         "darwin", // a Mac, whatever runs the suite
 		tui:              func() error { return nil },
 		interrupts:       func() (func() bool, func()) { return uninterrupted, func() {} }, // nobody hits Ctrl-C in a test unless it says so
 		stateRoot:        func() (string, error) { return "", errors.New("this test gave no state root") },

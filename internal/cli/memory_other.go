@@ -1,4 +1,4 @@
-//go:build !darwin
+//go:build !darwin && !linux
 
 package cli
 
@@ -7,9 +7,7 @@ import (
 	"runtime"
 )
 
-// physicalMemoryMB refuses off macOS: iogpu.wired_limit_mb is an Apple-silicon
-// knob, and a plist for a machine that has no such sysctl would be a file that
-// lies.
-func physicalMemoryMB() (int, error) {
-	return 0, errors.New("iogpu.wired_limit_mb is an Apple-silicon knob; this host runs " + runtime.GOOS)
+// physicalMemory refuses where cria has no way to ask.
+func physicalMemory() (int64, error) {
+	return 0, errors.New("cannot read this machine's memory size on " + runtime.GOOS)
 }

@@ -332,14 +332,7 @@ Group entries under headings as themes emerge.
   runs cria daily, or a linux-specific bug arrives. Since 2026-12-26 a
   linux/arm64 cluster head runs 0.14.0 with a script entry and `cria remote`
   (start, status, stop and the listener ran live there), which is the first
-  half of that trigger; the two entries below are what it turned up.
-- **`memory_bytes` is 0 on Linux.** `GET /v1/status` reports the host's
-  memory only on macOS (`hw.memsize`); elsewhere it answers the 0 the contract
-  allows (`docs/specs/REMOTE.md`), on a node with 121 GiB. The reader is
-  shared with `cria wired-limit`, which must go on refusing off macOS, so the
-  two part ways: `/proc/meminfo` for the status document. (noted 2026-12-26.)
-  Revisit trigger: a coordinator sizes or refuses work by a Linux host's
-  memory.
+  half of that trigger; the entry below is what it still lacks.
 - **A listener that stays up off macOS.** `cria remote launchd` refuses off
   macOS, and nothing in cria says how to keep the listener running on Linux.
   The cluster head runs it under a systemd user unit written by hand

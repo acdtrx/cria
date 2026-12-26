@@ -134,11 +134,11 @@ func (a *app) hubCache() (*hubcache.Cache, error) {
 // memoryBytes is this machine's memory, 0 where cria cannot read it
 // (docs/specs/REMOTE.md).
 func (a *app) memoryBytes() int64 {
-	mb, err := a.memoryMB()
+	memory, err := a.memory()
 	if err != nil {
 		return 0
 	}
-	return int64(mb) << 20
+	return memory
 }
 
 // remotePortHeld is what a refusal says about whoever holds the listener's port,

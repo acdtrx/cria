@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -154,7 +155,8 @@ type app struct {
 	tools      func(config.Settings) tools.Report // the host's managed tools
 	servers    func() (servers, error)            // the state directory and the process table
 	picksStore func() (picks.Picks, error)        // what was picked before this invocation
-	memoryMB   func() (int, error)                // the machine's memory; refuses off macOS
+	memory     func() (int64, error)              // the machine's memory in bytes
+	platform   string                             // the operating system, as Go names it
 	updater    func() updater                     // GitHub's releases and the binary on disk
 
 	// The hub cache and the backup folder: where the cache is, one walk of it,
@@ -225,7 +227,8 @@ func newApp(tui func() error) *app {
 		picksStore:       loadPicks,
 		routerModels:     loadRouterModels,
 		saveRouterModels: saveRouterModels,
-		memoryMB:         physicalMemoryMB,
+		memory:           physicalMemory,
+		platform:         runtime.GOOS,
 		updater:          func() updater { return selfupdate.New() },
 		cacheRoot:        hubcache.Root,
 		readCache:        hubcache.Read,

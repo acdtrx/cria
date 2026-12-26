@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/xml"
-	"errors"
 	"strings"
 	"testing"
 )
@@ -94,13 +93,11 @@ func TestWiredLimitRefusals(t *testing.T) {
 }
 
 // Off macOS the knob does not exist, and the refusal says so rather than
-// generating a plist that lies about the host (the darwin build reads the real
-// sysctl; this is the other build's answer, injected).
+// generating a plist that lies about the host — on Linux too, whose memory cria
+// can read.
 func TestWiredLimitRefusesWhereTheKnobIsMissing(t *testing.T) {
 	app, out, errOut := newTestApp(testTree(), &fakeServers{})
-	app.memoryMB = func() (int, error) {
-		return 0, errors.New("iogpu.wired_limit_mb is an Apple-silicon knob; this host runs linux")
-	}
+	app.platform = "linux"
 
 	if code := app.run([]string{"wired-limit", "13312"}, "test"); code != exitFailure {
 		t.Errorf("exited %d, want %d", code, exitFailure)
@@ -108,7 +105,7 @@ func TestWiredLimitRefusesWhereTheKnobIsMissing(t *testing.T) {
 	if out.Len() != 0 {
 		t.Errorf("a refusal still printed a plist:\n%s", out.String())
 	}
-	if !strings.Contains(errOut.String(), "Apple-silicon knob") {
-		t.Errorf("the refusal reads %q, want the knob named", errOut.String())
+	if want := "iogpu.wired_limit_mb is an Apple-silicon knob; this host runs linux"; !strings.Contains(errOut.String(), want) {
+		t.Errorf("the refusal reads %q, want it to say %q", errOut.String(), want)
 	}
 }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 
 	"cria/internal/config"
 	"cria/internal/procs"
+	"cria/internal/remote"
 	"cria/internal/scripttest"
 	"cria/internal/serve"
 	"cria/internal/tools"
@@ -187,6 +189,76 @@ func TestRemoteRefusesATokenFileThatIsNotOne(t *testing.T) {
 		if out.Len() != 0 || strings.Contains(errOut.String(), "hunter2") {
 			t.Errorf("`cria %s` printed what the file holds", strings.Join(args, " "))
 		}
+	}
+}
+
+// The status says how much memory the host has, as this build reads it — on Linux
+// as on a Mac — and 0 where it cannot be read (docs/specs/REMOTE.md).
+func TestTheStatusReportsTheHostsMemory(t *testing.T) {
+	memory, err := physicalMemory()
+	if err != nil {
+		t.Fatalf("this host's memory was not read: %v", err)
+	}
+	for name, test := range map[string]struct {
+		read func() (int64, error)
+		want int64
+	}{
+		"as the host reads it": {read: newApp(nil).memory, want: memory},
+		"unreadable":           {read: func() (int64, error) { return 0, errors.New("no way to ask") }, want: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, port := t.TempDir(), scripttest.FreePort(t)
+			token, err := remote.ReadToken(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			app, _, errOut := newTestApp(remoteTree(port), &fakeServers{})
+			app.stateRoot = func() (string, error) { return root, nil }
+			app.memory = test.read
+			ctx, stop := context.WithCancel(context.Background())
+			// Asked for once the port is bound, so a request made from then on is
+			// answered.
+			bound, ended := make(chan struct{}), make(chan int, 1)
+			app.signalled = func() (context.Context, context.CancelFunc) {
+				close(bound)
+				return ctx, stop
+			}
+			go func() { ended <- app.run([]string{"remote"}, "9.9.9-test") }()
+			select {
+			case <-bound:
+			case code := <-ended:
+				t.Fatalf("the listener ended with %d before it listened; stderr: %s", code, errOut)
+			}
+			defer func() {
+				stop()
+				if code := <-ended; code != exitOK {
+					t.Errorf("the listener ended with %d, want %d; stderr: %s", code, exitOK, errOut)
+				}
+			}()
+
+			request, err := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/v1/status", port), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set("Authorization", "Bearer "+token.Text)
+			response, err := (&http.Client{Timeout: 20 * time.Second}).Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			var document struct {
+				Host struct {
+					MemoryBytes int64 `json:"memory_bytes"`
+				} `json:"host"`
+			}
+			document.Host.MemoryBytes = -1 // what an absent key leaves
+			if err := json.NewDecoder(response.Body).Decode(&document); err != nil {
+				t.Fatalf("the status was answered %d and no document: %v", response.StatusCode, err)
+			}
+			if got := document.Host.MemoryBytes; got != test.want {
+				t.Errorf("the status was answered %d with host.memory_bytes %d, want %d", response.StatusCode, got, test.want)
+			}
+		})
 	}
 }
 

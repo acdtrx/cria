@@ -73,10 +73,15 @@ func (a *app) wiredLimit(args []string) int {
 		return a.fail("wired-limit: %d MB pins no memory; name the megabytes the GPU may wire", limit)
 	}
 
-	ramMB, err := a.memoryMB()
+	// A plist for a machine that has no such sysctl would be a file that lies.
+	if a.platform != "darwin" {
+		return a.fail("wired-limit: iogpu.wired_limit_mb is an Apple-silicon knob; this host runs %s", a.platform)
+	}
+	memory, err := a.memory()
 	if err != nil {
 		return a.fail("wired-limit: %v", err)
 	}
+	ramMB := int(memory >> 20)
 	if limit >= ramMB {
 		return a.fail("wired-limit: %d MB is not less than this machine's %d MB of memory; the limit must leave macOS room to run", limit, ramMB)
 	}
