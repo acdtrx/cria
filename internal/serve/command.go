@@ -33,16 +33,20 @@ const hfTokenVar = "HF_TOKEN"
 // that are already settled, so an entry with axes and a flat one reach it the same
 // way.
 //
+// The program is the one the launch names, or the engine's own (engine.EntryTool);
+// runnable answers whether a named one can be run, which is tools.Runnable for a
+// start and what the last read of the tree found for a face that draws.
+//
 // It is exported because the composed line is the entry's documentation: the TUI's
 // detail pane shows exactly what a start would run (docs/specs/CONFIG.md), and it
 // shows it by asking for the same composition Start spawns, so the two can never
 // drift apart.
-func ComposedCommand(entry config.Entry, launch config.Launch, report tools.Report) ([]string, error) {
+func ComposedCommand(entry config.Entry, launch config.Launch, report tools.Report, runnable func(path string) error) ([]string, error) {
 	served, err := engine.For(entry.Backend)
 	if err != nil {
 		return nil, fmt.Errorf("entry %s: %w", entry.ID, err)
 	}
-	tool, err := engine.LaunchTool(served, report)
+	tool, err := engine.EntryTool(served, launch, entry.Path, report, runnable)
 	if err != nil {
 		return nil, err
 	}

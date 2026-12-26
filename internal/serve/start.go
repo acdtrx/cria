@@ -54,7 +54,7 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 	if err != nil {
 		return Record{}, err
 	}
-	command, err := ComposedCommand(entry, resolved, report)
+	command, err := ComposedCommand(entry, resolved, report, tools.Runnable)
 	if err != nil {
 		return Record{}, fmt.Errorf("cannot start %s: %w", entry.ID, err)
 	}

@@ -12,6 +12,7 @@ import (
 	"cria/internal/config"
 	"cria/internal/picks"
 	"cria/internal/procs"
+	"cria/internal/tools"
 )
 
 // splashEntry is a resolved splash entry serving a GGUF variant, the way
@@ -60,7 +61,7 @@ func TestASplashLaunchComposesServeWithItsHubReference(t *testing.T) {
 	withQuant, err := ComposedCommand(splashEntry(), config.Launch{
 		Repo: "unsloth/Qwen3.8-27B-GGUF", Quant: "UD-Q4_K_XL",
 		Args: []string{"--allowed-host", "mymac.local", "--idle-release", "30s"},
-	}, report)
+	}, report, tools.Runnable)
 	if err != nil {
 		t.Fatalf("composing a splash launch: %v", err)
 	}

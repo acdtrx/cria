@@ -187,3 +187,22 @@ func LaunchTool(engine Engine, report tools.Report) (tools.Tool, error) {
 	}
 	return tool, nil
 }
+
+// EntryTool is that gate for one launch of an entry: the program the launch names,
+// where it names one, and the engine's own otherwise (docs/specs/TOOLS.md, A
+// program an entry names). A named program is the entry's only tool, so the
+// report is not read for it, and what is missing on the host stops nothing.
+//
+// file is the entry file, for the refusal to send the reader to. runnable answers
+// whether a path can be run: looking at the host is the caller's, and one that
+// draws hands over what its last read found instead of looking again.
+func EntryTool(engine Engine, launch config.Launch, file string, report tools.Report, runnable func(path string) error) (tools.Tool, error) {
+	if launch.Program == "" {
+		return LaunchTool(engine, report)
+	}
+	tool := tools.EntryProgram(launch.Program, file, runnable(launch.Program))
+	if !tool.Usable() {
+		return tools.Tool{}, &ToolError{Tool: tool}
+	}
+	return tool, nil
+}

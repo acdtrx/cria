@@ -75,8 +75,8 @@ type Starter interface {
 //   - the entry is not running already, which costs a record and one look at the
 //     process table, where everything behind it execs programs: this one must
 //     answer at once and run nothing;
-//   - its engine's tool is usable, ahead of the port, because a host without
-//     llama-server has to hear about llama-server;
+//   - the program that serves it is usable, ahead of the port, because a host
+//     without llama-server has to hear about llama-server;
 //   - the caller's own condition on the launch holds, where it has one, ahead of
 //     the port so that nobody stops a server to make room for a start that could
 //     not be;
@@ -97,12 +97,8 @@ func StartEntry(servers Starter, entry config.Entry, selection config.Selection,
 		return Record{}, &StartRefusal{Port: entry.Port, Running: &held}
 	}
 
-	served, err := engine.For(entry.Backend)
-	if err != nil {
-		return Record{}, err
-	}
-	report := check()
-	if _, err := engine.LaunchTool(served, report); err != nil {
+	report := hostTools(launch, check)
+	if err := CheckTool(entry, launch, report); err != nil {
 		return Record{}, err
 	}
 
@@ -115,6 +111,52 @@ func StartEntry(servers Starter, entry config.Entry, selection config.Selection,
 		return Record{}, err
 	}
 	return servers.Start(entry, selection, report)
+}
+
+// hostTools runs the tool check for a launch the host's own program serves. One
+// that names a program is judged by that program alone (docs/specs/TOOLS.md), so
+// it gets an empty report and the check's execs are not paid for.
+func hostTools(launch config.Launch, check func() tools.Report) tools.Report {
+	if launch.Program != "" {
+		return tools.Report{}
+	}
+	return check()
+}
+
+// CheckTool is a start's tool step, and answers with a *engine.ToolError when the
+// program that would serve the launch is not one cria may use. A program the entry
+// names is looked at here and, for a llama entry, asked its build: that run is a
+// start's to pay, so nothing that only reads the tree comes this way.
+func CheckTool(entry config.Entry, launch config.Launch, report tools.Report) error {
+	served, err := engine.For(entry.Backend)
+	if err != nil {
+		return err
+	}
+	if launch.Program == "" {
+		_, err := engine.LaunchTool(served, report)
+		return err
+	}
+	if tool := tools.CheckEntryProgram(served.Program(), launch.Program, entry.Path); !tool.Usable() {
+		return &engine.ToolError{Tool: tool}
+	}
+	return nil
+}
+
+// Startable answers whether the program a launch to come needs is there, for a
+// caller about to stop a server it means to start again: what could not come back
+// must not be stopped (docs/specs/TOOLS.md, A program an entry names). It runs
+// nothing of the entry's; a build cria would refuse is the start's to find.
+func Startable(entry config.Entry, selection config.Selection, check func() tools.Report) error {
+	launch, err := config.Resolve(entry, selection)
+	if err != nil {
+		return err
+	}
+	served, err := engine.For(entry.Backend)
+	if err != nil {
+		return err
+	}
+	_, err = engine.EntryTool(served, launch, entry.Path, hostTools(launch, check), tools.Runnable)
+	return err
 }
 
 // refuseIfHeld refuses a start whose port is somebody's. A port the entry itself

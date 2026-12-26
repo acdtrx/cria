@@ -118,7 +118,7 @@ func TestComposedCommand(t *testing.T) {
 			if err != nil {
 				t.Fatalf("resolving: %v", err)
 			}
-			got, err := ComposedCommand(test.entry, launch, report)
+			got, err := ComposedCommand(test.entry, launch, report, tools.Runnable)
 			if err != nil {
 				t.Fatalf("composing: %v", err)
 			}
@@ -238,7 +238,7 @@ name = "offload"
 			if err != nil {
 				t.Fatalf("resolving: %v", err)
 			}
-			got, err := ComposedCommand(entry, launch, usableReport())
+			got, err := ComposedCommand(entry, launch, usableReport(), tools.Runnable)
 			if err != nil {
 				t.Fatalf("composing: %v", err)
 			}
@@ -360,7 +360,7 @@ func TestStartGateRefusesAnUnusableTool(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			launch := config.Launch{Repo: test.entry.Repo, Quant: test.entry.Quant, Args: test.entry.Args}
-			_, err := ComposedCommand(test.entry, launch, test.report)
+			_, err := ComposedCommand(test.entry, launch, test.report, tools.Runnable)
 			if err == nil {
 				t.Fatal("an unusable tool composed a command line")
 			}

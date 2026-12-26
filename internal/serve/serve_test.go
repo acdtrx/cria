@@ -272,7 +272,7 @@ func composedFor(t *testing.T, entry config.Entry, selection config.Selection) [
 	if err != nil {
 		t.Fatalf("resolving the picks of %s: %v", entry.ID, err)
 	}
-	command, err := ComposedCommand(entry, launch, usableReport())
+	command, err := ComposedCommand(entry, launch, usableReport(), tools.Runnable)
 	if err != nil {
 		t.Fatalf("composing the command of %s: %v", entry.ID, err)
 	}

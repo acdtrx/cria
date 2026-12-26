@@ -102,20 +102,34 @@ func (m *Manager) Displace(holder Record) (Record, error) {
 // (Replay). Self-validation is not a special case — the record found on the
 // port is replayed the same way whether or not it belongs to the target.
 //
-// The three things that can stand in the way each come back naming which one it
-// was: the entry is no longer in the tree, its picks no longer resolve, or the
-// start itself failed. The caller is the one that has to say what is serving
-// now, and it composes that around this.
+// The four things that can stand in the way each come back naming which one it
+// was: the entry is no longer in the tree, its picks no longer resolve, the
+// program that serves it is not one cria may use, or the start itself failed. The
+// caller is the one that has to say what is serving now, and it composes that
+// around this.
 func (m *Manager) Restore(tree *config.Tree, held Record, report tools.Report) (Record, error) {
-	entry, selection, err := Replay(tree, held)
-	if err != nil {
-		return Record{}, fmt.Errorf("cannot put %s back on port %d: %w", held.EntryID, held.Port, err)
-	}
-	record, err := m.Start(entry, selection, report)
+	record, err := m.replay(tree, held, report)
 	if err != nil {
 		return Record{}, fmt.Errorf("cannot put %s back on port %d: %w", held.EntryID, held.Port, err)
 	}
 	return record, nil
+}
+
+// replay starts what a held record names, asking its program first what every
+// start asks (CheckTool).
+func (m *Manager) replay(tree *config.Tree, held Record, report tools.Report) (Record, error) {
+	entry, selection, err := Replay(tree, held)
+	if err != nil {
+		return Record{}, err
+	}
+	launch, err := config.Resolve(entry, selection)
+	if err != nil {
+		return Record{}, err
+	}
+	if err := CheckTool(entry, launch, report); err != nil {
+		return Record{}, err
+	}
+	return m.Start(entry, selection, report)
 }
 
 // Prove asks a running server for one real completion — the answer no health

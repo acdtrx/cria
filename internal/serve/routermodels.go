@@ -117,6 +117,11 @@ func (m *Manager) RouterModels(tree *config.Tree) (RouterModels, error) {
 			continue
 		}
 
+		if err := engine.RouterCarries(launch); err != nil {
+			refused[id] = err.Error()
+			continue
+		}
+
 		models = append(models, engine.RouterModel{ID: id, Repo: launch.Repo, Quant: launch.Quant, Args: launch.Args})
 		resolved[id] = ServedModel{ID: id, Repo: launch.Repo, Quant: launch.Quant, Selection: selection}
 	}

@@ -146,6 +146,18 @@ func RouterServes(backend config.Backend) error {
 	return nil
 }
 
+// RouterCarries answers whether the router can serve one launch of an entry it may
+// include, and says why when it cannot. The router is one llama-server and serves
+// every model with itself, while a launch that names a program most often does so
+// because the host's build cannot load its model (docs/specs/SERVE.md).
+func RouterCarries(launch config.Launch) error {
+	if launch.Program == "" {
+		return nil
+	}
+	return fmt.Errorf("it names a program of its own (%s), and the router serves every model with the host's %s",
+		launch.Program, (router{}).Program())
+}
+
 // RouterModelsPath is where cria asks the router which models it holds, and
 // RouterLoadPath and RouterUnloadPath are the two requests that change it.
 //
