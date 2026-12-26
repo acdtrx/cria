@@ -87,14 +87,14 @@ func (m *Manager) Displaced(entry config.Entry) (Displacement, error) {
 // the record cria has to restore from is a value taken before the stop, with its
 // picks copied out of the caller's map rather than shared with it, so what goes
 // back is the combination that was running and not whatever anyone wrote into
-// that map since.
-func (m *Manager) Displace(holder Record) (Record, error) {
-	held := holder
+// that map since. killed is the stop's own answer (Stop).
+func (m *Manager) Displace(holder Record) (held Record, killed bool, err error) {
+	held = holder
 	held.Selection = picksOf(holder.Selection)
-	if _, err := m.Stop(holder); err != nil {
-		return Record{}, err
+	if killed, err = m.Stop(holder); err != nil {
+		return Record{}, killed, err
 	}
-	return held, nil
+	return held, killed, nil
 }
 
 // Restore starts a held record again: the entry the config tree declares under

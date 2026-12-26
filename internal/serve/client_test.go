@@ -70,7 +70,7 @@ func TestARestoreRecordsTheClientTableOfTheEntryItStarts(t *testing.T) {
 	entry := clientEntry()
 	picked := config.Selection{"quant": "q6", "context": "long"}
 	running, _ := startPicked(t, manager, host, entry, picked, 4242)
-	held, err := manager.Displace(running)
+	held, _, err := manager.Displace(running)
 	if err != nil {
 		t.Fatalf("displacing %s: %v", running.EntryID, err)
 	}

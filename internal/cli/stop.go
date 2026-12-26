@@ -111,9 +111,7 @@ func (a *app) stopTheOnlyServer(manager servers, listing serve.Listing) int {
 // server is.
 func (a *app) stopServer(manager servers, server serve.Server) int {
 	killed, err := manager.Stop(server.Record)
-	if note := serve.KilledNote(server.Record, killed); note != "" {
-		a.note("%s", note)
-	}
+	a.noteKilled(server.Record, killed)
 	if err != nil {
 		return a.fail("stop %s: %v", server.EntryID, err)
 	}
@@ -124,6 +122,14 @@ func (a *app) stopServer(manager servers, server serve.Server) int {
 	a.printf("%s had already exited (pid %d is no longer the process cria launched); removed its record (log: %s)\n",
 		server.EntryID, server.PID, server.LogPath)
 	return exitOK
+}
+
+// noteKilled says what a stop that had to kill may have left running, when that is
+// anything (serve.KilledNote).
+func (a *app) noteKilled(record serve.Record, killed bool) {
+	if note := serve.KilledNote(record, killed); note != "" {
+		a.note("%s", note)
+	}
 }
 
 // whatElseIsRecorded names what the state directory still holds when nothing is

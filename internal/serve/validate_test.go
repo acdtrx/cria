@@ -148,7 +148,7 @@ func TestDisplaceStopsTheServerAndHoldsWhatPutsItBack(t *testing.T) {
 	picked := config.Selection{"quant": "q6", "context": "long"}
 	running, _ := startPicked(t, manager, host, choicesEntry(), picked, 4242)
 
-	held, err := manager.Displace(running)
+	held, _, err := manager.Displace(running)
 	if err != nil {
 		t.Fatalf("displacing %s: %v", running.EntryID, err)
 	}
@@ -183,7 +183,7 @@ func TestRestoreStartsTheHeldRecordsOwnCombination(t *testing.T) {
 	picked := config.Selection{"quant": "q6", "context": "long"}
 
 	running, _ := startPicked(t, manager, host, entry, picked, 4242)
-	held, err := manager.Displace(running)
+	held, _, err := manager.Displace(running)
 	if err != nil {
 		t.Fatalf("displacing %s: %v", running.EntryID, err)
 	}
@@ -246,7 +246,7 @@ func TestRestoreRefusesWhatTheTreeNoLongerDeclares(t *testing.T) {
 			host := &fakeHost{dieOnTerm: true}
 			manager := newManager(t, host)
 			running, _ := startPicked(t, manager, host, choicesEntry(), config.Selection{"quant": "q6", "context": "long"}, 4242)
-			held, err := manager.Displace(running)
+			held, _, err := manager.Displace(running)
 			if err != nil {
 				t.Fatalf("displacing %s: %v", running.EntryID, err)
 			}
@@ -279,7 +279,7 @@ func TestRestoreReportsARestartThatFailed(t *testing.T) {
 	entry := choicesEntry()
 
 	running, _ := startPicked(t, manager, host, entry, config.DefaultSelection(entry), 4242)
-	held, err := manager.Displace(running)
+	held, _, err := manager.Displace(running)
 	if err != nil {
 		t.Fatalf("displacing %s: %v", running.EntryID, err)
 	}

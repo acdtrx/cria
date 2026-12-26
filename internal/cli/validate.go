@@ -210,7 +210,8 @@ func (a *app) busyGate(manager servers, holder serve.Record, ignoreBusy bool) (r
 // anything about the entry it was asked about. The one thing that can stand in
 // the way is a target that would not stop — its port is still taken, so putting
 // the holder back would spawn a second server onto a port nothing can bind, and
-// that is reported as the unrestored machine it is.
+// that is reported as the unrestored machine it is. A target that had to be killed is
+// the same where what it started still answers on the port (serve.KilledNote).
 func (a *app) swap(manager servers, tree *config.Tree, entry config.Entry, selection config.Selection, report tools.Report, displaced serve.Displacement) int {
 	// The Ctrl-C watch covers the protocol and nothing else. A swap abandoned
 	// halfway is the one state validate must not leave behind, so an interrupt
@@ -226,7 +227,8 @@ func (a *app) swap(manager servers, tree *config.Tree, entry config.Entry, selec
 		a.printf("stopping %s (holding its record)\n", holder.EntryID)
 		// The record travels as a value: the stop removes the file it was read
 		// from, and this copy is the only thing that can put the server back.
-		stopped, err := manager.Displace(*holder)
+		stopped, killed, err := manager.Displace(*holder)
+		a.noteKilled(*holder, killed)
 		if err != nil {
 			return a.failWith(exitUnrestored, "validate %s: cannot stop %s on port %d: %v; nothing was validated, and %s may already be down — `cria status` says whether it is still serving",
 				entry.ID, holder.EntryID, holder.Port, err, holder.EntryID)
@@ -236,12 +238,30 @@ func (a *app) swap(manager servers, tree *config.Tree, entry config.Entry, selec
 
 	record, failure := a.runTarget(manager, entry, selection, report, interrupted)
 
+	mayRemain := false
 	if record != nil {
 		a.printf("stopping %s\n", record.EntryID)
-		if _, err := manager.Stop(*record); err != nil {
+		killed, err := manager.Stop(*record)
+		a.noteKilled(*record, killed)
+		if err != nil {
 			return a.failWith(exitUnrestored, "validate %s: started it but cannot stop it again: %v; %s",
 				entry.ID, err, unrestorable(*record, holding, held))
 		}
+		mayRemain = serve.KilledNote(*record, killed) != ""
+	} else if left, running, err := manager.Running(entry.ID); err == nil && running {
+		// A start can fail with its process still there: a script no signal ended.
+		return a.failWith(exitUnrestored, "validate %s: %v; %s", entry.ID, failure, unrestorable(left.Record, holding, held))
+	}
+	var refused *serve.StartRefusal
+	if errors.As(failure, &refused) && refused.Unseen != nil {
+		mayRemain = refused.Unseen.LeftBehind != ""
+	}
+	if mayRemain && manager.StillAnswers(entry.Host, entry.Port) {
+		if failure != nil {
+			a.note("%s did not validate: %v", entry.ID, failure)
+		}
+		return a.failWith(exitUnrestored, "validate %s: it was killed, and port %d still answers; %s",
+			entry.ID, entry.Port, unclearable(entry, holding, held))
 	}
 
 	if holding {
@@ -301,6 +321,17 @@ func unrestorable(target serve.Record, holding bool, held serve.Record) string {
 	}
 	return fmt.Sprintf("%s still holds port %d and %s was not put back; `cria stop %s`, then `cria start %s`",
 		target.EntryID, target.Port, held.EntryID, target.EntryID, held.EntryID)
+}
+
+// unclearable is the same for a target that is gone while what it started still holds
+// the port. With nothing displaced, the target's own next start is what removes that:
+// a script owes it (docs/specs/SERVE.md, Script-served entries).
+func unclearable(target config.Entry, holding bool, held serve.Record) string {
+	if !holding {
+		return fmt.Sprintf("what it started is still there; `cria start %s` has its script remove it, then `cria stop %s`", target.ID, target.ID)
+	}
+	return fmt.Sprintf("what it started still holds it and %s was not put back; `cria stop %s`, then `cria start %s`",
+		held.EntryID, target.ID, held.EntryID)
 }
 
 // watchInterrupt arms the Ctrl-C watch a swap runs under and hands back the two

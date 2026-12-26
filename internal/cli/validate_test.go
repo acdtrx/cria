@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"cria/internal/config"
 	"cria/internal/serve"
@@ -253,6 +254,120 @@ func TestValidateReportsATargetThatWouldNotStop(t *testing.T) {
 	}
 }
 
+// scriptTree declares one script entry, "cluster", on the test tree's port.
+func scriptTree(t *testing.T) *config.Tree {
+	t.Helper()
+	tree := testTree()
+	entry := namingProgram("cluster", printing(t, "fake 1.0"))
+	entry.Backend, entry.Quant = config.BackendScript, ""
+	tree.Entries = append(tree.Entries, entry)
+	return tree
+}
+
+// clusterRecord is the record its start leaves.
+func clusterRecord() serve.Record {
+	record := testRecord()
+	record.EntryID, record.Backend, record.Quant = "cluster", config.BackendScript, ""
+	return record
+}
+
+// A script target that had to be killed may have left what it started on the port.
+// Quiet, the holder goes back under a warning; still answering, putting it back would
+// spawn it onto a port it cannot bind.
+func TestValidateChecksThePortAfterKillingAScript(t *testing.T) {
+	unseen := &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, LogPath: "/state/logs/cluster.log",
+		LeftBehind: serve.KilledNote(clusterRecord(), true)}}
+	for _, test := range []struct {
+		name     string
+		killed   bool
+		startErr error
+		answers  bool
+		code     int
+		restored int
+		last     []string // in the last line of what cria says
+	}{
+		{"it exited by itself", false, nil, true, exitOK, 1, nil},
+		{"killed, and the port is quiet", true, nil, false, exitOK, 1, nil},
+		{"killed, and the port still answers", true, nil, true, exitUnrestored, 0,
+			[]string{"port 8080 still answers", "gemma was not put back", "`cria stop cluster`, then `cria start gemma`"}},
+		{"killed by its own refused start, still answering", false, unseen, true, exitUnrestored, 0,
+			[]string{"port 8080 still answers", "gemma was not put back", "`cria stop cluster`, then `cria start gemma`"}},
+		{"killed by its own refused start, quiet since", false, unseen, false, exitFailure, 1, []string{"cannot see"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fake := greenTarget(heldServer("gemma", nil))
+			fake.record, fake.killedOnStop, fake.startErr, fake.stillAnswers = clusterRecord(), test.killed, test.startErr, test.answers
+			app, _, errOut := newTestApp(scriptTree(t), fake)
+
+			if code := app.validate([]string{"cluster"}); code != test.code {
+				t.Fatalf("exit code %d, want %d (stderr: %s)", code, test.code, errOut)
+			}
+			if len(fake.restored) != test.restored {
+				t.Errorf("cria restored %+v, want %d server(s) put back", fake.restored, test.restored)
+			}
+			if warned := strings.Contains(errOut.String(), "may still be running"); warned != (test.killed || test.startErr != nil) {
+				t.Errorf("cria said %q, want a word on what the kill may have left: %v", errOut, !warned)
+			}
+			for _, want := range test.last {
+				if got := lastLine(errOut.String()); !strings.Contains(got, want) {
+					t.Errorf("cria's last line is %q, want it to contain %q", got, want)
+				}
+			}
+		})
+	}
+}
+
+// With nothing displaced there is no holder to put back, and the port is still not as
+// it was found.
+func TestValidateReportsWhatAKilledScriptLeftOnAFreePort(t *testing.T) {
+	fake := greenTarget(nil)
+	fake.record, fake.killedOnStop, fake.stillAnswers = clusterRecord(), true, true
+	app, _, errOut := newTestApp(scriptTree(t), fake)
+
+	if code := app.validate([]string{"cluster"}); code != exitUnrestored {
+		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitUnrestored, errOut)
+	}
+	if got := lastLine(errOut.String()); !strings.Contains(got, "port 8080 still answers") || !strings.Contains(got, "`cria start cluster`") {
+		t.Errorf("cria's last line is %q, want the port and what clears it", got)
+	}
+}
+
+// A start that failed with its script still there left a target that will not stop:
+// nothing is restored onto its port.
+func TestValidateReportsAScriptItsStartCouldNotEnd(t *testing.T) {
+	fake := greenTarget(heldServer("gemma", nil))
+	fake.startErr = errors.New("the script could not be ended")
+	fake.runningOnceStarted = &serve.Server{Record: clusterRecord(), Live: true}
+	app, _, errOut := newTestApp(scriptTree(t), fake)
+
+	if code := app.validate([]string{"cluster"}); code != exitUnrestored {
+		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitUnrestored, errOut)
+	}
+	if len(fake.restored) != 0 {
+		t.Errorf("cria put %+v back onto a port cluster still holds", fake.restored)
+	}
+	for _, want := range []string{"could not be ended", "cluster still holds port 8080", "`cria stop cluster`", "`cria start gemma`"} {
+		if got := lastLine(errOut.String()); !strings.Contains(got, want) {
+			t.Errorf("cria's last line is %q, want it to contain %q", got, want)
+		}
+	}
+}
+
+// The holder's stop may be the one that kills, and says so too.
+func TestValidateWarnsOfAScriptHolderItHadToKill(t *testing.T) {
+	holder := clusterRecord()
+	fake := greenTarget(&serve.Server{Record: holder, Live: true})
+	fake.killedOnDisplace = true
+	app, _, errOut := newTestApp(scriptTree(t), fake)
+
+	if code := app.validate([]string{"qwen"}); code != exitOK {
+		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitOK, errOut)
+	}
+	if !strings.Contains(errOut.String(), "cluster was killed") {
+		t.Errorf("cria said %q, want what the killed holder may have left", errOut)
+	}
+}
+
 // A holder that will not stop ends the validation before it began: nothing was
 // started, and the line says the machine may already have changed — the stop was
 // under way when it failed.
@@ -463,6 +578,10 @@ func TestValidateWarnsWhenTheHolderCannotBeAsked(t *testing.T) {
 		{
 			name:   "an mlx holder publishes no such signal",
 			detail: "mlx_lm.server publishes no per-slot signal, so cria cannot tell whether it is generating",
+		},
+		{
+			name:   "a script holder publishes none either",
+			detail: "a script entry publishes no per-slot signal, so cria cannot tell whether it is generating",
 		},
 		{
 			name:   "a llama holder's slot endpoint refused",

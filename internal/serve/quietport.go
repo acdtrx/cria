@@ -136,15 +136,11 @@ func (m *Manager) watchGone(record Record, over <-chan struct{}) <-chan struct{}
 // that start is refused.
 func (m *Manager) refuseUnseen(record Record, grace time.Duration) error {
 	killed, err := m.end(record, grace)
-	left := KilledNote(record, killed)
-	if err == nil {
-		return &StartRefusal{Port: record.Port, Unseen: &Unseen{Within: grace, LogPath: record.LogPath, LeftBehind: left}}
+	if err != nil {
+		return fmt.Errorf("port %d still answers %s after the start, from something cria cannot see, and the script could not be ended (log: %s): %w",
+			record.Port, grace, record.LogPath, WithKilledNote(err, record, killed))
 	}
-	if left != "" {
-		left = "; " + left
-	}
-	return fmt.Errorf("port %d still answers %s after the start, from something cria cannot see, and the script could not be ended (log: %s): %w%s",
-		record.Port, grace, record.LogPath, err, left)
+	return &StartRefusal{Port: record.Port, Unseen: &Unseen{Within: grace, LogPath: record.LogPath, LeftBehind: KilledNote(record, killed)}}
 }
 
 // await marks a pid as one whose start still waits for the port, and hands back

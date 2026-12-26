@@ -114,7 +114,8 @@ type servers interface {
 	// server serves.
 	Displaced(entry config.Entry) (serve.Displacement, error)
 	Generating(record serve.Record) serve.Generation
-	Displace(holder serve.Record) (serve.Record, error)
+	Displace(holder serve.Record) (held serve.Record, killed bool, err error)
+	StillAnswers(host string, port int) bool
 	Restore(tree *config.Tree, held serve.Record, report tools.Report) (serve.Record, error)
 	Prove(record serve.Record) error
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -40,8 +41,35 @@ func runScriptServer() {
 	http.HandleFunc("/v1/models", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(w, `{"data": [{"id": "%d"}]}`, os.Getpid())
 	})
+	http.HandleFunc("/v1/completions", completing(flags["--model"]))
+	http.HandleFunc("/v1/chat/completions", completing(flags["--model"]))
 	fmt.Fprintln(os.Stderr, http.ListenAndServe(net.JoinHostPort(flags["--host"], flags["--port"]), nil))
 	os.Exit(1)
+}
+
+// completing answers a completion of one model, streamed when it is asked to be, and
+// knows no other model.
+func completing(model string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var asked struct {
+			Model  string `json:"model"`
+			Stream bool   `json:"stream"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil || asked.Model != model {
+			http.Error(w, fmt.Sprintf(`{"error": "no model %q here"}`, asked.Model), http.StatusNotFound)
+			return
+		}
+		if !asked.Stream {
+			fmt.Fprint(w, `{"choices": [{"text": "yes"}]}`)
+			return
+		}
+		for range 5 {
+			fmt.Fprint(w, `data: {"choices":[{"text":"word ","delta":{"content":"word "}}]}`+"\n\n")
+			w.(http.Flusher).Flush()
+			time.Sleep(2 * time.Millisecond)
+		}
+		fmt.Fprint(w, `data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":5}}`+"\n\ndata: [DONE]\n\n")
+	}
 }
 
 // scripted is an app over a real tree, real processes and a cache that holds the
@@ -264,5 +292,69 @@ func TestAScriptThatNeverAnswersIsGivenItsOwnWindow(t *testing.T) {
 	}
 	if status, err := manager.Snapshot(theRecord(t, manager)); err != nil || status.Phase != serve.PhaseStarting {
 		t.Errorf("the entry reads %s (%v), want starting", status.Phase, err)
+	}
+}
+
+// serves is a script whose server ends with it.
+const serves = "trap 'kill $server; exit' TERM\nserve\nwait"
+
+// The whole swap between two script entries: the holder is stopped though nobody can say
+// whether it is busy, the target answers a completion naming its repo, and the holder
+// comes back under the picks its record had.
+func TestValidateSwapsScriptEntries(t *testing.T) {
+	app, manager, errOut := scripted(t, procs.System{}, "apart", serves)
+	tree, err := app.tree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := tree.Entries[0]
+	holder := fmt.Sprintf(`backend = "script"
+program = %q
+repo = "org/Model"
+host = "127.0.0.1"
+port = %d
+[[choice]]
+name = "size"
+[[choice.option]]
+name = "small"
+args = ["--nodes", "1"]
+[[choice.option]]
+name = "big"
+args = ["--nodes", "8"]
+`, target.Program, target.Port)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(target.Path), "holder.toml"), []byte(holder), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := app.start([]string{"holder", "size=big", "--wait"}); code != exitOK {
+		t.Fatalf("starting the holder exited %d (stderr: %s)", code, errOut)
+	}
+	before := theRecord(t, manager)
+
+	if code := app.validate([]string{"cluster"}); code != exitOK {
+		t.Fatalf("the validation exited %d (stderr: %s)", code, errOut)
+	}
+
+	if said := errOut.String(); !strings.Contains(said, "a script entry publishes no per-slot signal") || strings.Contains(said, "may still be running") {
+		t.Errorf("cria said %q, want the busy question unanswered and nothing killed", said)
+	}
+	after := theRecord(t, manager)
+	if after.EntryID != "holder" || after.PID == before.PID || after.Selection["size"] != "big" || !slices.Equal(after.Command, before.Command) {
+		t.Errorf("the port is held by %+v, want the holder started again as it was: %+v", after, before)
+	}
+	eventually(t, "the holder serves again", func() bool { return answeredBy(target.Port) != "" })
+}
+
+// A server that does not know the model by its repo has not proved the entry.
+func TestValidateAsksAScriptsServerForTheRepo(t *testing.T) {
+	app, manager, errOut := scripted(t, procs.System{}, "apart", strings.Replace(serves, "serve\n", "args=\"$args --model another\"\nserve\n", 1))
+
+	if code := app.validate([]string{"cluster"}); code != exitFailure {
+		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitFailure, errOut)
+	}
+	if !strings.Contains(errOut.String(), `org/Model`) {
+		t.Errorf("cria said %q, want the model the completion named", errOut)
+	}
+	if listing, err := manager.List(); err != nil || len(listing.Servers) != 0 {
+		t.Errorf("the validation left %+v (%v)", listing, err)
 	}
 }

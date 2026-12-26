@@ -606,3 +606,24 @@ func TestAScriptThatCannotBeEndedIsReportedWithWhatItMayLeave(t *testing.T) {
 		t.Errorf("the start left the records %v, want the one of the script still running", names)
 	}
 }
+
+// Once a killed script's own processes are gone, whether its port still answers says
+// whether what it started outlived it.
+func TestWhatOutlivesAKilledScriptStillAnswers(t *testing.T) {
+	manager, entry := fakeScript(t, "serve\nlinger")
+	manager.confirm = 500 * time.Millisecond
+	record := startScript(t, manager, entry)
+	eventually(t, "it serves", func() bool { return answeredBy(entry.Port) != "" })
+
+	if killed, err := manager.Kill(record); err != nil || !killed {
+		t.Fatalf("the kill answered killed=%v, %v", killed, err)
+	}
+	if !manager.StillAnswers(entry.Host, entry.Port) {
+		t.Error("the port reads quiet, though the server outlived its script")
+	}
+	killServers(t, entry.Program)
+	manager.confirm = 10 * time.Second
+	if manager.StillAnswers(entry.Host, entry.Port) {
+		t.Error("the port reads as answering once nothing is there")
+	}
+}

@@ -71,6 +71,29 @@ func (m *Manager) Dismiss(record Record) error {
 	return removeRecordAt(m.recordPathOf(record))
 }
 
+// WithKilledNote is a stop's failure with that same word beside it, for whoever has
+// one line for both: a stop can kill and still fail.
+func WithKilledNote(err error, record Record, killed bool) error {
+	note := KilledNote(record, killed)
+	if err == nil || note == "" {
+		return err
+	}
+	return fmt.Errorf("%w; %s", err, note)
+}
+
+// StillAnswers reports whether an address goes on answering once the server on it was
+// killed. The rest of its group gets the time a kill is given to take effect: only its
+// leader is known to be gone.
+func (m *Manager) StillAnswers(host string, port int) bool {
+	address := probeAddress(host, port)
+	for deadline := time.Now().Add(m.confirm); m.answers(address) == portAnswers; time.Sleep(m.quietPoll) {
+		if !time.Now().Before(deadline) {
+			return true
+		}
+	}
+	return false
+}
+
 // end is the whole escalation. grace is how long SIGTERM is given before SIGKILL
 // follows; zero skips SIGTERM entirely. A confirmed exit is what removes the
 // record, wherever the record lives (recordPathOf).

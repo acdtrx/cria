@@ -39,15 +39,18 @@ type fakeServers struct {
 	listeners    []int
 	listenersSet bool
 
-	started      []config.Entry     // the entries Start was called with, in order
-	picked       []config.Selection // the selection each of those starts carried
-	stopped      []string           // the entries Stop was called for, in order
-	warmed       []string           // the servers Warm was asked to load, in order
-	killedOnStop bool               // whether every stop took a SIGKILL
-	benched      []string           // the servers Bench was asked to measure, in order
-	specs        []serve.BenchSpec
-	asked        []int // the ports PortUse was asked about, in order
-	observed     int   // how many snapshots the wait took
+	started            []config.Entry     // the entries Start was called with, in order
+	picked             []config.Selection // the selection each of those starts carried
+	stopped            []string           // the entries Stop was called for, in order
+	warmed             []string           // the servers Warm was asked to load, in order
+	killedOnStop       bool               // whether every stop took a SIGKILL
+	killedOnDisplace   bool               // ... and every stop of a holder
+	runningOnceStarted *serve.Server      // what a start leaves running, a failed one included
+	stillAnswers       bool               // whether a port goes on answering after its server was killed
+	benched            []string           // the servers Bench was asked to measure, in order
+	specs              []serve.BenchSpec
+	asked              []int // the ports PortUse was asked about, in order
+	observed           int   // how many snapshots the wait took
 
 	// A swap's own trail (validate.go): the holders it stopped keeping their
 	// records, the held records it put back, and the servers it asked for a
@@ -131,6 +134,9 @@ func (f *fakeServers) List() (serve.Listing, error) {
 // Running answers off the same listing List serves: the live server with that
 // entry id, if the fixture holds one.
 func (f *fakeServers) Running(entryID string) (serve.Server, bool, error) {
+	if left := f.runningOnceStarted; left != nil && len(f.started) > 0 && left.EntryID == entryID {
+		return *left, true, nil
+	}
 	for _, server := range f.listing.Servers {
 		if server.Live && server.EntryID == entryID {
 			return server, true, nil
@@ -255,14 +261,16 @@ func (f *fakeServers) Generating(serve.Record) serve.Generation {
 // Displace is a stop that keeps the record, so it lands in both trails: a test
 // asserting that a refusal stopped nothing reads `stopped` alone, and one about
 // the protocol reads the order of `displaced`.
-func (f *fakeServers) Displace(holder serve.Record) (serve.Record, error) {
+func (f *fakeServers) Displace(holder serve.Record) (serve.Record, bool, error) {
 	f.displaced = append(f.displaced, holder.EntryID)
 	f.stopped = append(f.stopped, holder.EntryID)
 	if f.displaceErr != nil {
-		return serve.Record{}, f.displaceErr
+		return serve.Record{}, f.killedOnDisplace, f.displaceErr
 	}
-	return holder, nil
+	return holder, f.killedOnDisplace, nil
 }
+
+func (f *fakeServers) StillAnswers(string, int) bool { return f.stillAnswers }
 
 // Restore keeps the record it was handed — the whole question a test asks of it
 // is which combination went back — and answers with the record the entry is
