@@ -48,7 +48,7 @@ const remoteUnitHelp = `This unit runs %[1]s remote as you, and installing it ta
 
 Save it (it is on stdout), and make the folder its output goes to:
   mkdir -p ~/.config/systemd/user %[2]s
-  cria remote systemd > ~/.config/systemd/user/cria-remote.service
+  %[4]s remote systemd > ~/.config/systemd/user/cria-remote.service
 
 Load, enable and start it, once config.toml sets a port under [remote] and no other
 cria remote is running:
@@ -72,8 +72,8 @@ After cria update, restart it, or it goes on running the old binary; the request
 hand is finished first, and the model servers stay up:
   systemctl --user restart cria-remote
 
-The file holds this binary's path and this shell's PATH, HF_HOME, HF_HUB_CACHE and
-XDG_CACHE_HOME: when one of them changes, save a new one over it, then:
+The file holds this binary's path, this shell's PATH, and those of HF_HOME, HF_HUB_CACHE
+and XDG_CACHE_HOME that are set: when one of them changes, save a new one over it, then:
   systemctl --user daemon-reload
   systemctl --user restart cria-remote
 HF_TOKEN is not in it: a token this shell only exports reaches neither the listener nor
@@ -120,7 +120,7 @@ func (a *app) remoteSystemd() int {
 	}
 	a.printf(remoteUnit, unitWord(setup.program), unitPath(setup.home), environment.String(), unitPath(setup.output),
 		int(remote.FinishWithin/time.Second))
-	fmt.Fprintf(a.err, remoteUnitHelp, setup.program, shellWord(filepath.Dir(setup.output)), setup.output)
+	fmt.Fprintf(a.err, remoteUnitHelp, setup.program, shellWord(filepath.Dir(setup.output)), setup.output, shellWord(setup.program))
 	return exitOK
 }
 

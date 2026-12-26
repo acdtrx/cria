@@ -326,13 +326,13 @@ func TestRemoteSystemdSaysTheStepsOnStderr(t *testing.T) {
 
 	for _, step := range []string{
 		"\n  mkdir -p ~/.config/systemd/user '" + filepath.Dir(unitOutput) + "'\n",
-		"\n  cria remote systemd > ~/.config/systemd/user/cria-remote.service\n",
+		"\n  '" + unitBinary + "' remote systemd > ~/.config/systemd/user/cria-remote.service\n",
 		"\n  systemctl --user daemon-reload\n  systemctl --user enable --now cria-remote\n",
 		"\n  loginctl enable-linger \"$USER\"\n", "start at boot", "nobody logged in", "if this is refused, run it with sudo",
 		"\n  systemctl --user status cria-remote\n",
 		"\n  " + unitOutput + "\n",
 		"After cria update", "\n  systemctl --user restart cria-remote\n",
-		"PATH, HF_HOME, HF_HUB_CACHE and\nXDG_CACHE_HOME", "save a new one over it",
+		"those of HF_HOME, HF_HUB_CACHE\nand XDG_CACHE_HOME that are set", "save a new one over it",
 		"HF_TOKEN is not in it", "hf auth login",
 		"\n  loginctl disable-linger \"$USER\"\n",
 	} {

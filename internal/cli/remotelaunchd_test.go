@@ -206,12 +206,12 @@ func TestRemoteLaunchdSaysTheStepsOnStderr(t *testing.T) {
 
 	for _, step := range []string{
 		`mkdir -p ~/Library/LaunchAgents "` + filepath.Dir(agentOutput) + `"`,
-		"cria remote launchd > ~/Library/LaunchAgents/local.cria-remote.plist",
+		"\n  '" + agentBinary + "' remote launchd > ~/Library/LaunchAgents/local.cria-remote.plist\n",
 		"launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.cria-remote.plist",
 		"launchctl print gui/$(id -u)/local.cria-remote",
 		"\n  " + agentOutput + "\n",
 		"HF_TOKEN is not in it", "hf auth login",
-		"PATH, HF_HOME, HF_HUB_CACHE and\nXDG_CACHE_HOME",
+		"those of HF_HOME, HF_HUB_CACHE\nand XDG_CACHE_HOME that are set",
 		"starts at login and not at boot", "automatic login",
 		"After cria update", "launchctl kill SIGTERM gui/$(id -u)/local.cria-remote",
 		"launchctl bootout gui/$(id -u)/local.cria-remote",

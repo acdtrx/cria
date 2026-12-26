@@ -62,7 +62,7 @@ const remoteAgentHelp = `This agent runs %[1]s remote as you, with no sudo anywh
 
 Save it (it is on stdout), and make the folder its output goes to:
   mkdir -p ~/Library/LaunchAgents "%[2]s"
-  cria remote launchd > ~/Library/LaunchAgents/local.cria-remote.plist
+  %[4]s remote launchd > ~/Library/LaunchAgents/local.cria-remote.plist
 
 Install it, once config.toml sets a port under [remote] and no other cria remote is
 running. You have to be logged in on this Mac's own screen, even when the command
@@ -82,8 +82,9 @@ After cria update, restart it, or it goes on running the old binary; the request
 hand is finished first:
   launchctl kill SIGTERM gui/$(id -u)/local.cria-remote
 
-The file holds this binary's path and this shell's PATH, HF_HOME, HF_HUB_CACHE and
-XDG_CACHE_HOME: when one of them changes, uninstall it, then save and install a new one.
+The file holds this binary's path, this shell's PATH, and those of HF_HOME, HF_HUB_CACHE
+and XDG_CACHE_HOME that are set: when one of them changes, uninstall it, then save and
+install a new one.
 HF_TOKEN is not in it: a token this shell only exports reaches neither the listener nor
 the servers it starts, and one that hf auth login saves does.
 
@@ -116,7 +117,7 @@ func (a *app) remoteLaunchd() int {
 	}
 	a.printf(remoteAgentPlist, plistText(setup.program), environment.String(), plistText(setup.home), plistText(setup.output),
 		int(remote.FinishWithin/time.Second))
-	fmt.Fprintf(a.err, remoteAgentHelp, setup.program, filepath.Dir(setup.output), setup.output)
+	fmt.Fprintf(a.err, remoteAgentHelp, setup.program, filepath.Dir(setup.output), setup.output, shellWord(setup.program))
 	return exitOK
 }
 
