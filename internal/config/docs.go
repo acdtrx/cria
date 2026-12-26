@@ -189,8 +189,8 @@ VALIDATE WHAT YOU WROTE
 
   0  it serves
   1  it does not; the last line says what failed
-  2  cria refused and touched nothing — unknown entry or pick, a missing tool, or a
-     port held by something it must not stop
+  2  cria refused and touched nothing — unknown entry or pick, a missing tool or
+     program, or a port held by something it must not stop
   3  the swap was left half done; the last line says what is serving now
 
   The manual verbs are still there: cria start <id> [--wait] starts one and leaves it
@@ -276,8 +276,8 @@ func ExampleEntry(backend Backend) string {
 		if k.kind.holdsKeys() || !k.takenBy(backend) {
 			continue
 		}
-		if k.kind == kindUnreadTable {
-			writeExampleUnread(&file, k, backend)
+		if k.uncomment != "" {
+			writeExampleCommented(&file, k, backend)
 			continue
 		}
 		writeExampleKey(&file, k, backend)
@@ -294,16 +294,15 @@ const exampleEntryPreamble = "A complete models/<id>.toml for the %q backend: ev
 	"each under the rules that govern it. Required: %s. Delete the keys you do not " +
 	"need — cria never rewrites this file, so the comments you leave here stay."
 
-// writeExampleUnread writes a table cria does not read, commented out. Nothing
-// cria does goes wrong when its values are, so an example left standing would
-// tell whoever reads it something untrue about the model.
-func writeExampleUnread(file *strings.Builder, k key, backend Backend) {
+// writeExampleCommented writes a key whose example value would be wrong in the
+// entry it is copied into, commented out: a client table states facts of another
+// model, and nothing cria does goes wrong to say so; a program names a file this
+// host does not have, and the entry would not start.
+func writeExampleCommented(file *strings.Builder, k key, backend Backend) {
 	file.WriteString("\n")
-	writeComment(file, k.rulesFor(backend)+". "+exampleUnreadNote)
+	writeComment(file, k.rulesFor(backend)+". "+k.uncomment)
 	file.WriteString("# " + k.name + " = " + k.exampleFor(backend) + "\n")
 }
-
-const exampleUnreadNote = "Uncomment the line below and put this model's own facts in it."
 
 // writeExampleAxis writes an axis the entry could declare, commented out. An
 // entry needs none — the template someone is handed has to be launchable as it

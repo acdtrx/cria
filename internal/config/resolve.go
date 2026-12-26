@@ -13,16 +13,18 @@ import (
 type Selection map[string]string
 
 // Launch is what an entry actually runs under one selection: the repo and quant
-// after the picked options replaced them, the args the levels merged to, and the
-// client table with the picked options' tables laid over the entry's. cria reads
-// none of those args — it pairs each flag with the tokens after it, so a level can
-// replace a flag the level under it set, and passes every token on as written —
-// and no key of that table (docs/specs/CONFIG.md).
+// after the picked options replaced them, the args the levels merged to, the
+// program the entry names in place of its backend's own, and the client table with
+// the picked options' tables laid over the entry's. cria reads none of those args —
+// it pairs each flag with the tokens after it, so a level can replace a flag the
+// level under it set, and passes every token on as written — and no key of that
+// table (docs/specs/CONFIG.md).
 type Launch struct {
-	Repo   string
-	Quant  string
-	Args   []string
-	Client map[string]any
+	Repo    string
+	Quant   string
+	Args    []string
+	Program string // empty: the backend's own program serves it
+	Client  map[string]any
 }
 
 // DefaultSelection is the entry's config default: each choice's first option
@@ -67,7 +69,7 @@ func ResolveUnder(entry Entry, selection Selection, engineArgs []string) (Launch
 		return Launch{}, err
 	}
 
-	launch := Launch{Repo: entry.Repo, Quant: entry.Quant, Client: entry.Client}
+	launch := Launch{Repo: entry.Repo, Quant: entry.Quant, Program: entry.Program, Client: entry.Client}
 	// The picked options are one level between them: two axes may not set the
 	// same flag or the same client key (load.go, refuseCollisions), so nothing here
 	// has to decide which of two picks wins.

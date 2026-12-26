@@ -69,6 +69,7 @@ type key struct {
 	backendRules map[Backend]string // the rules line one backend's example carries, where what the key does differs by backend
 	example      string             // a valid value in TOML syntax, the same one under every backend
 	examples     map[Backend]string // a value per backend, where the backends genuinely differ
+	uncomment    string             // set, an entry's example carries this key commented out, and this says what to put in it
 	keys         schema             // kindTable only: the sub-table's own keys
 	check        func(v any) error  // the value rules this key can judge on its own
 }
@@ -225,6 +226,19 @@ var entrySchema = schema{
 		check: checkArgs,
 	},
 	{
+		name:  "program",
+		kind:  kindString,
+		rules: "absolute path to the program that serves this entry, in place of the one [tools] or PATH names for its backend: another build of the same server, started with the same command line. Write it only when the entry needs that build. The path is true of one machine: where it names nothing cria can run, the entry is listed and does not start. The router serves every model with its own llama-server, so it skips an entry that names a program",
+		examples: map[Backend]string{
+			BackendLlama:  `"/Users/me/src/llama.cpp/build/bin/llama-server"`,
+			BackendMLX:    `"/Users/me/src/mlx-lm/.venv/bin/mlx_lm.server"`,
+			BackendVLLM:   `"/home/me/src/vllm/.venv/bin/vllm"`,
+			BackendSplash: `"/Users/me/src/splash/bin/splash"`,
+		},
+		uncomment: "Uncomment the line below and name the program there.",
+		check:     checkAbsPath,
+	},
+	{
 		name:  "client",
 		kind:  kindUnreadTable,
 		rules: "what a program using this model has to know and no server flag tells it: the context window it may fill, the most tokens it may ask for, whether the model reasons. cria reads no key in it, so any key is accepted; a value is a string, an integer, a float, a boolean or a list of those. It hands the table to whoever asks `cria remote`, and what a key means is that reader's to say. A fact args state too is written twice: when you change args, keep it true. As in any TOML table, a key written below a [client] header belongs to it, here with no error to say so, so write that header after the entry's other keys",
@@ -234,7 +248,8 @@ var entrySchema = schema{
 			BackendVLLM:   `{ context_window = 32768, max_output_tokens = 16384, reasoning = true }`,
 			BackendSplash: `{ context_window = 131072, max_output_tokens = 32768, reasoning = true }`,
 		},
-		check: checkClient,
+		uncomment: "Uncomment the line below and put this model's own facts in it.",
+		check:     checkClient,
 	},
 	{
 		name:  "choice",
@@ -714,7 +729,7 @@ func checkAtLeastOneOption(value any) error {
 	return nil
 }
 
-// checkAbsPath refuses a relative tool path: the override exists precisely to
+// checkAbsPath refuses a relative program path: naming one exists precisely to
 // bypass PATH lookup, so it must name the binary outright.
 func checkAbsPath(value any) error {
 	path := value.(string)

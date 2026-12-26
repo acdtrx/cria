@@ -25,6 +25,11 @@ learn the schema from this page.
   goes in `args`, verbatim — the tokens you would type on the command line;
   check the server's own `--help` for what belongs there, since cria does not
   validate them.
+- An entry is served by the host's own program for its backend. When a model needs
+  another build of that server — a pull request, a fork — name it with
+  `program = "/absolute/path"`. The path is true of one machine: where it names
+  nothing cria can run, the entry is listed and does not start. Leave the key out
+  otherwise.
 - What this machine serves *every* entry of one backend with goes in
   `engines/<backend>.toml` — an `args` list like an entry's. A flag the entry
   sets overrides it, and a picked option's overrides both.
@@ -63,8 +68,8 @@ under its own picks. Servers on other ports are never touched.
 
     0  it serves
     1  it does not; the last line says what failed
-    2  cria refused and touched nothing — unknown entry or pick, a missing tool,
-       or a port held by something it must not stop
+    2  cria refused and touched nothing — unknown entry or pick, a missing tool
+       or program, or a port held by something it must not stop
     3  the swap was left half done; the last line says what is serving now
 
 Read `log` from `cria status --json` and tail that file to find out why a

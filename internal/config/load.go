@@ -225,6 +225,7 @@ func resolveEntry(id, path string, table map[string]any, settings Settings, engi
 		Host:    optString(table, "host"),
 		Name:    optString(table, "name"),
 		Args:    optStrings(table, "args"),
+		Program: optString(table, "program"),
 		Client:  optTable(table, "client"),
 	}
 

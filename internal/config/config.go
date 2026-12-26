@@ -118,6 +118,7 @@ type Entry struct {
 	Host       string         // resolved: the entry's own host, else default_host, else 0.0.0.0
 	Name       string         // display name; the id when the file sets none
 	Args       []string       // the entry's own args tokens, in file order
+	Program    string         // absolute path to the program that serves this entry; empty means the host's own for the backend
 	Client     map[string]any // what a client of this model needs to know, unread; nil when the file sets none
 	EngineArgs []string       // resolved: engines/<backend>.toml's args, the level this entry's own args override
 	Choices    []Choice       // the axes this entry varies on, in file order; none for a flat entry
