@@ -39,6 +39,8 @@ const (
 // marker and all — that order is what keeps a server from launching a server.
 func TestMain(m *testing.M) {
 	switch {
+	case os.Getenv(serverRole) != "":
+		runServer()
 	case os.Getenv(sleeperRole) == "1":
 		runSleeper()
 	case os.Getenv(launcherRole) == "1":
@@ -129,7 +131,7 @@ func TestAServerOutlivesTheCriaThatStartedIt(t *testing.T) {
 		t.Fatalf("the state root holds %d servers, want the one that was started", len(listing.Servers))
 	}
 	server := listing.Servers[0]
-	t.Cleanup(func() { _ = manager.Kill(server.Record) })
+	t.Cleanup(func() { _, _ = manager.Kill(server.Record) })
 
 	if !server.Live {
 		t.Fatalf("the server did not survive the launcher's exit; its log holds:\n%s", read(t, server.LogPath))
@@ -165,7 +167,7 @@ func TestAServerOutlivesTheCriaThatStartedIt(t *testing.T) {
 	}
 
 	// And it stops on demand, from an invocation that never started it.
-	if err := manager.Stop(server.Record); err != nil {
+	if _, err := manager.Stop(server.Record); err != nil {
 		t.Fatalf("stopping: %v", err)
 	}
 	if _, found, err := (procs.System{}).Identify(server.PID); found || err != nil {

@@ -3,6 +3,7 @@ package serve
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"cria/internal/config"
 	"cria/internal/engine"
@@ -16,7 +17,16 @@ import (
 type StartRefusal struct {
 	Port    int     // the port the start asked for
 	Running *Server // the entry's own live server; nil when the port is the reason
-	Use     PortUse // who holds the port; free when Running is the reason
+	Use     PortUse // who holds the port; free when Running or Unseen is the reason
+	Unseen  *Unseen // what a script's start learnt of a port no holder can be named for; nil otherwise
+}
+
+// Unseen is a port that went on answering through a whole start of a script, held
+// by something cria can neither name nor end. The script is ended by then.
+type Unseen struct {
+	Within     time.Duration // how long the port was given to go quiet
+	LogPath    string        // the ended script's log
+	LeftBehind string        // what ending it may have left running; empty when it exited on SIGTERM
 }
 
 func (r *StartRefusal) Error() string {
@@ -28,6 +38,13 @@ func (r *StartRefusal) Error() string {
 		return fmt.Sprintf("port %d is already serving %s (pid %d); stop %s first", r.Port, held.EntryID, held.PID, held.EntryID)
 	case r.Use.Router != nil:
 		return RouterHolds(r.Port, r.Use.Router.Record)
+	case r.Unseen != nil:
+		reason := fmt.Sprintf("port %d is held by something cria cannot see: it answered before the start and still does after %s, so the script was ended (log: %s)",
+			r.Port, r.Unseen.Within, r.Unseen.LogPath)
+		if r.Unseen.LeftBehind != "" {
+			reason += "; " + r.Unseen.LeftBehind
+		}
+		return reason
 	}
 	holders := make([]string, 0, len(r.Use.Holders))
 	for _, holder := range r.Use.Holders {

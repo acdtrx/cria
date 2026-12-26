@@ -33,7 +33,11 @@ func (mlx) RequestModel(launch config.Launch) string { return launch.Repo }
 
 func (mlx) TakesQuant() bool { return false }
 
-func (mlx) ReplacesCommandLine() bool { return false }
+func (mlx) Liveness() LivenessRule { return MatchArguments }
+
+func (mlx) SpawnedIsServer() bool { return true }
+
+func (mlx) StopGrace() time.Duration { return processGrace }
 
 func (mlx) HealthPath() string { return mlxHealthPath }
 

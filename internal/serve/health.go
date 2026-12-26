@@ -3,9 +3,7 @@ package serve
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
-	"strconv"
 	"time"
 
 	"cria/internal/engine"
@@ -44,8 +42,7 @@ func probeURL(served engine.Engine, record Record) string {
 // request cria makes to a managed server goes through here, so the probe and the
 // warm can never disagree about which address a bind means.
 func serverURL(record Record, path string) string {
-	address := net.JoinHostPort(probeTarget(record.Host), strconv.Itoa(record.Port))
-	return "http://" + address + path
+	return "http://" + probeAddress(record.Host, record.Port) + path
 }
 
 // probeTarget is the address to probe for a server bound to host. A wildcard

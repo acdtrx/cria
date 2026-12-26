@@ -4,8 +4,9 @@
 
 cria is a single-binary TUI for serving local LLMs on one machine. It starts,
 watches and stops llama.cpp's `llama-server`, mlx-lm's `mlx_lm.server`,
-vLLM's `vllm serve` and Splash's `splash serve`, driven by a plain TOML config tree meant to be written by
-humans and coding agents alike — and it shows the Hugging Face cache as it really is on disk, down to
+vLLM's `vllm serve`, Splash's `splash serve` and any script of your own that serves
+a model, driven by a plain TOML config tree meant to be written by humans and coding
+agents alike — and it shows the Hugging Face cache as it really is on disk, down to
 deleting a single quant from a multi-quant GGUF repo, which nothing else does.
 
 No daemon: servers are spawned detached and outlive the TUI; closing it stops
@@ -38,6 +39,8 @@ tool, with the version gotchas, is in [docs/BACKENDS.md](docs/BACKENDS.md):
 - [`mlx_lm.server`](docs/BACKENDS.md#mlx_lmserver) (mlx-lm) — optional, Apple silicon
 - [`vllm`](docs/BACKENDS.md#vllm) (vLLM) — optional, Linux with an NVIDIA GPU
 - [`splash`](docs/BACKENDS.md#splash) (Splash) — optional, Apple silicon
+- a script of your own — for anything else that speaks the OpenAI API, containers
+  across a cluster included: `cria docs` prints what the script owes cria
 - [`hf`](docs/BACKENDS.md#hf) (Hugging Face CLI) — only for `hf auth login` if
   you use gated repos
 
@@ -79,6 +82,8 @@ the model card. Everything supports that loop:
 - an entry that needs another build of its server — a pull request, a fork — names
   it with `program = "/absolute/path"`; every other entry keeps the host's own,
   and the options of a `[[choice]]` can each name one, to compare builds
+- a server cria has no engine for is an entry with `backend = "script"`, whose
+  `program` is a script you write; `cria new <id> --script` scaffolds one
 - a broken entry file disables only itself, and the error names the file, the
   key, and the fix
 

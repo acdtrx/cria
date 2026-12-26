@@ -15,8 +15,9 @@ func TestStopEscalation(t *testing.T) {
 		name      string
 		dieOnTerm bool
 		dieOnKill bool
-		stop      func(*Manager, Record) error
+		stop      func(*Manager, Record) (bool, error)
 		want      []string
+		killed    bool
 		fails     bool
 	}{
 		{
@@ -30,18 +31,21 @@ func TestStopEscalation(t *testing.T) {
 			dieOnKill: true,
 			stop:      (*Manager).Stop,
 			want:      []string{"TERM group 4242", "KILL group 4242"},
+			killed:    true,
 		},
 		{
 			name:      "a kill skips the grace",
 			dieOnKill: true,
 			stop:      (*Manager).Kill,
 			want:      []string{"KILL group 4242"},
+			killed:    true,
 		},
 		{
-			name:  "a server nothing ends keeps its record",
-			stop:  (*Manager).Stop,
-			want:  []string{"TERM group 4242", "KILL group 4242"},
-			fails: true,
+			name:   "a server nothing ends keeps its record",
+			stop:   (*Manager).Stop,
+			want:   []string{"TERM group 4242", "KILL group 4242"},
+			killed: true,
+			fails:  true,
 		},
 	}
 
@@ -51,7 +55,10 @@ func TestStopEscalation(t *testing.T) {
 			manager := newManager(t, host)
 			record, _ := startOne(t, manager, host, llamaEntry(), 4242)
 
-			err := test.stop(manager, record)
+			killed, err := test.stop(manager, record)
+			if killed != test.killed {
+				t.Errorf("the stop reports killed=%v, want %v", killed, test.killed)
+			}
 			if !slices.Equal(host.sent, test.want) {
 				t.Errorf("cria sent %v, want %v", host.sent, test.want)
 			}
@@ -92,7 +99,7 @@ func TestStoppingACrashedServer(t *testing.T) {
 	record, _ := startOne(t, manager, host, llamaEntry(), 4242)
 	delete(host.alive, 4242)
 
-	if err := manager.Stop(record); err != nil {
+	if _, err := manager.Stop(record); err != nil {
 		t.Fatalf("stopping a crashed server: %v", err)
 	}
 	if len(host.sent) != 0 {
@@ -143,7 +150,7 @@ func TestStopNeverSignalsAReusedPID(t *testing.T) {
 	record, _ := startOne(t, manager, host, llamaEntry(), 4242)
 
 	host.alive[4242] = identityOf("/usr/bin/vim notes.txt")
-	if err := manager.Stop(record); err != nil {
+	if _, err := manager.Stop(record); err != nil {
 		t.Fatalf("stopping: %v", err)
 	}
 	if len(host.sent) != 0 {
@@ -160,7 +167,7 @@ func TestStopNeverSignalsAReusedPID(t *testing.T) {
 func TestStopTreatsAnEmptyGroupAsGone(t *testing.T) {
 	for _, stop := range []struct {
 		name string
-		call func(*Manager, Record) error
+		call func(*Manager, Record) (bool, error)
 		want string
 	}{
 		{"stop", (*Manager).Stop, "TERM group 4242"},
@@ -172,7 +179,7 @@ func TestStopTreatsAnEmptyGroupAsGone(t *testing.T) {
 			record, _ := startOne(t, manager, host, llamaEntry(), 4242)
 			host.groupGone = true
 
-			if err := stop.call(manager, record); err != nil {
+			if _, err := stop.call(manager, record); err != nil {
 				t.Fatalf("a %s that found the group already empty failed: %v", stop.name, err)
 			}
 			if !slices.Equal(host.sent, []string{stop.want}) {

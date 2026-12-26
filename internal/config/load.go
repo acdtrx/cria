@@ -232,6 +232,9 @@ func resolveEntry(id, path string, table map[string]any, settings Settings, engi
 	if err := refuseOtherBackendKeys(entrySchema, table, "", entry.Backend); err != nil {
 		return nil, err
 	}
+	if err := refuseMissingKeys(entrySchema, table, entry.Backend); err != nil {
+		return nil, err
+	}
 	entry.EngineArgs = engineArgs[entry.Backend]
 
 	choices, err := resolveChoices(table, entry.Backend)
@@ -269,6 +272,17 @@ func resolveEntry(id, path string, table map[string]any, settings Settings, engi
 // example from. prefix qualifies the key name the way the schema check does.
 func refuseOtherBackendKeys(s schema, table map[string]any, prefix string, backend Backend) error {
 	return refuseKeysOfOthers(s, table, prefix, backend, fmt.Sprintf("this entry's backend is %q", backend))
+}
+
+// refuseMissingKeys refuses a file without a key its backend cannot do without. A
+// key every backend needs is the schema check's own to refuse.
+func refuseMissingKeys(s schema, table map[string]any, backend Backend) error {
+	for _, k := range s {
+		if _, present := table[k.name]; !present && k.requiredUnder(backend) {
+			return &KeyError{Key: k.name, Reason: fmt.Sprintf("required when the backend is %q, but the file does not set it", backend)}
+		}
+	}
+	return nil
 }
 
 // refuseKeysOfOtherEngines is the same rule for an engine file: a key another

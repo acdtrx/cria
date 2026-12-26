@@ -13,6 +13,9 @@
 // compose and where to ask. That split is what keeps an engine implementable by
 // something that is not a process at all.
 //
+// Not every engine has a program of the host's: a script entry is served by the
+// program the entry names, and that engine answers with none.
+//
 // The lookup is total (For): a backend no engine claims is refused, never
 // answered with another engine's endpoints, warm rule or model reference.
 package engine
@@ -87,13 +90,17 @@ type Engine interface {
 	// never idleness derived from silence.
 	SlotsPath() (path string, published bool)
 
-	// ReplacesCommandLine reports whether this engine's server goes on to run a
-	// command line other than the one cria launched, in the same pid: a script
-	// that execs a launcher that execs the server under rewritten arguments. For
-	// such an engine the argument match that identifies every other server
-	// would read a healthy one as exited, so its record is matched on the shapes
-	// that command line takes instead (docs/specs/SERVE.md, Liveness).
-	ReplacesCommandLine() bool
+	// Liveness is what a pid's command line has to agree on for the pid to still be
+	// the server cria launched. The start time has to agree under every rule
+	// (docs/specs/SERVE.md, Liveness).
+	Liveness() LivenessRule
+
+	// SpawnedIsServer reports whether the process cria spawns is, with what it
+	// starts in its own group, the server itself. Where it is not, the listener on
+	// the port says nothing of the start, an earlier run may still be answering
+	// there, and a kill may leave the server running (docs/specs/SERVE.md,
+	// Script-served entries).
+	SpawnedIsServer() bool
 
 	// StartWithin is how long a server of this engine may take, from its spawn,
 	// to serve a model already in the cache — the budget a wait for green is
@@ -105,11 +112,37 @@ type Engine interface {
 	// being fetched is bound by the network instead, and waited for under the
 	// download budget, not this one.
 	StartWithin() time.Duration
+
+	// StopGrace is how long a server of this engine has between SIGTERM and SIGKILL:
+	// long enough to end what it started, short enough that whoever waits on a stop
+	// does not think it hung (docs/specs/SERVE.md, Stop).
+	StopGrace() time.Duration
 }
+
+// LivenessRule is how far a running command line may have moved from the one cria
+// launched, for the pid to still be that launch's.
+type LivenessRule int
+
+const (
+	// MatchArguments holds the arguments to the ones launched: the server keeps
+	// them for as long as it runs.
+	MatchArguments LivenessRule = iota
+	// MatchProgram takes the shapes a server that replaces its own command line
+	// goes through, each naming the launch's arguments or the engine's program.
+	MatchProgram
+	// MatchStart compares no command line: what the pid goes on to run is not
+	// cria's to know.
+	MatchStart
+)
+
+// processGrace is the stop grace of every server that is a process on this host.
+// They exit on SIGTERM within a second or two, holding on only while they release a
+// large model's memory.
+const processGrace = 10 * time.Second
 
 // engines is every engine cria has, in the order docs/specs/TOOLS.md presents
 // the backends.
-var engines = []Engine{llama{}, mlx{}, vllm{}, splash{}, router{}}
+var engines = []Engine{llama{}, mlx{}, vllm{}, splash{}, script{}, router{}}
 
 // For answers which engine serves one backend.
 //

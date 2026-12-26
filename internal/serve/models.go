@@ -39,6 +39,9 @@ type modelsReader func(url string) ServedModels
 // entry's args decide them, which cria does not read, so the server is the one
 // source for them (docs/specs/REMOTE.md).
 func (m *Manager) ServedModels(record Record) ServedModels {
+	if m.awaits(record.PID) {
+		return ServedModels{Detail: awaitingDetail}
+	}
 	return m.models(serverURL(record, modelsPath))
 }
 

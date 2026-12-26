@@ -52,8 +52,8 @@ type servers interface {
 	Snapshots() (serve.StatusListing, error)
 	Running(entryID string) (serve.Server, bool, error)
 	Start(entry config.Entry, selection config.Selection, report tools.Report) (serve.Record, error)
-	Stop(record serve.Record) error
-	Kill(record serve.Record) error
+	Stop(record serve.Record) (killed bool, err error)
+	Kill(record serve.Record) (killed bool, err error)
 	Dismiss(record serve.Record) error
 	Warm(record serve.Record) error
 	Bench(record serve.Record, spec serve.BenchSpec, report func(serve.BenchStep)) serve.BenchResult

@@ -238,7 +238,7 @@ func (a *app) swap(manager servers, tree *config.Tree, entry config.Entry, selec
 
 	if record != nil {
 		a.printf("stopping %s\n", record.EntryID)
-		if err := manager.Stop(*record); err != nil {
+		if _, err := manager.Stop(*record); err != nil {
 			return a.failWith(exitUnrestored, "validate %s: started it but cannot stop it again: %v; %s",
 				entry.ID, err, unrestorable(*record, holding, held))
 		}

@@ -62,7 +62,8 @@ func TestAProgramThatIsNotAnAbsolutePathDisablesItsEntryAlone(t *testing.T) {
 }
 
 // The example a new entry starts from names no program until somebody uncomments
-// the line, and the line is a valid one when they do.
+// the line, and the line is a valid one when they do. A script entry has no other
+// program, so its example names one.
 func TestTheExampleProgramIsCommentedOut(t *testing.T) {
 	declared := entrySchema.lookup("program")
 	if declared == nil {
@@ -70,6 +71,12 @@ func TestTheExampleProgramIsCommentedOut(t *testing.T) {
 	}
 	for _, backend := range Backends() {
 		example := ExampleEntry(backend)
+		if backend == BackendScript {
+			if want := "\nprogram = " + declared.exampleFor(backend) + "\n"; !strings.Contains(example, want) {
+				t.Errorf("the script example does not hold %q", want)
+			}
+			continue
+		}
 		if want := "\n# program = " + declared.exampleFor(backend) + "\n"; !strings.Contains(example, want) {
 			t.Errorf("the %q example does not hold %q", backend, want)
 		}

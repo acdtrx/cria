@@ -132,7 +132,7 @@ func TestTheRoutersPicksAreNotTheEntrysStoredPicks(t *testing.T) {
 }
 
 // A model the router cannot carry is skipped with its reason and costs no other
-// model its section: one entry served by another program, one whose file is
+// model its section: one entry served by another program, one by a script, one whose file is
 // gone, one whose file no longer loads, and one whose args cannot be written as
 // preset keys — with the good entry served through all of it.
 func TestModelsTheRouterCannotCarryAreSkippedNotFatal(t *testing.T) {
@@ -141,18 +141,19 @@ func TestModelsTheRouterCannotCarryAreSkippedNotFatal(t *testing.T) {
 	good := llamaEntry()
 	mlx := llamaEntry()
 	mlx.ID, mlx.Backend, mlx.Quant = "qwen-mlx", config.BackendMLX, ""
+	script := scriptEntry("/home/me/bin/serve-cluster")
 	unwritable := llamaEntry()
 	unwritable.ID = "qwen-twice"
 	unwritable.Repo = "unsloth/Qwen3-8B-GGUF"
 	unwritable.Args = []string{"--override-kv", "a=int:1", "--override-kv", "b=int:2"}
 
 	held := picks.Router{}
-	for _, id := range []string{good.ID, mlx.ID, unwritable.ID, "gone", "broken"} {
+	for _, id := range []string{good.ID, mlx.ID, script.ID, unwritable.ID, "gone", "broken"} {
 		held.Include(id, nil)
 	}
 	routerStore(t, manager, held)
 
-	tree := routerTree(routerConfig(), good, mlx, unwritable)
+	tree := routerTree(routerConfig(), good, mlx, script, unwritable)
 	tree.Broken = []config.BrokenEntry{{ID: "broken", Path: "/home/u/.config/cria/models/broken.toml", Err: &config.KeyError{Key: "port", Reason: "want an integer"}}}
 
 	models, err := manager.RouterModels(tree)
@@ -169,6 +170,7 @@ func TestModelsTheRouterCannotCarryAreSkippedNotFatal(t *testing.T) {
 	}
 	for id, want := range map[string]string{
 		"qwen-mlx":   "mlx_lm.server",
+		script.ID:    "script entries are served by a script of their own",
 		"qwen-twice": "more than once",
 		"gone":       "declares no entry",
 		"broken":     "no longer loads",
@@ -177,7 +179,7 @@ func TestModelsTheRouterCannotCarryAreSkippedNotFatal(t *testing.T) {
 			t.Errorf("%s was skipped with %q, want a reason naming %q", id, reasons[id], want)
 		}
 	}
-	if len(models.Skipped) != 4 {
+	if len(models.Skipped) != 5 {
 		t.Errorf("the router skipped %+v, want one verdict per model it could not carry", models.Skipped)
 	}
 	if !strings.Contains(models.Preset, "alias = qwen\n") {
@@ -225,7 +227,7 @@ func TestAPickChangeRegeneratesTheSectionAtTheNextStart(t *testing.T) {
 
 	record, _ := startRouterFor(t, manager, host, tree, 4242)
 	before := readFile(t, manager.routerPresetPath())
-	if err := manager.Stop(record); err != nil {
+	if _, err := manager.Stop(record); err != nil {
 		t.Fatalf("stopping the router: %v", err)
 	}
 

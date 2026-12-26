@@ -46,6 +46,9 @@ func TestAStartRecordsTheVersionOfTheProgramItLaunches(t *testing.T) {
 			}
 			entry := llamaEntry()
 			entry.Backend, entry.Quant = backend, ""
+			if backend == config.BackendScript {
+				entry.Program = path // the one program it has
+			}
 			if _, err := manager.Start(entry, nil, tools.Report{LlamaServer: found, MLXLMServer: found, VLLM: found, Splash: found}); err != nil {
 				t.Fatalf("starting: %v", err)
 			}

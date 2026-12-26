@@ -67,6 +67,7 @@ func TestNewWritesTheBackendsExample(t *testing.T) {
 		{name: "--mlx takes the mlx backend", args: []string{"qwen", mlxFlag}, backend: config.BackendMLX},
 		{name: "--vllm takes the vllm backend", args: []string{"qwen", vllmFlag}, backend: config.BackendVLLM},
 		{name: "--splash takes the splash backend", args: []string{"qwen", splashFlag}, backend: config.BackendSplash},
+		{name: "--script takes the script backend", args: []string{"qwen", scriptFlag}, backend: config.BackendScript},
 	}
 
 	for _, test := range cases {
@@ -295,7 +296,7 @@ func TestNewRefusesWhatItCannotRoute(t *testing.T) {
 			if code := app.newEntry(test.args); code != exitUsage {
 				t.Errorf("exit code %d, want %d", code, exitUsage)
 			}
-			for _, want := range []string{test.contains, "usage: cria new <id> [--llama|--mlx|--vllm|--splash]"} {
+			for _, want := range []string{test.contains, "usage: cria new <id> [--llama|--mlx|--vllm|--splash|--script]"} {
 				if !strings.Contains(errOut.String(), want) {
 					t.Errorf("cria printed %q, want it to contain %q", errOut, want)
 				}

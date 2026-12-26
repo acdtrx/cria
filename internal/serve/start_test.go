@@ -660,7 +660,7 @@ func TestAStopWhoseQuestionIsCutOffKeepsTheRecord(t *testing.T) {
 	cut := &cutAfterSignal{fakeHost: host}
 	manager.host = cut
 
-	if err := manager.Stop(record); err == nil || !strings.Contains(err.Error(), "interrupt") {
+	if _, err := manager.Stop(record); err == nil || !strings.Contains(err.Error(), "interrupt") {
 		t.Errorf("the stop answered %v, want that it could not tell", err)
 	}
 	if _, found, err := manager.loadRecord(record.EntryID); err != nil || !found {

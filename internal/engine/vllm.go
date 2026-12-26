@@ -40,7 +40,11 @@ func (vllm) RequestModel(launch config.Launch) string { return launch.Repo }
 
 func (vllm) TakesQuant() bool { return false }
 
-func (vllm) ReplacesCommandLine() bool { return false }
+func (vllm) Liveness() LivenessRule { return MatchArguments }
+
+func (vllm) SpawnedIsServer() bool { return true }
+
+func (vllm) StopGrace() time.Duration { return processGrace }
 
 func (vllm) HealthPath() string { return vllmHealthPath }
 

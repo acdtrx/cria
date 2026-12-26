@@ -39,14 +39,15 @@ type fakeServers struct {
 	listeners    []int
 	listenersSet bool
 
-	started  []config.Entry     // the entries Start was called with, in order
-	picked   []config.Selection // the selection each of those starts carried
-	stopped  []string           // the entries Stop was called for, in order
-	warmed   []string           // the servers Warm was asked to load, in order
-	benched  []string           // the servers Bench was asked to measure, in order
-	specs    []serve.BenchSpec
-	asked    []int // the ports PortUse was asked about, in order
-	observed int   // how many snapshots the wait took
+	started      []config.Entry     // the entries Start was called with, in order
+	picked       []config.Selection // the selection each of those starts carried
+	stopped      []string           // the entries Stop was called for, in order
+	warmed       []string           // the servers Warm was asked to load, in order
+	killedOnStop bool               // whether every stop took a SIGKILL
+	benched      []string           // the servers Bench was asked to measure, in order
+	specs        []serve.BenchSpec
+	asked        []int // the ports PortUse was asked about, in order
+	observed     int   // how many snapshots the wait took
 
 	// A swap's own trail (validate.go): the holders it stopped keeping their
 	// records, the held records it put back, and the servers it asked for a
@@ -115,9 +116,9 @@ func (f *fakeServers) Start(entry config.Entry, selection config.Selection, _ to
 	return f.record, nil
 }
 
-func (f *fakeServers) Stop(record serve.Record) error {
+func (f *fakeServers) Stop(record serve.Record) (bool, error) {
 	f.stopped = append(f.stopped, record.EntryID)
-	return f.stopErr
+	return f.killedOnStop, f.stopErr
 }
 
 func (f *fakeServers) List() (serve.Listing, error) {
@@ -496,7 +497,7 @@ func TestRouting(t *testing.T) {
 		{name: "status refuses a flag it does not know", args: []string{"status", "--yaml"}, want: exitUsage, contains: "unknown flag --yaml"},
 		{name: "remote refuses a verb it does not have", args: []string{"remote", "rotate"}, want: exitUsage, contains: "usage: cria remote [token|launchd]"},
 		{name: "remote launchd takes nothing", args: []string{"remote", "launchd", "8070"}, want: exitUsage, contains: "usage: cria remote [token|launchd]"},
-		{name: "new needs an entry id", args: []string{"new"}, want: exitUsage, contains: "usage: cria new <id> [--llama|--mlx|--vllm|--splash]"},
+		{name: "new needs an entry id", args: []string{"new"}, want: exitUsage, contains: "usage: cria new <id> [--llama|--mlx|--vllm|--splash|--script]"},
 		{name: "new takes one entry id", args: []string{"new", "a", "b"}, want: exitUsage, contains: "one entry at a time (got a, b)"},
 		{name: "new refuses both backends at once", args: []string{"new", "a", "--llama", "--mlx"}, want: exitUsage, contains: "name different backends"},
 	}

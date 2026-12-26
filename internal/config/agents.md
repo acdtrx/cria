@@ -14,9 +14,9 @@ learn the schema from this page.
 
 - One file per launchable thing: `models/<id>.toml`. The id is the filename minus
   `.toml`, and it is what `cria start <id>` takes.
-- `cria new <id> [--llama|--mlx|--vllm|--splash]` scaffolds a commented starting file (the same
-  example `cria docs` prints) and opens `$EDITOR` on it — or write the file from
-  scratch; both end at the same schema.
+- `cria new <id> [--llama|--mlx|--vllm|--splash|--script]` scaffolds a commented
+  starting file (the same example `cria docs` prints) and opens `$EDITOR` on it — or
+  write the file from scratch; both end at the same schema.
 - Another model is another entry file. One model run in variations — quants,
   context sizes, feature toggles — declares them as `[[choice]]` axes inside its
   own file, one axis per thing that varies, and flags that must vary together in
@@ -31,6 +31,10 @@ learn the schema from this page.
   nothing cria can run, the entry is listed and does not start. Leave the key out
   otherwise. To compare builds on one model, declare a `[[choice]]` whose options
   each name a `program`.
+- A server cria has no engine for, or one that is no process on this host — a
+  cluster's containers — is served by a script of your own: `backend = "script"`,
+  with `program` naming it. Write the script against THE SCRIPT CONTRACT in
+  `cria docs`, and try it in a terminal before cria starts it.
 - What this machine serves *every* entry of one backend with goes in
   `engines/<backend>.toml` — an `args` list like an entry's. A flag the entry
   sets overrides it, and a picked option's overrides both.

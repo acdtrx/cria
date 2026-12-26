@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"cria/internal/config"
+	"cria/internal/engine"
 	"cria/internal/procs"
 	"cria/internal/tools"
 )
@@ -49,11 +50,6 @@ const (
 	// second resolution, spelled so the name sorts in the order the launches
 	// happened and holds nothing a filesystem objects to.
 	logStamp = "20060102-150405"
-
-	// stopGrace is how long a server has to exit on its own after SIGTERM before
-	// cria escalates to SIGKILL. Long enough for a loaded model to be released,
-	// short enough that a person waiting on `cria stop` does not think it hung.
-	stopGrace = 10 * time.Second
 
 	// killConfirm bounds the wait after SIGKILL. Nothing survives it except a
 	// process stuck in the kernel, and that has to become an error rather than a
@@ -108,6 +104,10 @@ type Manager struct {
 	complete completer
 	bench    bencher
 
+	// Whether anything answers a connection on an address: what a start asks about a
+	// port whose holder it cannot see (quietport.go).
+	answers dialer
+
 	// Whether a server is answering somebody right now — what a swap asks
 	// before it stops one (validate.go).
 	slots slotsReader
@@ -131,10 +131,11 @@ type Manager struct {
 	greenPID map[string]int         // entry id → the pid whose server answered green
 	totals   map[string]launchTotal // entry id → what the Hub said its launch's model comes to
 	spawned  map[int]bool           // the pids this process spawned and has not collected
+	awaiting map[int]bool           // the pids whose start waits for the port to go quiet (quietport.go)
 
-	// The stop windows, held rather than read from the constants so a test can
-	// drive the whole escalation without waiting out a real grace period.
-	grace   time.Duration
+	// The stop windows, held rather than read from the engines and the constants so
+	// a test can drive the whole escalation without waiting out a real grace period.
+	grace   func(engine.Engine) time.Duration
 	confirm time.Duration
 	poll    time.Duration
 
@@ -142,6 +143,9 @@ type Manager struct {
 	// whole settle without waiting one out.
 	settle     time.Duration
 	settlePoll time.Duration
+
+	// How often a start asks whether the port has gone quiet, held the same way.
+	quietPoll time.Duration
 
 	// How long a minimal completion may take, how often a warm asks whether the
 	// server is answering yet, and how long one benchmark run may take, held for
@@ -164,6 +168,7 @@ func New(root string, host procs.Host) *Manager {
 		hub:      hubTotals(),
 		complete: newHTTPCompletion(),
 		bench:    newHTTPBench(),
+		answers:  connects,
 		slots:    newHTTPSlots(),
 		models:   newHTTPModels(),
 
@@ -173,12 +178,14 @@ func New(root string, host procs.Host) *Manager {
 		greenPID: map[string]int{},
 		totals:   map[string]launchTotal{},
 		spawned:  map[int]bool{},
-		grace:    stopGrace,
+		awaiting: map[int]bool{},
+		grace:    engine.Engine.StopGrace,
 		confirm:  killConfirm,
 		poll:     exitPoll,
 
 		settle:     identitySettle,
 		settlePoll: identityPoll,
+		quietPoll:  quietPoll,
 
 		completionWithin: completionBudget,
 		warmPoll:         warmPoll,

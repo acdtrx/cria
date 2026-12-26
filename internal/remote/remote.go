@@ -62,7 +62,7 @@ const (
 // Servers is the part of the lifecycle the listener reads and drives.
 type Servers interface {
 	serve.Starter
-	Stop(record serve.Record) error
+	Stop(record serve.Record) (killed bool, err error)
 	List() (serve.Listing, error)
 	SnapshotsOver(servers []serve.Server, cache func() (*hubcache.Cache, error)) ([]serve.Status, error)
 	Generating(record serve.Record) serve.Generation

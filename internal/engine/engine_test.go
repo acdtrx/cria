@@ -307,6 +307,7 @@ func TestEveryEngineAnswersItsStartWindow(t *testing.T) {
 		config.BackendMLX:    2 * time.Minute,
 		config.BackendVLLM:   15 * time.Minute,
 		config.BackendSplash: 15 * time.Minute,
+		config.BackendScript: 30 * time.Minute,
 		config.BackendRouter: 2 * time.Minute,
 	}
 	for _, engine := range All() {
@@ -335,6 +336,8 @@ func (programless) RequestModel(config.Launch) string    { return "" }
 func (programless) TakesQuant() bool                     { return false }
 func (programless) HealthPath() string                   { return "/health" }
 func (programless) LoadsLazily() bool                    { return false }
-func (programless) ReplacesCommandLine() bool            { return false }
+func (programless) Liveness() LivenessRule               { return MatchArguments }
+func (programless) SpawnedIsServer() bool                { return true }
+func (programless) StopGrace() time.Duration             { return time.Second }
 func (programless) SlotsPath() (string, bool)            { return "", false }
 func (programless) StartWithin() time.Duration           { return time.Minute }

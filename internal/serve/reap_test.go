@@ -39,7 +39,7 @@ func TestADeadServerLeavesNoRowUnderALivingCria(t *testing.T) {
 	if err != nil {
 		t.Fatalf("starting: %v", err)
 	}
-	t.Cleanup(func() { _ = manager.Kill(record) })
+	t.Cleanup(func() { _, _ = manager.Kill(record) })
 	if live, err := manager.Live(record); err != nil || !live {
 		t.Fatalf("the server reads live=%v (%v) right after its start, want it running", live, err)
 	}

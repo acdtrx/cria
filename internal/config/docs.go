@@ -124,11 +124,12 @@ ENTRY KEYS — models/<id>.toml
 ENGINE KEYS — engines/<engine>.toml
 
 %s
-  An entry names the engine that serves it — "llama", "mlx", "vllm" or "splash",
-  one server per entry. The router is an engine no entry declares: one llama-server
-  per host, serving many models behind one port, so engines/router.toml is the whole
-  of its configuration. Its args are what every model it serves starts from, and its
-  own flags — how many models may be resident, and the rest — go in router_args.
+  An entry names the engine that serves it — "llama", "mlx", "vllm", "splash" or
+  "script", one server per entry. The router is an engine no entry declares: one
+  llama-server per host, serving many models behind one port, so engines/router.toml
+  is the whole of its configuration. Its args are what every model it serves starts
+  from, and its own flags — how many models may be resident, and the rest — go in
+  router_args.
 
 TREE KEYS — config.toml
 
@@ -162,6 +163,40 @@ ARGS ARE THE SERVER'S OWN FLAGS
     above, so args may not restate them:
 
 %s
+
+THE SCRIPT CONTRACT
+
+  An entry with backend = "script" is served by a script you write, which its program
+  names. It is for a server cria has no engine for, and for one that is no process on
+  this host, such as containers across a cluster. cria starts, watches and stops the
+  script; the script makes whatever it starts live and die with it. It owes cria this:
+
+  - Its command line is <program> --model <repo> --host <host> --port <port>, then the
+    args the entry, its engine file and its picks compose, verbatim. HF_TOKEN is in
+    its environment when this host holds one.
+  - Its own options are args like any other: an image, a node count, an environment
+    variable for its server. It takes out the flags it knows and hands the rest to its
+    server.
+  - It stays in the foreground for as long as its server serves, and exits when the
+    server, or any part of it on any machine, is gone. That exit is how cria learns of
+    it. What it writes to stdout and stderr is the log.
+  - On SIGTERM it ends everything it started, wherever that runs, and then exits. It
+    has 60 seconds; after them cria kills the script, and what it had not ended yet
+    may go on running.
+  - A start first removes what an earlier run left behind, before it starts a server:
+    a kill cannot be trapped, and nothing else will remove it. Over a port that still
+    answers, cria waits those 60 seconds for it to refuse a connection, and then ends
+    the script and refuses the start.
+  - Its server answers /v1/models, /v1/completions and /v1/chat/completions on that
+    host and port, and names the model by its repo. A 2xx from /v1/models is what cria
+    reads as serving; a cached model has 30 minutes to get there.
+  - It serves the model from this host's Hugging Face hub cache. Where another machine
+    needs a copy, the script checks for it, and refuses to start without one.
+  - <program> --version prints one line, promptly: what serves, as you want it
+    recorded.
+
+  Try it before cria does: run in a terminal and interrupted, it leaves nothing
+  running anywhere.
 
 HOW THE TREE IS READ
 
@@ -248,12 +283,8 @@ type docsRow struct {
 func schemaRows(s schema, prefix string) []docsRow {
 	var rows []docsRow
 	for _, k := range s {
-		required := "no"
-		if k.required {
-			required = "yes"
-		}
 		rules := k.backendNote() + k.rules
-		rows = append(rows, docsRow{name: prefix + k.name, kind: k.kind.String(), required: required, rules: rules})
+		rows = append(rows, docsRow{name: prefix + k.name, kind: k.kind.String(), required: k.requiredNote(), rules: rules})
 		if k.kind.holdsKeys() {
 			rows = append(rows, schemaRows(k.keys, prefix+k.name+".")...)
 		}
@@ -271,12 +302,12 @@ func schemaRows(s schema, prefix string) []docsRow {
 // the same string, not two copies that drift (docs/cria.md, principle 5).
 func ExampleEntry(backend Backend) string {
 	var file strings.Builder
-	writeComment(&file, fmt.Sprintf(exampleEntryPreamble, backend, entrySchema.requiredNames()))
+	writeComment(&file, fmt.Sprintf(exampleEntryPreamble, backend, entrySchema.requiredNames(backend)))
 	for _, k := range entrySchema {
 		if k.kind.holdsKeys() || !k.takenBy(backend) {
 			continue
 		}
-		if k.uncomment != "" {
+		if k.uncomment != "" && !k.requiredUnder(backend) {
 			writeExampleCommented(&file, k, backend)
 			continue
 		}
@@ -430,11 +461,11 @@ func writeComment(file *strings.Builder, text string) {
 	}
 }
 
-// requiredNames lists the keys a file must set, for an example's preamble.
-func (s schema) requiredNames() string {
+// requiredNames lists the keys a backend's file must set, for its example's preamble.
+func (s schema) requiredNames(backend Backend) string {
 	var names []string
 	for _, k := range s {
-		if k.required {
+		if k.requiredUnder(backend) {
 			names = append(names, k.name)
 		}
 	}

@@ -209,14 +209,14 @@ func (f *fakeServers) Start(entry config.Entry, selection config.Selection, _ to
 		Host: entry.Host, Port: entry.Port, PID: 4242, LogPath: "/state/logs/" + entry.ID + ".log"}, nil
 }
 
-func (f *fakeServers) Stop(record serve.Record) error {
+func (f *fakeServers) Stop(record serve.Record) (bool, error) {
 	f.stopped = append(f.stopped, record.EntryID)
-	return f.stopErr
+	return false, f.stopErr
 }
 
-func (f *fakeServers) Kill(record serve.Record) error {
+func (f *fakeServers) Kill(record serve.Record) (bool, error) {
 	f.killed = append(f.killed, record.EntryID)
-	return f.killErr
+	return false, f.killErr
 }
 
 func (f *fakeServers) Dismiss(record serve.Record) error {
@@ -609,6 +609,10 @@ func TestBackendToggleIsWrittenDown(t *testing.T) {
 		t.Errorf("the toggle left the backend at %q, want %q", frame.prefs.Backend, config.BackendSplash)
 	}
 	frame, _ = press(t, frame, tea.KeyPressMsg{Code: tea.KeyTab})
+	if frame.prefs.Backend != config.BackendScript {
+		t.Errorf("the toggle left the backend at %q, want %q", frame.prefs.Backend, config.BackendScript)
+	}
+	frame, _ = press(t, frame, tea.KeyPressMsg{Code: tea.KeyTab})
 	if frame.prefs.Backend != config.BackendRouter {
 		t.Errorf("the toggle left the backend at %q, want %q", frame.prefs.Backend, config.BackendRouter)
 	}
@@ -983,6 +987,37 @@ func TestFrameDrawsBeforeTheFirstResize(t *testing.T) {
 	frame.width = 31
 	if frame.frameWidth() != 31 {
 		t.Errorf("a 31-cell terminal draws at %d, want 31", frame.frameWidth())
+	}
+}
+
+// A script entry's backend is spelled in Rosewater, a hue no other backend is drawn
+// in (docs/specs/TUI.md).
+func TestAScriptEntrysBackendIsSpelledInRosewater(t *testing.T) {
+	const rosewater = "#f5e0dc"
+	for _, served := range engine.All() {
+		drawn := hexOf(backendTone(served.ID()).GetForeground())
+		if (drawn == rosewater) != (served.ID() == config.BackendScript) {
+			t.Errorf("the %q backend is drawn in %s", served.ID(), drawn)
+		}
+	}
+}
+
+// A script's start refused over a port no holder can be named for has no process to
+// offer a kill of: it is said on the notice line.
+func TestAPortHeldOutOfSightIsSaidOnTheNoticeLine(t *testing.T) {
+	refused := &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, LogPath: "/state/logs/qwen.log"}}
+	lifecycle := &fakeServers{startErr: refused}
+	frame, world, _ := testFrameOn(t, newTestHost(lifecycle))
+	world.tree = testTree()
+	frame = load(t, frame)
+
+	started := startEntry(world.tree.Entries[0], nil, config.Settings{}, func(config.Settings) tools.Report { return usableTools() }, lifecycle)
+	if started.err == nil || len(started.holders) != 0 {
+		t.Fatalf("the start came back as %+v, want a refusal with no holder to kill", started)
+	}
+	next, _ := frame.Update(started)
+	if said := next.(model).alert.text; !strings.Contains(said, "port 8080") || !strings.Contains(said, "cannot see") {
+		t.Errorf("the notice line says %q, want the port held by something cria cannot see", said)
 	}
 }
 

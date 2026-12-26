@@ -43,7 +43,11 @@ func (llama) RequestModel(launch config.Launch) string { return launch.Repo }
 
 func (llama) TakesQuant() bool { return true }
 
-func (llama) ReplacesCommandLine() bool { return false }
+func (llama) Liveness() LivenessRule { return MatchArguments }
+
+func (llama) SpawnedIsServer() bool { return true }
+
+func (llama) StopGrace() time.Duration { return processGrace }
 
 func (llama) HealthPath() string { return llamaHealthPath }
 

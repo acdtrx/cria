@@ -16,6 +16,7 @@ const (
 	mlxFlag    = "--mlx"
 	vllmFlag   = "--vllm"
 	splashFlag = "--splash"
+	scriptFlag = "--script"
 	routerFlag = "--router"
 )
 

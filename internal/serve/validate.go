@@ -91,7 +91,7 @@ func (m *Manager) Displaced(entry config.Entry) (Displacement, error) {
 func (m *Manager) Displace(holder Record) (Record, error) {
 	held := holder
 	held.Selection = picksOf(holder.Selection)
-	if err := m.Stop(holder); err != nil {
+	if _, err := m.Stop(holder); err != nil {
 		return Record{}, err
 	}
 	return held, nil

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"cria/internal/config"
 	"cria/internal/serve"
 )
 
@@ -16,6 +17,32 @@ func serverNamed(id string, pid int, live bool) serve.Server {
 	record.EntryID = id
 	record.PID = pid
 	return serve.Server{Record: record, Live: live}
+}
+
+// A script that had to be killed ended nothing it started, and the stop says so;
+// for every other server the kill was the whole of it (docs/specs/SERVE.md, Stop).
+func TestAStopSaysWhatAKilledScriptMayHaveLeft(t *testing.T) {
+	for _, test := range []struct {
+		backend config.Backend
+		killed  bool
+		warns   bool
+	}{
+		{config.BackendScript, true, true},
+		{config.BackendScript, false, false},
+		{config.BackendLlama, true, false},
+	} {
+		server := serverNamed("qwen", 4242, true)
+		server.Backend = test.backend
+		fake := &fakeServers{listing: serve.Listing{Servers: []serve.Server{server}}, killedOnStop: test.killed}
+		app, _, errOut := newTestApp(testTree(), fake)
+
+		if code := app.stop(nil); code != exitOK {
+			t.Errorf("exit code %d, want %d (stderr: %s)", code, exitOK, errOut)
+		}
+		if warned := strings.Contains(errOut.String(), "may still be running"); warned != test.warns {
+			t.Errorf("a %s stop with killed=%v printed %q, want a warning: %v", test.backend, test.killed, errOut, test.warns)
+		}
+	}
 }
 
 // `cria stop` with nothing named has three cases, and only one of them acts

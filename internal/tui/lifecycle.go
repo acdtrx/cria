@@ -395,7 +395,7 @@ func (m model) acted(msg actedMsg) (model, tea.Cmd) {
 func (m model) stopServer(record serve.Record) (tea.Model, tea.Cmd) {
 	servers := m.host.servers
 	return m.pend(record.EntryID, verbStopping), func() tea.Msg {
-		if err := servers.Stop(record); err != nil {
+		if _, err := servers.Stop(record); err != nil {
 			return actedMsg{entryID: record.EntryID, text: err.Error(), bad: true}
 		}
 		return actedMsg{entryID: record.EntryID}
@@ -407,7 +407,7 @@ func (m model) stopServer(record serve.Record) (tea.Model, tea.Cmd) {
 func (m model) killServer(record serve.Record) (tea.Model, tea.Cmd) {
 	servers := m.host.servers
 	return m.pend(record.EntryID, verbKilling), func() tea.Msg {
-		if err := servers.Kill(record); err != nil {
+		if _, err := servers.Kill(record); err != nil {
 			return actedMsg{entryID: record.EntryID, text: err.Error(), bad: true}
 		}
 		return actedMsg{entryID: record.EntryID}
@@ -450,7 +450,7 @@ func (m model) restartServer(record serve.Record) (tea.Model, tea.Cmd) {
 		if err := serve.Startable(entry, selection, checked); err != nil {
 			return startedMsg{entry: entry, err: err}
 		}
-		if err := servers.Stop(record); err != nil {
+		if _, err := servers.Stop(record); err != nil {
 			return startedMsg{entry: entry, err: err}
 		}
 		return startEntry(entry, selection, settings, func(config.Settings) tools.Report { return checked() }, servers)

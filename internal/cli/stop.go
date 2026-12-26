@@ -110,8 +110,12 @@ func (a *app) stopTheOnlyServer(manager servers, listing serve.Listing) int {
 // record written without an identity, which matches nothing however healthy the
 // server is.
 func (a *app) stopServer(manager servers, server serve.Server) int {
-	if err := manager.Stop(server.Record); err != nil {
+	killed, err := manager.Stop(server.Record)
+	if err != nil {
 		return a.fail("stop %s: %v", server.EntryID, err)
+	}
+	if note := serve.KilledNote(server.Record, killed); note != "" {
+		a.note("%s", note)
 	}
 	if server.Live {
 		a.printf("stopped %s (pid %d on %s)\n", server.EntryID, server.PID, address(server.Record))

@@ -38,8 +38,7 @@ func TestASplashLaunchServesTheRepoQualifiedByItsVariant(t *testing.T) {
 
 // What cria asks a Splash server: /ready, which follows the engine where
 // /health follows only the listener; nothing to warm, since it accepts
-// connections only once loaded; no per-slot signal; and a command line it
-// replaces, so its record is matched on that rule (docs/specs/SERVE.md).
+// connections only once loaded; and no per-slot signal (docs/specs/SERVE.md).
 func TestASplashServerIsReadyWhenItsEngineIs(t *testing.T) {
 	engine := splash{}
 	if engine.ID() != config.BackendSplash {
@@ -57,17 +56,15 @@ func TestASplashServerIsReadyWhenItsEngineIs(t *testing.T) {
 	if path, published := engine.SlotsPath(); published {
 		t.Errorf("the engine claims a slot signal at %q, and cria reads none of Splash's", path)
 	}
-	if !engine.ReplacesCommandLine() {
-		t.Error("the engine says its server keeps its command line, though Splash's pid runs three")
-	}
 }
 
-// Only splash replaces its command line: the rule that loosens the argument
-// match is no other engine's (docs/specs/SERVE.md, Liveness).
-func TestOnlySplashReplacesItsCommandLine(t *testing.T) {
+// Splash's rule and a script's each loosen the argument match, and are no other
+// engine's (docs/specs/SERVE.md, Liveness).
+func TestOnlySplashAndScriptLoosenTheArgumentMatch(t *testing.T) {
+	loosened := map[config.Backend]LivenessRule{config.BackendSplash: MatchProgram, config.BackendScript: MatchStart}
 	for _, engine := range All() {
-		if replaces := engine.ReplacesCommandLine(); replaces != (engine.ID() == config.BackendSplash) {
-			t.Errorf("engine %q reports ReplacesCommandLine=%v", engine.ID(), replaces)
+		if rule := engine.Liveness(); rule != loosened[engine.ID()] {
+			t.Errorf("engine %q is matched by rule %d, want %d", engine.ID(), rule, loosened[engine.ID()])
 		}
 	}
 }

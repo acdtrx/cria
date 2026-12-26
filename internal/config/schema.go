@@ -64,12 +64,13 @@ type key struct {
 	name         string             // the TOML key
 	kind         kind               // the type the file must use
 	required     bool               // absent is an error on its own
+	requiredBy   []Backend          // the backends absent is an error under, for a key the others may leave out
 	onlyBackends []Backend          // the backends that take this key; empty means every backend
 	rules        string             // the docs line: what the key means and what constrains it
 	backendRules map[Backend]string // the rules line one backend's example carries, where what the key does differs by backend
 	example      string             // a valid value in TOML syntax, the same one under every backend
 	examples     map[Backend]string // a value per backend, where the backends genuinely differ
-	uncomment    string             // set, an example carries this key commented out, and this says what to put in it
+	uncomment    string             // set, an example carries this key commented out where it may be left out, and this says what to put in it
 	keys         schema             // kindTable only: the sub-table's own keys
 	check        func(v any) error  // the value rules this key can judge on its own
 }
@@ -80,6 +81,27 @@ type key struct {
 // needs no third state.
 func (k key) takenBy(backend Backend) bool {
 	return len(k.onlyBackends) == 0 || slices.Contains(k.onlyBackends, backend)
+}
+
+// requiredUnder reports whether a file for this backend must set this key.
+func (k key) requiredUnder(backend Backend) bool {
+	return k.required || slices.Contains(k.requiredBy, backend)
+}
+
+// requiredNote is the docs table's required column: the backends that need the key,
+// where it is not all of them or none.
+func (k key) requiredNote() string {
+	if k.required {
+		return "yes"
+	}
+	if len(k.requiredBy) == 0 {
+		return "no"
+	}
+	named := make([]string, 0, len(k.requiredBy))
+	for _, backend := range k.requiredBy {
+		named = append(named, string(backend))
+	}
+	return strings.Join(named, ", ")
 }
 
 // takenByNamed is the clause a refusal opens with: which engines this key
@@ -158,8 +180,8 @@ var entrySchema = schema{
 		name:     "backend",
 		kind:     kindString,
 		required: true,
-		rules:    `the server program to run: "llama" (llama-server), "mlx" (mlx_lm.server), "vllm" (vllm serve) or "splash" (splash serve)`,
-		examples: map[Backend]string{BackendLlama: `"llama"`, BackendMLX: `"mlx"`, BackendVLLM: `"vllm"`, BackendSplash: `"splash"`},
+		rules:    `the server program to run: "llama" (llama-server), "mlx" (mlx_lm.server), "vllm" (vllm serve), "splash" (splash serve) or "script" (a script of your own, which program names)`,
+		examples: map[Backend]string{BackendLlama: `"llama"`, BackendMLX: `"mlx"`, BackendVLLM: `"vllm"`, BackendSplash: `"splash"`, BackendScript: `"script"`},
 		check:    checkBackend,
 	},
 	{
@@ -172,6 +194,7 @@ var entrySchema = schema{
 			BackendMLX:    `"mlx-community/Qwen3-30B-A3B-4bit"`,
 			BackendVLLM:   `"Qwen/Qwen3-30B-A3B-FP8"`,
 			BackendSplash: `"unsloth/Qwen3.8-27B-GGUF"`,
+			BackendScript: `"Qwen/Qwen3-235B-A22B-FP8"`,
 		},
 		check: checkRepo,
 	},
@@ -179,7 +202,7 @@ var entrySchema = schema{
 		name:         "quant",
 		kind:         kindString,
 		onlyBackends: []Backend{BackendLlama, BackendSplash},
-		rules:        "the GGUF variant to serve, spelled exactly as the repo's files name it, UD- prefix and all. Omitted, llama-server picks the repo's default, while splash serves a repo that holds one model and refuses one that holds several (an mlx or vllm quantization is its own repo, and so is an MLX repo under splash, which takes no quant)",
+		rules:        "the GGUF variant to serve, spelled exactly as the repo's files name it, UD- prefix and all. Omitted, llama-server picks the repo's default, while splash serves a repo that holds one model and refuses one that holds several (an mlx or vllm quantization is its own repo, and so is an MLX repo under splash, which takes no quant; a script takes none, and an option its script has for one goes in args)",
 		backendRules: map[Backend]string{
 			BackendLlama:  "the quantization to serve, spelled exactly as the repo's files name it, UD- prefix and all; omit it and the server picks the repo's default (an mlx or vllm quantization is its own repo)",
 			BackendSplash: "the GGUF variant to serve, spelled exactly as the repo's files name it, UD- prefix and all. Without one, Splash serves a repo that holds one model and refuses one that holds several; an MLX repo is its own quantization and takes none",
@@ -210,6 +233,7 @@ var entrySchema = schema{
 			BackendMLX:    `"Qwen3 30B A3B (MLX 4bit)"`,
 			BackendVLLM:   `"Qwen3 30B A3B (vLLM FP8)"`,
 			BackendSplash: `"Qwen3.8 27B (Splash)"`,
+			BackendScript: `"Qwen3 235B A22B (four nodes)"`,
 		},
 		check: checkNonEmpty,
 	},
@@ -217,19 +241,28 @@ var entrySchema = schema{
 		name:  "args",
 		kind:  kindStringList,
 		rules: "what this model is served with: the server's own flags, token for token, passed verbatim. They override the flags engines/<backend>.toml sets for every entry, and cria composes the model, port and host flags itself",
+		backendRules: map[Backend]string{
+			BackendScript: "what the script is passed after --model, --host and --port, token for token: options of its own and its server's flags alike, which the script tells apart. They override the flags engines/script.toml sets for every script entry",
+		},
 		examples: map[Backend]string{
 			BackendLlama:  `["--ctx-size", "16384", "--jinja"]`,
 			BackendMLX:    `["--max-tokens", "32768"]`,
 			BackendVLLM:   `["--max-model-len", "32768", "--reasoning-parser", "qwen3"]`,
 			BackendSplash: `["--max-context", "128K"]`,
+			BackendScript: `["--nodes", "4", "--max-model-len", "65536"]`,
 		},
 		check: checkArgs,
 	},
 	{
-		name:  "program",
-		kind:  kindString,
-		rules: "absolute path to the program that serves this entry, in place of the one [tools] or PATH names for its backend: another build of the same server, started with the same command line. Write it only when the entry needs that build. The path is true of one machine: where it names nothing cria can run, the entry is listed and does not start. The router serves every model with its own llama-server, so it skips an entry held under a combination that names a program",
+		name:       "program",
+		kind:       kindString,
+		requiredBy: []Backend{BackendScript},
+		rules:      "absolute path to the program that serves this entry, in place of the one [tools] or PATH names for its backend: another build of the same server, started with the same command line. Write it only when the entry needs that build. The path is true of one machine: where it names nothing cria can run, the entry is listed and does not start. The router serves every model with its own llama-server, so it skips an entry held under a combination that names a program. A script entry has no other program: it must name one, the script that serves it, written against THE SCRIPT CONTRACT in `cria docs`",
+		backendRules: map[Backend]string{
+			BackendScript: "absolute path to the script that serves this entry, written against THE SCRIPT CONTRACT in `cria docs`. The path is true of one machine: where it names nothing cria can run, the entry is listed and does not start",
+		},
 		examples: map[Backend]string{
+			BackendScript: `"/home/me/bin/serve-cluster"`,
 			BackendLlama:  `"/Users/me/src/llama.cpp/build/bin/llama-server"`,
 			BackendMLX:    `"/Users/me/src/mlx-lm/.venv/bin/mlx_lm.server"`,
 			BackendVLLM:   `"/home/me/src/vllm/.venv/bin/vllm"`,
@@ -247,6 +280,7 @@ var entrySchema = schema{
 			BackendMLX:    `{ context_window = 40960, max_output_tokens = 32768, reasoning = true }`,
 			BackendVLLM:   `{ context_window = 32768, max_output_tokens = 16384, reasoning = true }`,
 			BackendSplash: `{ context_window = 131072, max_output_tokens = 32768, reasoning = true }`,
+			BackendScript: `{ context_window = 65536, max_output_tokens = 32768, reasoning = true }`,
 		},
 		uncomment: "Uncomment the line below and put this model's own facts in it.",
 		check:     checkClient,
@@ -296,7 +330,7 @@ var choiceOptionSchema = schema{
 		kind:     kindString,
 		required: true,
 		rules:    "the pick's name, unique within its choice; spelled like an entry id",
-		examples: map[Backend]string{BackendLlama: `"q4"`, BackendMLX: `"4bit"`, BackendVLLM: `"fp8"`, BackendSplash: `"a3b"`},
+		examples: map[Backend]string{BackendLlama: `"q4"`, BackendMLX: `"4bit"`, BackendVLLM: `"fp8"`, BackendSplash: `"a3b"`, BackendScript: `"thinking"`},
 		check:    checkName,
 	},
 	{
@@ -316,6 +350,7 @@ var choiceOptionSchema = schema{
 			BackendMLX:    `"mlx-community/Qwen3-30B-A3B-8bit"`,
 			BackendVLLM:   `"Qwen/Qwen3-30B-A3B-Instruct-2507-FP8"`,
 			BackendSplash: `"unsloth/Qwen3.6-35B-A3B-GGUF"`,
+			BackendScript: `"Qwen/Qwen3-235B-A22B-Thinking-2507-FP8"`,
 		},
 		check: checkRepo,
 	},
@@ -328,6 +363,7 @@ var choiceOptionSchema = schema{
 			BackendMLX:    `["--max-tokens", "8192"]`,
 			BackendVLLM:   `["--max-model-len", "131072"]`,
 			BackendSplash: `["--max-context", "256K"]`,
+			BackendScript: `["--max-model-len", "131072"]`,
 		},
 		check: checkArgs,
 	},
@@ -336,6 +372,7 @@ var choiceOptionSchema = schema{
 		kind:  kindString,
 		rules: "absolute path to the program that serves the entry when this option is picked, replacing the entry's program or its backend's own; only one choice's options may set it. A path cria cannot run refuses the combinations that pick it and no other",
 		examples: map[Backend]string{
+			BackendScript: `"/home/me/bin/serve-cluster-nightly"`,
 			BackendLlama:  `"/Users/me/src/llama.cpp-pr/build/bin/llama-server"`,
 			BackendMLX:    `"/Users/me/src/mlx-lm-pr/.venv/bin/mlx_lm.server"`,
 			BackendVLLM:   `"/home/me/src/vllm-pr/.venv/bin/vllm"`,
@@ -355,6 +392,7 @@ var choiceOptionSchema = schema{
 			BackendMLX:    `{ max_output_tokens = 8192 }`,
 			BackendVLLM:   `{ context_window = 131072 }`,
 			BackendSplash: `{ context_window = 262144 }`,
+			BackendScript: `{ context_window = 131072 }`,
 		},
 		check: checkClient,
 	},
@@ -393,6 +431,7 @@ var engineSchema = schema{
 			BackendMLX:    `["--log-level", "INFO"]`,
 			BackendVLLM:   `["--gpu-memory-utilization", "0.85"]`,
 			BackendSplash: `["--allowed-host", "mymac.local"]`,
+			BackendScript: `["--image", "vllm/vllm-openai:latest"]`,
 			BackendRouter: `["-ngl", "99", "-fa", "on"]`,
 		},
 		check: checkArgs,

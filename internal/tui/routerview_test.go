@@ -125,11 +125,11 @@ func TestTheEngineToggleReachesTheRoutersOwnView(t *testing.T) {
 	world.tree = choicesTree()
 	frame = load(t, frame)
 
-	for range 4 {
+	for range 5 {
 		frame, _ = press(t, frame, tea.KeyPressMsg{Code: tea.KeyTab})
 	}
 	if frame.prefs.Backend != config.BackendRouter {
-		t.Fatalf("four presses left the toggle on %q, want the router", frame.prefs.Backend)
+		t.Fatalf("five presses left the toggle on %q, want the router", frame.prefs.Backend)
 	}
 
 	frame = frame.observed(frame.refresh().(snapshotMsg))

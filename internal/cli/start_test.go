@@ -568,6 +568,7 @@ func TestStartWaitWindowIsTheEngines(t *testing.T) {
 	}{
 		{backend: config.BackendLlama, settles: false},
 		{backend: config.BackendVLLM, settles: true},
+		{backend: config.BackendScript, settles: true},
 	}
 	for _, test := range cases {
 		t.Run(string(test.backend), func(t *testing.T) {

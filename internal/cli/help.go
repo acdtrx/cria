@@ -33,7 +33,7 @@ SUBCOMMANDS
                                HTTP, on the port config.toml's [remote] names; token prints what it has to
                                send, launchd generates the agent that keeps it running while you are logged in
   list [--paths]               the entries the config tree declares
-  new <id> [--llama|--mlx|--vllm|--splash]
+  new <id> [--llama|--mlx|--vllm|--splash|--script]
                                scaffold an entry file and open your editor on it
   edit <id>                    open an entry's file in $VISUAL, else $EDITOR
   docs                         print the config schema and a complete example of every file
@@ -57,6 +57,7 @@ FLAGS
   --mlx          new: scaffold an mlx entry
   --vllm         new: scaffold a vllm entry
   --splash       new: scaffold a splash entry
+  --script       new: scaffold a script entry — served by a script of your own
   --version      print the version of this binary
   --help, -h     this page
 

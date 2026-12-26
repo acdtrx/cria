@@ -47,6 +47,10 @@ type spawner func(launch) (int, error)
 // this launch would then replace and leave its server running with nothing naming
 // it, or take the port. So nothing but the log stands between those looks and the
 // spawn.
+//
+// An engine whose spawned process is not the server has one step more: a port that
+// already answers, with no holder cria can name, has to go quiet before the start
+// returns (awaitQuiet).
 func (m *Manager) Start(entry config.Entry, selection config.Selection, report tools.Report) (Record, error) {
 	// The refusal already names the entry, the choice and what could have been
 	// picked instead — everything a caller would add.
@@ -81,6 +85,8 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 		return Record{}, err
 	}
 
+	occupied := !served.SpawnedIsServer() && m.answers(probeAddress(entry.Host, entry.Port))
+
 	launchedAt := time.Now()
 	logPath := m.logPath(entry.ID, launchedAt)
 	log, err := m.createLog(logPath)
@@ -101,6 +107,11 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 		// error is dropped here.
 		_ = os.Remove(logPath)
 		return Record{}, fmt.Errorf("cannot start %s: %w", entry.ID, err)
+	}
+	if occupied {
+		// Ahead of the record, which is what puts the server in sight of everything
+		// that observes.
+		defer m.await(pid)()
 	}
 
 	identity, captureErr := m.captureIdentity(pid, launchedProgram(served, command))
@@ -131,6 +142,11 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 	if captureErr != nil {
 		return record, fmt.Errorf("%s was started as pid %d (log: %s), but cria could not read the process table to identify it: %w",
 			entry.ID, pid, logPath, captureErr)
+	}
+	if occupied {
+		if err := m.awaitQuiet(record, served); err != nil {
+			return Record{}, err
+		}
 	}
 	return record, nil
 }
@@ -164,11 +180,9 @@ func (m *Manager) refuseIfRunning(entryID string) error {
 //
 // Two answers end the wait with no identity at all. A pid that has gone was a
 // server that failed on its first breath; a pid that never names the program
-// within the window is either that same failure lingering as an unreaped
-// "<defunct>" row — recording it would produce a record matching itself forever,
-// claiming to be live — or a spawn cria simply could not attribute. Neither is
-// the process cria launched: the record takes no identity, matches nothing, and
-// reads as exited with its log as the crash report.
+// within the window is a spawn cria could not attribute. Neither is the process
+// cria launched: the record takes no identity, matches nothing, and reads as
+// exited with its log as the crash report.
 func (m *Manager) captureIdentity(pid int, launched func(command string) bool) (procs.Identity, error) {
 	deadline := time.Now().Add(m.settle)
 	for {

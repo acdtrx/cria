@@ -92,7 +92,7 @@ const (
 // a listening port or a process on the host.
 type servers interface {
 	Start(entry config.Entry, selection config.Selection, report tools.Report) (serve.Record, error)
-	Stop(record serve.Record) error
+	Stop(record serve.Record) (killed bool, err error)
 	List() (serve.Listing, error)
 	Running(entryID string) (serve.Server, bool, error)
 	Snapshot(record serve.Record) (serve.Status, error)

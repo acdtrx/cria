@@ -288,7 +288,7 @@ func startRefusal(err error, selection config.Selection) error {
 		return refusal{runningOtherPicks, err.Error()}
 	case held.Use.Managed != nil:
 		return refusal{portBusy, err.Error()}
-	case held.Use.Router != nil:
+	case held.Use.Router != nil, held.Unseen != nil:
 		return refusal{refused, err.Error()}
 	}
 	return refusal{portForeign, err.Error()}
@@ -310,7 +310,7 @@ func (l *listener) stop(asked *change) (any, error) {
 		if server.EntryID != asked.id || !server.Live {
 			continue
 		}
-		if err := l.Servers.Stop(server.Record); err != nil {
+		if _, err := l.Servers.Stop(server.Record); err != nil {
 			return nil, err
 		}
 		return stoppedDocument{Entry: asked.id}, nil

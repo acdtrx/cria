@@ -41,10 +41,14 @@ func (splash) RequestModel(launch config.Launch) string { return hubReference(la
 
 func (splash) TakesQuant() bool { return true }
 
-// ReplacesCommandLine is true: the pid cria spawns runs the `splash` script,
-// then its launcher, then the server under arguments the launcher rewrote —
-// the last exec minutes later when the model is still to be fetched.
-func (splash) ReplacesCommandLine() bool { return true }
+// Liveness is the program's: the pid cria spawns runs the `splash` script, then
+// its launcher, then the server under arguments the launcher rewrote — the last
+// exec minutes later when the model is still to be fetched.
+func (splash) Liveness() LivenessRule { return MatchProgram }
+
+func (splash) SpawnedIsServer() bool { return true }
+
+func (splash) StopGrace() time.Duration { return processGrace }
 
 func (splash) HealthPath() string { return splashHealthPath }
 

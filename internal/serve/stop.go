@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"syscall"
 	"time"
+
+	"cria/internal/engine"
 )
 
 // Stop ends a server the way docs/specs/SERVE.md settles it: SIGTERM, a grace
@@ -25,14 +27,33 @@ import (
 // It ends the router as readily as an entry's server: the escalation is the
 // same signal at the same group, and where the record to remove lives is the
 // record's own answer (recordPathOf).
-func (m *Manager) Stop(record Record) error {
-	return m.end(record, m.grace)
+//
+// killed reports whether it took a SIGKILL, which is what may leave behind what a
+// server started out of a signal's reach (KilledNote).
+func (m *Manager) Stop(record Record) (killed bool, err error) {
+	served, err := engine.For(record.Backend)
+	if err != nil {
+		return false, err
+	}
+	return m.end(record, m.grace(served))
 }
 
 // Kill is Stop without the grace: SIGKILL straight away, for a server that is
 // wedged or that the user does not want to wait for.
-func (m *Manager) Kill(record Record) error {
+func (m *Manager) Kill(record Record) (killed bool, err error) {
 	return m.end(record, 0)
+}
+
+// KilledNote is what a face says after a stop that had to kill, and empty when
+// there is nothing to say. A signal ends every process in the server's group, so
+// only a server that is not one of them can outlive it: containers and other
+// machines are the script's to clear, and a killed script did not.
+func KilledNote(record Record, killed bool) string {
+	served, err := engine.For(record.Backend)
+	if !killed || err != nil || served.SpawnedIsServer() {
+		return ""
+	}
+	return fmt.Sprintf("%s was killed before it exited, so what it started may still be running, here or on another machine", record.EntryID)
 }
 
 // Dismiss clears the record of a server that has exited — the crash report, once
@@ -53,39 +74,42 @@ func (m *Manager) Dismiss(record Record) error {
 // end is the whole escalation. grace is how long SIGTERM is given before SIGKILL
 // follows; zero skips SIGTERM entirely. A confirmed exit is what removes the
 // record, wherever the record lives (recordPathOf).
-func (m *Manager) end(record Record, grace time.Duration) error {
+func (m *Manager) end(record Record, grace time.Duration) (killed bool, err error) {
 	live, err := m.Live(record)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	if live && grace > 0 {
 		if err := signalled(m.host.TerminateGroup(record.PID)); err != nil {
-			return err
+			return false, err
 		}
 		gone, err := m.waitGone(record, grace)
 		if err != nil {
-			return err
+			return false, err
 		}
 		live = !gone
 	}
 
 	if live {
-		if err := signalled(m.host.KillGroup(record.PID)); err != nil {
-			return err
+		sent := m.host.KillGroup(record.PID)
+		if err := signalled(sent); err != nil {
+			return false, err
 		}
+		// A group with nobody left in it exited by itself: nothing was killed.
+		killed = sent == nil
 		gone, err := m.waitGone(record, m.confirm)
 		if err != nil {
-			return err
+			return killed, err
 		}
 		if !gone {
 			// The record stays: it names a process that is still holding whatever
 			// it holds, and cria must keep showing it rather than forget it.
-			return fmt.Errorf("%s did not exit: pid %d is still running %s after SIGKILL",
+			return killed, fmt.Errorf("%s did not exit: pid %d is still running %s after SIGKILL",
 				record.EntryID, record.PID, m.confirm)
 		}
 	}
-	return removeRecordAt(m.recordPathOf(record))
+	return killed, removeRecordAt(m.recordPathOf(record))
 }
 
 // signalled judges a group signal's answer. ESRCH says no process is left in the

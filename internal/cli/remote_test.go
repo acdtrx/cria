@@ -29,6 +29,9 @@ import (
 const dispatchRole = "CRIA_CLI_DISPATCH"
 
 func TestMain(m *testing.M) {
+	if os.Getenv(scriptServerRole) != "" {
+		runScriptServer()
+	}
 	if line := os.Getenv(dispatchRole); line != "" {
 		os.Exit(Dispatch(strings.Fields(line), "9.9.9-test", nil))
 	}
@@ -236,7 +239,7 @@ func TestSIGTERMEndsTheListenerAndNoServer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("starting the server: %v", err)
 	}
-	t.Cleanup(func() { _ = manager.Kill(record) })
+	t.Cleanup(func() { _, _ = manager.Kill(record) })
 
 	binary, err := os.Executable()
 	if err != nil {
@@ -314,7 +317,7 @@ func TestSIGTERMEndsTheListenerAndNoServer(t *testing.T) {
 	if err != nil || !running {
 		t.Fatalf("the started server runs=%v (%v), want it running", running, err)
 	}
-	t.Cleanup(func() { _ = manager.Kill(second.Record) })
+	t.Cleanup(func() { _, _ = manager.Kill(second.Record) })
 
 	if err := listener.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatalf("signalling the listener: %v", err)

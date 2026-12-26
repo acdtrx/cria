@@ -94,7 +94,11 @@ func (router) RequestModel(config.Launch) string { return "" }
 // answers, for the same files.
 func (router) TakesQuant() bool { return true }
 
-func (router) ReplacesCommandLine() bool { return false }
+func (router) Liveness() LivenessRule { return MatchArguments }
+
+func (router) SpawnedIsServer() bool { return true }
+
+func (router) StopGrace() time.Duration { return processGrace }
 
 func (router) HealthPath() string { return routerHealthPath }
 
@@ -127,7 +131,7 @@ func PresetArgs(path string) []string { return []string{presetFlag, path} }
 // the models it can hold are the ones that program serves. An entry served by
 // another program has no router to be included in — the refusal names both
 // programs, because that is the fact the author has to work with rather than a
-// rule cria invented.
+// rule cria invented. A script entry's program is its own, so no engine can name it.
 //
 // The router itself is refused too. No entry declares it (config.Backends), so
 // an id held under it is a store naming an engine where a model should be.
@@ -138,6 +142,10 @@ func RouterServes(backend config.Backend) error {
 	}
 	if !slices.Contains(config.Backends(), backend) {
 		return fmt.Errorf("%q is an engine rather than a model: the router serves the entries the tree declares, and no entry declares %q", backend, backend)
+	}
+	if served.Program() == "" {
+		return fmt.Errorf("%s entries are served by a script of their own, and the router is %s in router mode; only %s entries can be included in it",
+			backend, (router{}).Program(), config.BackendLlama)
 	}
 	if served.Program() != (router{}).Program() {
 		return fmt.Errorf("%s entries are served by %s, and the router is %s in router mode; only %s entries can be included in it",

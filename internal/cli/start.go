@@ -275,8 +275,12 @@ func (a *app) awaitGreen(manager servers, record serve.Record, interrupted func(
 
 		switch status.Phase {
 		case serve.PhaseRunning:
-			if refusal := a.listenerRefusal(manager, record); refusal != "" {
-				return status, since(began), errors.New(refusal)
+			// Where the spawned process is not the server, the listener is someone
+			// else's by design, and says nothing against the start.
+			if served.SpawnedIsServer() {
+				if refusal := a.listenerRefusal(manager, record); refusal != "" {
+					return status, since(began), errors.New(refusal)
+				}
 			}
 			if refusal := a.loadRefusal(manager, record, began); refusal != "" {
 				return status, since(began), errors.New(refusal)

@@ -23,7 +23,8 @@
   asks whether a server is alive, and keeps nothing of how they ended; between two such
   questions a dead one is still in the process table.
 - The host provides `llama-server`, `mlx_lm.server`, `vllm`, `splash` and `hf`. cria detects them,
-  reports what a missing or unfit one disables, and installs nothing.
+  reports what a missing or unfit one disables, and installs nothing. A script entry
+  uses none of them: its program is a script its author wrote, which the entry names.
 
 ## State
 
@@ -123,14 +124,19 @@ tree the tools write.
 - **An engine knows, it never acts** (settled 2026-08-31, the boundary as three
   implementations left it). The interface is paths, predicates and composition —
   id, program, tool, model args, the name a request carries, quant rule, health
-  path, lazy-load, slots path, start window, and whether its server replaces its
-  own command line (which liveness rule `serve` applies, `docs/specs/SERVE.md`) —
-  and every transport stays a `serve.Manager` field: spawn, probe, complete,
+  path, lazy-load, slots path, start window, the stop's grace, the liveness rule
+  `serve` applies, and whether the process cria spawns is the server itself
+  (`docs/specs/SERVE.md`) — and every transport stays a `serve.Manager` field: spawn, probe, complete,
   slots, bench, and the router's two (one listing read, one load/unload sender).
   The router proved the boundary rather than bending it: it composes a preset file
   where the others compose argv, and it names its own endpoints and states, but
   the requests to them are `serve`'s like all the others. That is what keeps an
   engine implementable by something that is not a process at all.
+- **An engine may have no program of the host's.** The script engine has none: the
+  entry names what serves it, so the tool check has no finding for it and the process
+  scan nothing to look for. The process it spawns is not the server either, and that
+  one answer is what `serve` and `cli` ask before they wait for a port to go quiet,
+  corroborate a green by its listener, or warn after a kill.
 - **Not every engine is a backend an entry may declare** (settled 2026-08-31).
   `config.Engines()` is what the tree may configure — engine files, records,
   display; `config.Backends()` is the narrower set an entry's `backend` key may
@@ -152,7 +158,7 @@ tree the tools write.
 | `internal/config` | the config tree, its schema, the schema's own documentation, and how an args list pairs into flag groups (`specs/CONFIG.md`) | `Load(root)`, `FlagGroups(args)` | — |
 | `internal/format` | how a size, a duration and a Hub reference are spelled, and the bench's table and progress wording the CLI and the TUI share | `Bytes`, `HubReference`, `BenchTaskHeader`, … | — |
 | `internal/tools` | which managed programs the host has and what each one's state disables, and the same of a program an entry names (`specs/TOOLS.md`) | `Check(settings)`, `CheckEntryProgram` | `config` |
-| `internal/engine` | what cria knows about each way of serving — llama, mlx, vllm, splash and the router: the program, the model reference, the endpoints, the warm and slot rules, and the router's preset composition (`specs/SERVE.md`) | `For(backend)`, `All()`, `RouterPreset` | `config`, `tools` |
+| `internal/engine` | what cria knows about each way of serving — llama, mlx, vllm, splash, script and the router: the program, the model reference, the endpoints, the warm and slot rules, how its process is matched and stopped, and the router's preset composition (`specs/SERVE.md`) | `For(backend)`, `All()`, `RouterPreset` | `config`, `tools` |
 | `internal/procs` | every `ps`/`lsof` exec and every signal cria sends (`specs/SERVE.md`) | `System{}` (a `Host`) | `engine`, `tools` |
 | `internal/picks` | what has been chosen: the option picked on each entry's axes, and which entries the router holds and under what (`specs/CONFIG.md`) | `Load`/`Save`, `LoadRouter`/`SaveRouter` | `config` |
 | `internal/hubcache` | the cache walk, true blob-deduped sizes, entry presence, and the delete plans — carried out by cria, or by `hf cache rm` where hf's shared blob store holds the bytes (`specs/CACHE.md`) | `Read(root)`, `Plan*`/`Execute` | `config`, `engine` |
@@ -330,8 +336,9 @@ display its percentage and nothing else, and never blocks a start.
 
 **`ps` and `lsof` → identity and attribution.** `procs` is the single route to the
 process table. It answers four questions: is this pid the process cria recorded
-(command arguments and start time, so a recycled pid cannot impersonate a dead
-server), what does it cost, which server processes exist — the foreign scan,
+(start time, and the command arguments as far as its engine's liveness rule
+compares them, so a recycled pid cannot impersonate a dead server; one that has
+exited and was not collected is gone), what does it cost, which server processes exist — the foreign scan,
 looking for the programs the engines name — and who holds a port (the attributed
 refusal).
 

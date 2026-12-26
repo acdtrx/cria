@@ -45,16 +45,17 @@ func (m *Manager) Live(record Record) (bool, error) {
 // from impersonating a dead server. Most also keep the argument match
 // (procs.Identity.SameProcess). An engine whose server replaces its own command
 // line cannot: its pid runs a script, a launcher and then the server, and the
-// last of them rewrites the arguments. Its record is matched on the start time
-// and on the shapes those command lines take instead (runsLaunchedServer).
+// last of them rewrites the arguments. Its record is matched on the shapes those
+// command lines take instead (runsLaunchedServer), and one whose program may go on
+// to run anything on the start time alone.
 func isLaunchedServer(served engine.Engine, recorded procs.Identity, launched []string, now procs.Identity) bool {
-	if !served.ReplacesCommandLine() {
+	if served.Liveness() == engine.MatchArguments {
 		return recorded.SameProcess(now)
 	}
 	if (recorded == procs.Identity{}) || recorded.StartedAt != now.StartedAt {
 		return false
 	}
-	return runsLaunchedServer(now.Command, launched, served.Program())
+	return served.Liveness() == engine.MatchStart || runsLaunchedServer(now.Command, launched, served.Program())
 }
 
 // runsLaunchedServer reports whether a command line, as `ps` prints it, is one
@@ -89,10 +90,14 @@ func runsLaunchedServer(command string, launched []string, program tools.Name) b
 // its interpreter, in argv[1]. An engine whose server replaces its command line
 // is asked the liveness question instead, since of its command lines only the
 // first names that path, and only for some tens of milliseconds
-// (docs/specs/SERVE.md, Process model).
+// (docs/specs/SERVE.md, Process model). A program that may exec anything at once
+// has nothing to wait for: whatever the pid shows is it.
 func launchedProgram(served engine.Engine, command []string) func(string) bool {
-	if served.ReplacesCommandLine() {
+	switch served.Liveness() {
+	case engine.MatchProgram:
 		return func(running string) bool { return runsLaunchedServer(running, command, served.Program()) }
+	case engine.MatchStart:
+		return func(string) bool { return true }
 	}
 	return func(running string) bool { return strings.Contains(running, command[0]) }
 }

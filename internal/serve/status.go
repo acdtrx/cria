@@ -164,6 +164,11 @@ func (m *Manager) observe(server Server, cache cacheReader) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
+	if m.awaits(server.PID) {
+		status.Phase = PhaseStarting
+		status.Health = Health{URL: probeURL(served, server.Record), Detail: awaitingDetail}
+		return status, nil
+	}
 	status.Health = m.probe(probeURL(served, server.Record))
 	seen := observation{
 		live:     true,
