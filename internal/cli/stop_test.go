@@ -25,19 +25,28 @@ func TestAStopSaysWhatAKilledScriptMayHaveLeft(t *testing.T) {
 	for _, test := range []struct {
 		backend config.Backend
 		killed  bool
+		fails   error
 		warns   bool
 	}{
-		{config.BackendScript, true, true},
-		{config.BackendScript, false, false},
-		{config.BackendLlama, true, false},
+		{config.BackendScript, true, nil, true},
+		{config.BackendScript, true, errors.New("pid 4242 is still running"), true},
+		{config.BackendScript, false, nil, false},
+		{config.BackendLlama, true, nil, false},
 	} {
 		server := serverNamed("qwen", 4242, true)
 		server.Backend = test.backend
-		fake := &fakeServers{listing: serve.Listing{Servers: []serve.Server{server}}, killedOnStop: test.killed}
+		fake := &fakeServers{listing: serve.Listing{Servers: []serve.Server{server}}, killedOnStop: test.killed, stopErr: test.fails}
 		app, _, errOut := newTestApp(testTree(), fake)
 
-		if code := app.stop(nil); code != exitOK {
-			t.Errorf("exit code %d, want %d (stderr: %s)", code, exitOK, errOut)
+		want := exitOK
+		if test.fails != nil {
+			want = exitFailure
+		}
+		if code := app.stop(nil); code != want {
+			t.Errorf("exit code %d, want %d (stderr: %s)", code, want, errOut)
+		}
+		if test.fails != nil && !strings.Contains(errOut.String(), test.fails.Error()) {
+			t.Errorf("a failed stop printed %q, want %q in it", errOut, test.fails)
 		}
 		if warned := strings.Contains(errOut.String(), "may still be running"); warned != test.warns {
 			t.Errorf("a %s stop with killed=%v printed %q, want a warning: %v", test.backend, test.killed, errOut, test.warns)

@@ -111,11 +111,11 @@ func (a *app) stopTheOnlyServer(manager servers, listing serve.Listing) int {
 // server is.
 func (a *app) stopServer(manager servers, server serve.Server) int {
 	killed, err := manager.Stop(server.Record)
-	if err != nil {
-		return a.fail("stop %s: %v", server.EntryID, err)
-	}
 	if note := serve.KilledNote(server.Record, killed); note != "" {
 		a.note("%s", note)
+	}
+	if err != nil {
+		return a.fail("stop %s: %v", server.EntryID, err)
 	}
 	if server.Live {
 		a.printf("stopped %s (pid %d on %s)\n", server.EntryID, server.PID, address(server.Record))
