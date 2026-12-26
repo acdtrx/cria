@@ -9,8 +9,8 @@ cria replacing a tool. A `script` entry is served by a script its author wrote
 against a contract: cria starts, watches and stops the script, and the script
 does the rest. The same holds for any server cria has no engine for.
 
-Built after `docs/features/entry-program.md`: a script entry names its script
-with `program`.
+A script entry names its script with `program` (`docs/specs/CONFIG.md`, The
+program an entry names).
 
 ## Specs
 
