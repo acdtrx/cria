@@ -247,7 +247,7 @@ func TestValidateOfAScriptThatHasToBeKilled(t *testing.T) {
 			if len(listing.Servers) != 0 || scripttest.AnsweredBy(target.Port) == "" {
 				t.Errorf("the validation left %+v, want nothing put back onto a port that answers", listing)
 			}
-			for _, want := range []string{fmt.Sprintf("port %d still answers", target.Port), "`cria stop cluster`, then `cria start holder`"} {
+			for _, want := range []string{fmt.Sprintf("port %d still answers", target.Port), "`cria start cluster`, whose script removes what the killed one left, then `cria stop cluster`, then `cria start holder`"} {
 				if got := lastLine(errOut.String()); !strings.Contains(got, want) {
 					t.Errorf("cria's last line is %q, want it to contain %q", got, want)
 				}

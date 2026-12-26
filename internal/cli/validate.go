@@ -337,24 +337,31 @@ func untold(target config.Entry, holding bool, held serve.Record) string {
 }
 
 // unremoved is the same for a target whose start was refused over a port that never
-// went quiet: what answers was there before it, and is nothing cria can name.
+// went quiet, which answered before anything of the target's was there.
 func unremoved(target config.Entry, holding bool, held serve.Record) string {
 	const before = ", as it did before the start, from something cria cannot see"
 	if !holding {
 		return before
 	}
-	return fmt.Sprintf("%s; %s was not put back; `cria stop %s`, then `cria start %s`", before, held.EntryID, target.ID, held.EntryID)
+	return fmt.Sprintf("%s; %s was not put back; %s", before, held.EntryID, wayBack(target, held))
 }
 
 // unclearable is the same for a target that is gone while what it started still holds
-// the port. With nothing displaced, the target's own next start is what removes that:
-// a script owes it (docs/specs/SERVE.md, Script-served entries).
+// the port.
 func unclearable(target config.Entry, holding bool, held serve.Record) string {
 	if !holding {
 		return fmt.Sprintf("; what it started is still there; `cria start %s` has its script remove it, then `cria stop %s`", target.ID, target.ID)
 	}
-	return fmt.Sprintf("; what it started still holds it and %s was not put back; `cria stop %s`, then `cria start %s`",
-		held.EntryID, target.ID, held.EntryID)
+	return fmt.Sprintf("; what it started still holds it and %s was not put back; %s", held.EntryID, wayBack(target, held))
+}
+
+// wayBack is the commands that put a displaced server back once its target was killed.
+// The target's record went with the kill, so a stop alone finds nothing: its next start
+// is what removes what the killed script left, which a script owes
+// (docs/specs/SERVE.md, Script-served entries).
+func wayBack(target config.Entry, held serve.Record) string {
+	return fmt.Sprintf("`cria start %s`, whose script removes what the killed one left, then `cria stop %s`, then `cria start %s`",
+		target.ID, target.ID, held.EntryID)
 }
 
 // watchInterrupt arms the Ctrl-C watch a swap runs under and hands back the two
