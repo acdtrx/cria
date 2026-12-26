@@ -137,11 +137,12 @@ type Choice struct {
 // is the picked one. Which combinations of options make sense is the author's
 // knowledge, not cria's — flags that must vary together live in one choice.
 type ChoiceOption struct {
-	Name   string
-	Quant  string         // llama and splash only; replaces the entry's quant when set
-	Repo   string         // replaces the entry's repo when set
-	Args   []string       // merged over the entry's args when this option is picked
-	Client map[string]any // laid over the entry's client table when this option is picked
+	Name    string
+	Quant   string         // llama and splash only; replaces the entry's quant when set
+	Repo    string         // replaces the entry's repo when set
+	Args    []string       // merged over the entry's args when this option is picked
+	Program string         // replaces the entry's program, or the backend's own, when set
+	Client  map[string]any // laid over the entry's client table when this option is picked
 }
 
 // Settings is config.toml: the defaults entries fall back to and the tool paths

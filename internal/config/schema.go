@@ -69,7 +69,7 @@ type key struct {
 	backendRules map[Backend]string // the rules line one backend's example carries, where what the key does differs by backend
 	example      string             // a valid value in TOML syntax, the same one under every backend
 	examples     map[Backend]string // a value per backend, where the backends genuinely differ
-	uncomment    string             // set, an entry's example carries this key commented out, and this says what to put in it
+	uncomment    string             // set, an example carries this key commented out, and this says what to put in it
 	keys         schema             // kindTable only: the sub-table's own keys
 	check        func(v any) error  // the value rules this key can judge on its own
 }
@@ -228,14 +228,14 @@ var entrySchema = schema{
 	{
 		name:  "program",
 		kind:  kindString,
-		rules: "absolute path to the program that serves this entry, in place of the one [tools] or PATH names for its backend: another build of the same server, started with the same command line. Write it only when the entry needs that build. The path is true of one machine: where it names nothing cria can run, the entry is listed and does not start. The router serves every model with its own llama-server, so it skips an entry that names a program",
+		rules: "absolute path to the program that serves this entry, in place of the one [tools] or PATH names for its backend: another build of the same server, started with the same command line. Write it only when the entry needs that build. The path is true of one machine: where it names nothing cria can run, the entry is listed and does not start. The router serves every model with its own llama-server, so it skips an entry held under a combination that names a program",
 		examples: map[Backend]string{
 			BackendLlama:  `"/Users/me/src/llama.cpp/build/bin/llama-server"`,
 			BackendMLX:    `"/Users/me/src/mlx-lm/.venv/bin/mlx_lm.server"`,
 			BackendVLLM:   `"/home/me/src/vllm/.venv/bin/vllm"`,
 			BackendSplash: `"/Users/me/src/splash/bin/splash"`,
 		},
-		uncomment: "Uncomment the line below and name the program there.",
+		uncomment: uncommentProgram,
 		check:     checkAbsPath,
 	},
 	{
@@ -259,10 +259,14 @@ var entrySchema = schema{
 	},
 }
 
+// uncommentProgram is what an example says over a program key, the entry's and an
+// option's alike.
+const uncommentProgram = "Uncomment the line below and name the program there."
+
 // choiceSchema is one [[choice]]: a named axis and the options to pick between.
-// Rules that span options — names unique within the axis, a typed key, a flag or a
-// client key two parts of a launch would fight over — live in resolveChoices, the only place
-// that sees a whole entry's axes at once.
+// Rules that span options — names unique within the axis, a typed key, a flag, a
+// client key or a program two parts of a launch would fight over — live in
+// resolveChoices, the only place that sees a whole entry's axes at once.
 var choiceSchema = schema{
 	{
 		name:     "name",
@@ -326,6 +330,19 @@ var choiceOptionSchema = schema{
 			BackendSplash: `["--max-context", "256K"]`,
 		},
 		check: checkArgs,
+	},
+	{
+		name:  "program",
+		kind:  kindString,
+		rules: "absolute path to the program that serves the entry when this option is picked, replacing the entry's program or its backend's own; only one choice's options may set it. A path cria cannot run refuses the combinations that pick it and no other",
+		examples: map[Backend]string{
+			BackendLlama:  `"/Users/me/src/llama.cpp-pr/build/bin/llama-server"`,
+			BackendMLX:    `"/Users/me/src/mlx-lm-pr/.venv/bin/mlx_lm.server"`,
+			BackendVLLM:   `"/home/me/src/vllm-pr/.venv/bin/vllm"`,
+			BackendSplash: `"/Users/me/src/splash-pr/bin/splash"`,
+		},
+		uncomment: uncommentProgram,
+		check:     checkAbsPath,
 	},
 	{
 		name:  "client",

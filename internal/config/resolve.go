@@ -14,7 +14,7 @@ type Selection map[string]string
 
 // Launch is what an entry actually runs under one selection: the repo and quant
 // after the picked options replaced them, the args the levels merged to, the
-// program the entry names in place of its backend's own, and the client table with
+// program the entry or a picked option names in place of the backend's own, and the client table with
 // the picked options' tables laid over the entry's. cria reads none of those args —
 // it pairs each flag with the tokens after it, so a level can replace a flag the
 // level under it set, and passes every token on as written — and no key of that
@@ -71,8 +71,8 @@ func ResolveUnder(entry Entry, selection Selection, engineArgs []string) (Launch
 
 	launch := Launch{Repo: entry.Repo, Quant: entry.Quant, Program: entry.Program, Client: entry.Client}
 	// The picked options are one level between them: two axes may not set the
-	// same flag or the same client key (load.go, refuseCollisions), so nothing here
-	// has to decide which of two picks wins.
+	// same flag, the same client key or the program (load.go, refuseCollisions), so
+	// nothing here has to decide which of two picks wins.
 	var picked []string
 	for _, choice := range entry.Choices {
 		option, err := pickedOption(entry, choice, selection)
@@ -86,6 +86,9 @@ func ResolveUnder(entry Entry, selection Selection, engineArgs []string) (Launch
 		}
 		if option.Quant != "" {
 			launch.Quant = option.Quant
+		}
+		if option.Program != "" {
+			launch.Program = option.Program
 		}
 		picked = append(picked, option.Args...)
 		launch.Client = laidOver(launch.Client, option.Client)

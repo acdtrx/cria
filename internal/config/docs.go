@@ -327,14 +327,20 @@ const exampleAxisNote = "Uncomment the block below to declare one, and repeat it
 // exampleBlockLines renders one [[table]] block and the blocks nested in it as
 // the plain TOML an author would write, each key at its example value. Scalar
 // keys come before the nested blocks because TOML gives every key after a header
-// to that header's table.
+// to that header's table. A key examples carry commented out stays a comment here,
+// so uncommenting the block does not switch it on.
 func exampleBlockLines(k key, prefix, indent string, backend Backend) []string {
 	lines := []string{indent + k.header(prefix)}
 	for _, sub := range k.keys {
 		if sub.kind.holdsKeys() || !sub.takenBy(backend) {
 			continue
 		}
-		lines = append(lines, indent+sub.name+" = "+sub.exampleFor(backend))
+		assignment := sub.name + " = " + sub.exampleFor(backend)
+		if sub.uncomment != "" {
+			lines = append(lines, indent+"# "+sub.uncomment, indent+"# "+assignment)
+			continue
+		}
+		lines = append(lines, indent+assignment)
 	}
 	for _, sub := range k.keys {
 		if !sub.kind.holdsKeys() {

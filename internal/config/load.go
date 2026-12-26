@@ -326,11 +326,12 @@ func resolveChoices(table map[string]any, backend Backend) ([]Choice, error) {
 				return nil, err
 			}
 			option := ChoiceOption{
-				Name:   optString(optionTable, "name"),
-				Quant:  optString(optionTable, "quant"),
-				Repo:   optString(optionTable, "repo"),
-				Args:   optStrings(optionTable, "args"),
-				Client: optTable(optionTable, "client"),
+				Name:    optString(optionTable, "name"),
+				Quant:   optString(optionTable, "quant"),
+				Repo:    optString(optionTable, "repo"),
+				Args:    optStrings(optionTable, "args"),
+				Program: optString(optionTable, "program"),
+				Client:  optTable(optionTable, "client"),
 			}
 			if optionNames[option.Name] {
 				return nil, &KeyError{
@@ -366,6 +367,16 @@ func resolveChoices(table map[string]any, backend Backend) ([]Choice, error) {
 	if err := refuseCollisions(choices, "client", quotedClientKeys); err != nil {
 		return nil, err
 	}
+	// Two different paths collide as much as one path twice: a launch runs one
+	// program, so what is compared is the key.
+	if err := refuseCollisions(choices, "program", func(option ChoiceOption) []string {
+		if option.Program == "" {
+			return nil
+		}
+		return []string{"program"}
+	}); err != nil {
+		return nil, err
+	}
 	return choices, nil
 }
 
@@ -376,10 +387,10 @@ func replacedTwice(first, second string) string {
 }
 
 // refuseCollisions refuses a name two options of different axes both set under one
-// key: a flag in their args, or a key of their client tables. Options of the same
-// choice are alternatives — they never compose together, so they share names
-// freely; options of two different choices are both picked at once, and a name in
-// both of them has no value to take (docs/specs/CONFIG.md).
+// key: a flag in their args, a key of their client tables, or the program. Options
+// of the same choice are alternatives — they never compose together, so they share
+// names freely; options of two different choices are both picked at once, and a
+// name in both of them has no value to take (docs/specs/CONFIG.md).
 //
 // The entry's own values are not compared, and neither are its engine's: those are
 // levels of their own, which the level above is entitled to override.

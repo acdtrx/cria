@@ -29,7 +29,8 @@ learn the schema from this page.
   another build of that server — a pull request, a fork — name it with
   `program = "/absolute/path"`. The path is true of one machine: where it names
   nothing cria can run, the entry is listed and does not start. Leave the key out
-  otherwise.
+  otherwise. To compare builds on one model, declare a `[[choice]]` whose options
+  each name a `program`.
 - What this machine serves *every* entry of one backend with goes in
   `engines/<backend>.toml` — an `args` list like an entry's. A flag the entry
   sets overrides it, and a picked option's overrides both.
