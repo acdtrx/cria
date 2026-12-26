@@ -135,8 +135,9 @@ tree the tools write.
 - **An engine may have no program of the host's.** The script engine has none: the
   entry names what serves it, so the tool check has no finding for it and the process
   scan nothing to look for. The process it spawns is not the server either, and that
-  one answer is what `serve` and `cli` ask before they wait for a port to go quiet,
-  corroborate a green by its listener, or warn after a kill.
+  one answer decides whether a start waits for its port to go quiet, whether a green is
+  corroborated by its listener, and whether a kill is followed by a warning — which
+  `serve` words once for every face — and, in a validation, by a look at the port.
 - **Not every engine is a backend an entry may declare** (settled 2026-08-31).
   `config.Engines()` is what the tree may configure — engine files, records,
   display; `config.Backends()` is the narrower set an entry's `backend` key may
@@ -338,9 +339,9 @@ display its percentage and nothing else, and never blocks a start.
 process table. It answers four questions: is this pid the process cria recorded
 (start time, and the command arguments as far as its engine's liveness rule
 compares them, so a recycled pid cannot impersonate a dead server; one that has
-exited and was not collected is gone), what does it cost, which server processes exist — the foreign scan,
-looking for the programs the engines name — and who holds a port (the attributed
-refusal).
+exited and was not collected is gone), what does it cost, which server processes of the
+user running cria exist — the foreign scan, looking for the programs the engines name —
+and who holds a port (the attributed refusal).
 
 **The router's own API → which models it holds.** A router is a supervisor of
 child servers behind one port, and its children are its own: cria never looks for
