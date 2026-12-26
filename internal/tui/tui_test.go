@@ -41,6 +41,7 @@ type fakeServers struct {
 	killErr    error
 	dismissErr error
 	holderErr  error
+	killing    bool // whether every stop and kill took a SIGKILL
 
 	warmErr error
 
@@ -211,12 +212,12 @@ func (f *fakeServers) Start(entry config.Entry, selection config.Selection, _ to
 
 func (f *fakeServers) Stop(record serve.Record) (bool, error) {
 	f.stopped = append(f.stopped, record.EntryID)
-	return false, f.stopErr
+	return f.killing, f.stopErr
 }
 
 func (f *fakeServers) Kill(record serve.Record) (bool, error) {
 	f.killed = append(f.killed, record.EntryID)
-	return false, f.killErr
+	return f.killing, f.killErr
 }
 
 func (f *fakeServers) Dismiss(record serve.Record) error {
@@ -999,6 +1000,110 @@ func TestAScriptEntrysBackendIsSpelledInRosewater(t *testing.T) {
 		if (drawn == rosewater) != (served.ID() == config.BackendScript) {
 			t.Errorf("the %q backend is drawn in %s", served.ID(), drawn)
 		}
+	}
+}
+
+// scriptFrame is a frame over a tree with one script entry, "cluster", on the toggle's
+// script view.
+func scriptFrame(t *testing.T, fake *fakeServers) model {
+	t.Helper()
+	frame, world, _ := testFrameOn(t, newTestHost(fake))
+	tree := testTree()
+	tree.Entries = append(tree.Entries, config.Entry{
+		ID: "cluster", Path: tree.Root + "/models/cluster.toml", Backend: config.BackendScript, Program: testProgram(t),
+		Repo: "org/Cluster-FP8", Port: 8080, Host: "0.0.0.0", Name: "cluster", Args: []string{"--nodes", "4"},
+	})
+	world.tree = tree
+	frame = load(t, frame)
+	for range 4 {
+		frame, _ = press(t, frame, tea.KeyPressMsg{Code: tea.KeyTab})
+	}
+	if frame.prefs.Backend != config.BackendScript {
+		t.Fatalf("four presses left the toggle on %q, want script", frame.prefs.Backend)
+	}
+	return frame
+}
+
+// testProgram is a file cria may run.
+func testProgram(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "serve-cluster")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// scriptStatus is the script entry's server in one phase.
+func scriptStatus(phase serve.Phase) serve.Status {
+	status := liveStatus(phase)
+	status.EntryID, status.Backend, status.Repo, status.Quant = "cluster", config.BackendScript, "org/Cluster-FP8", ""
+	return status
+}
+
+// Script entries are listed under their own backend, with the command a start would
+// run, and their servers show the phases every server has.
+func TestTheScriptViewShowsItsEntriesTheirCommandAndPhases(t *testing.T) {
+	frame := scriptFrame(t, &fakeServers{})
+	program := frame.tree.Entries[len(frame.tree.Entries)-1].Program
+
+	drawn := plain(frame.View().Content)
+	if !strings.Contains(drawn, "serve · script") || !strings.Contains(drawn, "cluster") || strings.Contains(drawn, "mlx-community") {
+		t.Errorf("the script view draws\n%s\nwant the script entry under its backend", drawn)
+	}
+	detail := strings.Join(strings.Fields(plain(strings.Join(frame.detailLines(400, 40), " "))), " ")
+	if want := program + " --model org/Cluster-FP8 --host 0.0.0.0 --port 8080 --nodes 4"; !strings.Contains(detail, want) {
+		t.Errorf("the detail reads %q, want the composed command %q", detail, want)
+	}
+	for _, phase := range []serve.Phase{serve.PhaseStarting, serve.PhaseDownloading, serve.PhaseRunning, serve.PhaseUnhealthy, serve.PhaseExited} {
+		seen := frame.observed(snapshotMsg{listing: serve.StatusListing{Servers: []serve.Status{scriptStatus(phase)}}})
+		if drawn := plain(seen.View().Content); !strings.Contains(drawn, string(phase)) {
+			t.Errorf("a script server that is %s is drawn as\n%s", phase, drawn)
+		}
+	}
+}
+
+// What a killed script may have left running is nowhere in the boxes, so the notice line
+// says it, in the words the CLI's stop has.
+func TestStopKillAndRestartSayWhatAKilledScriptMayHaveLeft(t *testing.T) {
+	want := serve.KilledNote(scriptStatus(serve.PhaseRunning).Record, true)
+	for _, test := range []struct {
+		name    string
+		key     rune
+		killing bool
+		fake    fakeServers
+		says    []string
+		bad     bool
+	}{
+		{name: "stop", key: 's', killing: true, says: []string{want}},
+		{name: "kill", key: 'K', killing: true, says: []string{want}},
+		{name: "restart", key: 'r', killing: true, says: []string{want}},
+		{name: "a stop inside the grace", key: 's'},
+		{name: "a restart inside the grace", key: 'r'},
+		{name: "a stop that failed", key: 's', killing: true, fake: fakeServers{stopErr: errors.New("pid 4242 is still running")}, says: []string{"pid 4242", want}, bad: true},
+		{name: "a kill that failed", key: 'K', killing: true, fake: fakeServers{killErr: errors.New("pid 4242 is still running")}, says: []string{"pid 4242", want}, bad: true},
+		{name: "a restart whose stop failed", key: 'r', killing: true, fake: fakeServers{stopErr: errors.New("pid 4242 is still running")}, says: []string{"pid 4242", want}, bad: true},
+		{name: "a restart whose start failed", key: 'r', killing: true, fake: fakeServers{startErr: errors.New("exec format error")}, says: []string{"exec format error", want}, bad: true},
+		{name: "a restart whose port was taken meanwhile", key: 'r', killing: true, fake: fakeServers{startErr: &serve.StartRefusal{Port: 8080, Use: serve.PortUse{Holders: []serve.Holder{{PID: 9111}}}}}, says: []string{want}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fake := test.fake
+			fake.killing = test.killing
+			fake.listing = serve.StatusListing{Servers: []serve.Status{scriptStatus(serve.PhaseRunning)}}
+			frame := scriptFrame(t, &fake).observed(snapshotMsg{listing: fake.listing})
+
+			frame, cmd := press(t, frame, typed(test.key))
+			frame = answer(t, frame, cmd)
+
+			for _, want := range test.says {
+				if !strings.Contains(frame.alert.text, want) {
+					t.Errorf("the notice line says %q, want %q in it", frame.alert.text, want)
+				}
+			}
+			if (frame.alert.text == "") != (len(test.says) == 0) || frame.alert.bad != test.bad {
+				t.Errorf("the notice line says %q (bad=%v), want bad=%v", frame.alert.text, frame.alert.bad, test.bad)
+			}
+		})
 	}
 }
 

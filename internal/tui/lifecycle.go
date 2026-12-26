@@ -38,6 +38,7 @@ type (
 		record  serve.Record
 		holders []serve.Holder
 		err     error
+		left    string // what a restart's stop may have left running; empty when nothing
 	}
 	// actedMsg is what a stop, a kill or a dismiss had to report — which is
 	// nothing at all when it worked: the status box shows the result on the
@@ -315,18 +316,22 @@ func (m model) started(msg startedMsg) (model, tea.Cmd) {
 	m = m.settled(msg.entry.ID)
 	if len(msg.holders) > 0 {
 		m.modal = &modal{entry: msg.entry, holders: msg.holders}
-		m.alert = alert{}
+		m.alert = alert{text: msg.left}
 		return m, m.refresh
 	}
 	if msg.err != nil {
 		m.alert = alert{text: msg.err.Error(), bad: true}
+		if msg.left != "" {
+			m.alert.text += "; " + msg.left
+		}
 		return m, m.refresh
 	}
 
 	// The server is up and the status box says so on the next tick; the line
-	// that reported the start would only repeat it (tui.go).
+	// that reported the start would only repeat it (tui.go). What a restart's stop may
+	// have left behind it cannot show.
 	m.prefs.LastStarted = msg.record.EntryID
-	m.alert = alert{}
+	m.alert = alert{text: msg.left}
 	if err := savePrefs(m.root, m.prefs); err != nil {
 		m.alert = alert{text: err.Error(), bad: true}
 	}
@@ -395,11 +400,19 @@ func (m model) acted(msg actedMsg) (model, tea.Cmd) {
 func (m model) stopServer(record serve.Record) (tea.Model, tea.Cmd) {
 	servers := m.host.servers
 	return m.pend(record.EntryID, verbStopping), func() tea.Msg {
-		if _, err := servers.Stop(record); err != nil {
-			return actedMsg{entryID: record.EntryID, text: err.Error(), bad: true}
-		}
-		return actedMsg{entryID: record.EntryID}
+		killed, err := servers.Stop(record)
+		return ended(record, killed, err)
 	}
+}
+
+// ended is the answer a stop and a kill both come back with. One that worked says
+// nothing, since the box shows it, unless it may have left something the box cannot
+// show (serve.KilledNote).
+func ended(record serve.Record, killed bool, err error) actedMsg {
+	if err != nil {
+		return actedMsg{entryID: record.EntryID, text: serve.WithKilledNote(err, record, killed).Error(), bad: true}
+	}
+	return actedMsg{entryID: record.EntryID, text: serve.KilledNote(record, killed)}
 }
 
 // killServer is K: the same stop without the grace period, for a server that is
@@ -407,10 +420,8 @@ func (m model) stopServer(record serve.Record) (tea.Model, tea.Cmd) {
 func (m model) killServer(record serve.Record) (tea.Model, tea.Cmd) {
 	servers := m.host.servers
 	return m.pend(record.EntryID, verbKilling), func() tea.Msg {
-		if _, err := servers.Kill(record); err != nil {
-			return actedMsg{entryID: record.EntryID, text: err.Error(), bad: true}
-		}
-		return actedMsg{entryID: record.EntryID}
+		killed, err := servers.Kill(record)
+		return ended(record, killed, err)
 	}
 }
 
@@ -450,10 +461,13 @@ func (m model) restartServer(record serve.Record) (tea.Model, tea.Cmd) {
 		if err := serve.Startable(entry, selection, checked); err != nil {
 			return startedMsg{entry: entry, err: err}
 		}
-		if _, err := servers.Stop(record); err != nil {
-			return startedMsg{entry: entry, err: err}
+		killed, err := servers.Stop(record)
+		if err != nil {
+			return startedMsg{entry: entry, err: serve.WithKilledNote(err, record, killed)}
 		}
-		return startEntry(entry, selection, settings, func(config.Settings) tools.Report { return checked() }, servers)
+		landed := startEntry(entry, selection, settings, func(config.Settings) tools.Report { return checked() }, servers)
+		landed.left = serve.KilledNote(record, killed)
+		return landed
 	}
 }
 
