@@ -661,6 +661,14 @@ nobody holds means nothing to displace and nothing to restore — start, prove, 
   the commands are three: `cria start <target>`, whose script removes what the
   killed one left, then `cria stop <target>` and `cria start <displaced>`. The
   target's record went with the kill, so a stop alone would find nothing.
+  A target killed by **its own refused start** is another case (reviewed
+  2026-12-26): the port answered before that start, its script has just had
+  the whole grace to remove what held it and did not, and the same start run
+  again was refused the same way. With a server displaced the exit names
+  `cria start <displaced>` alone: what answers is most likely what the
+  displaced server left when it was killed, and its own script removes that.
+  With nothing displaced no command of cria's ends the state, and the line
+  says so and names the target's log.
 
 **Exit codes.** Four outcomes an agent branches on, and nothing finer. Every
 non-zero exit prints one concise reason as its last line; with the code, that is the
@@ -683,8 +691,8 @@ whole contract.
   distinction a caller can act on.
 - `3` — the machine is **not** as validate found it: the holder would not stop, the
   target would not stop, or the restore failed. The reason line names what is
-  serving now and the command that ends the state — the one outcome a person has to
-  act on.
+  serving now and the command that ends the state, where cria has one — the one
+  outcome a person has to act on.
 
 **No `--json`** (settled 2026-08-23): the agent contract is the exit code plus a
 concise reason line, and validate reports no measurements. Structured output earns
