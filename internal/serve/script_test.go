@@ -1,9 +1,9 @@
 package serve
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -28,6 +28,7 @@ import (
 const serverRole = "CRIA_SERVE_SERVER"
 
 func runServer() {
+	time.AfterFunc(sleeperLifetime, func() { os.Exit(0) })
 	flags := map[string]string{}
 	for i := 1; i+1 < len(os.Args); i++ {
 		flags[os.Args[i]] = os.Args[i+1]
@@ -35,7 +36,9 @@ func runServer() {
 	if os.Getenv(serverRole) == "apart" {
 		_, _ = syscall.Setsid() // out of the script's group, as a container's server is
 	}
-	http.HandleFunc("/v1/models", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, os.Getpid()) })
+	http.HandleFunc("/v1/models", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"data": [{"id": "%d"}]}`, os.Getpid())
+	})
 	fmt.Fprintln(os.Stderr, http.ListenAndServe(net.JoinHostPort(flags["--host"], flags["--port"]), nil))
 	os.Exit(1)
 }
@@ -56,7 +59,8 @@ type unlisted struct{ procs.System }
 func (unlisted) Listeners(int) ([]int, error) { return nil, nil }
 
 // fakeScript is a manager over real processes, and a script entry whose script runs
-// one shell body. In the body, `serve` starts a server and leaves its pid in $server.
+// one shell body. In the body, `serve` starts a server and leaves its pid in $server,
+// and `linger` stays without one.
 func fakeScript(t *testing.T, body string) (*Manager, config.Entry) {
 	t.Helper()
 	if testing.Short() {
@@ -65,13 +69,15 @@ func fakeScript(t *testing.T, body string) (*Manager, config.Entry) {
 	path := filepath.Join(t.TempDir(), "serve-cluster")
 	program(t, path, fmt.Sprintf(`if [ "$1" = --version ]; then echo "fake 1.0"; exit; fi
 args="$*"
-serve() { %s=apart '%s' $args & server=$!; }
+serve() { %s=apart '%s' $args & server=$!; echo $server >> "$0.servers"; }
+linger() { for _ in $(seq 600); do sleep 0.1; done; }
 %s`, serverRole, testBinary(t), body))
 	manager := New(t.TempDir(), unlisted{})
 	manager.grace = func(engine.Engine) time.Duration { return 2 * time.Second }
 	manager.cache = (&fakeCache{cache: cacheOf(cachedRepo("Qwen/Qwen3-8B", "", 3000))}).read
-	// Whatever the test came to, no script outlives it.
+	// Whatever the test came to, neither the script nor its server outlives it.
 	t.Cleanup(func() {
+		defer killServers(t, path)
 		listing, _ := manager.List()
 		for _, server := range listing.Servers {
 			_, _ = manager.Stop(server.Record)
@@ -92,10 +98,11 @@ func startScript(t *testing.T, manager *Manager, entry config.Entry) Record {
 	return record
 }
 
-// oldServer is a server an earlier run left on a port, already answering.
-func oldServer(t *testing.T, port int) *exec.Cmd {
+// oldServer is a server an earlier run left on a port, already answering. The entry's
+// script reads its pid from $0.old.
+func oldServer(t *testing.T, entry config.Entry) (pid string) {
 	t.Helper()
-	old := exec.Command(testBinary(t), "--host", "127.0.0.1", "--port", strconv.Itoa(port))
+	old := exec.Command(testBinary(t), "--host", entry.Host, "--port", strconv.Itoa(entry.Port))
 	old.Env = append(os.Environ(), serverRole+"=here")
 	if err := old.Start(); err != nil {
 		t.Fatalf("starting the old server: %v", err)
@@ -103,8 +110,12 @@ func oldServer(t *testing.T, port int) *exec.Cmd {
 	ended := make(chan struct{})
 	go func() { _ = old.Wait(); close(ended) }()
 	t.Cleanup(func() { _ = old.Process.Kill(); <-ended })
-	eventually(t, "the old server answers", func() bool { return answeredBy(port) == strconv.Itoa(old.Process.Pid) })
-	return old
+	pid = strconv.Itoa(old.Process.Pid)
+	if err := os.WriteFile(entry.Program+".old", []byte(pid), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the old server answers", func() bool { return answeredBy(entry.Port) == pid })
+	return pid
 }
 
 // answeredBy is the pid of the server answering a port, or empty.
@@ -114,8 +125,32 @@ func answeredBy(port int) string {
 		return ""
 	}
 	defer response.Body.Close()
-	body, _ := io.ReadAll(response.Body)
-	return string(body)
+	var listing struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if json.NewDecoder(response.Body).Decode(&listing) != nil || len(listing.Data) == 0 {
+		return ""
+	}
+	return listing.Data[0].ID
+}
+
+// killServers ends every server a script started, by the pids the script wrote down,
+// whether or not the script is still there to.
+func killServers(t *testing.T, script string) {
+	started, _ := os.ReadFile(script + ".servers")
+	for _, line := range strings.Fields(string(started)) {
+		pid, err := strconv.Atoi(line)
+		if err != nil {
+			continue
+		}
+		// Only while it is still that server: the pid of one that has ended may be
+		// somebody else's.
+		if now, found, err := (procs.System{}).Identify(pid); err == nil && found && strings.HasPrefix(now.Command, testBinary(t)+" ") {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
 }
 
 func eventually(t *testing.T, what string, holds func() bool) {
@@ -164,15 +199,10 @@ func TestAScriptThatReplacesItsCommandLineStillRuns(t *testing.T) {
 		return err == nil && found && strings.HasPrefix(now.Command, "sleep")
 	})
 	eventually(t, "it reads running", func() bool { return phaseOf(t, manager, record) == PhaseRunning })
-	server, err := strconv.Atoi(answeredBy(entry.Port))
-	if err != nil {
-		t.Fatalf("the server names no pid: %v", err)
-	}
 
 	if err := syscall.Kill(record.PID, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = syscall.Kill(server, syscall.SIGKILL) }()
 	eventually(t, "it reads exited", func() bool { return phaseOf(t, manager, record) == PhaseExited })
 }
 
@@ -223,6 +253,7 @@ func TestAnUncollectedScriptHasExited(t *testing.T) {
 func TestAStopGivesAScriptItsGrace(t *testing.T) {
 	t.Run("it exits inside it", func(t *testing.T) {
 		manager, entry := fakeScript(t, "serve\ntrap 'sleep 0.3; kill $server; exit' TERM\nwait")
+		manager.grace = func(engine.Engine) time.Duration { return 15 * time.Second }
 		record := startScript(t, manager, entry)
 		eventually(t, "it serves", func() bool { return answeredBy(entry.Port) != "" })
 
@@ -237,7 +268,7 @@ func TestAStopGivesAScriptItsGrace(t *testing.T) {
 		eventually(t, "the server it started is gone", func() bool { return answeredBy(entry.Port) == "" })
 	})
 	t.Run("it ignores SIGTERM", func(t *testing.T) {
-		manager, entry := fakeScript(t, "trap '' TERM\necho 'ready '\nwhile :; do sleep 0.1; done")
+		manager, entry := fakeScript(t, "trap '' TERM\necho 'ready '\nlinger")
 		record := startScript(t, manager, entry)
 		waitForLog(t, record.LogPath, "ready")
 
@@ -268,22 +299,18 @@ func TestTheStopGraceIsTheEngines(t *testing.T) {
 // frees is a script that takes the old server down, loads for a while and serves.
 const frees = `trap 'kill $server; exit' TERM
 sleep 0.3
-kill %d
+kill $(cat "$0.old")
 sleep 0.5
 serve
 wait`
 
 // A start over a port an earlier run still answers on returns once the port has gone
-// quiet, so no answer after it is the old server's. Meanwhile the entry is starting.
+// quiet, so no answer after it is the old server's. Meanwhile the entry is starting,
+// and what the old server lists is not its models.
 func TestAStartWaitsForTheOldServerToGo(t *testing.T) {
-	manager, entry := fakeScript(t, "")
-	old := oldServer(t, entry.Port)
+	manager, entry := fakeScript(t, frees)
 	manager.grace = func(engine.Engine) time.Duration { return 20 * time.Second }
-	content, err := os.ReadFile(entry.Program)
-	if err != nil {
-		t.Fatal(err)
-	}
-	program(t, entry.Program, strings.TrimPrefix(string(content), "#!/bin/sh\n")+fmt.Sprintf(frees, old.Process.Pid))
+	old := oldServer(t, entry)
 
 	type outcome struct {
 		record Record
@@ -303,14 +330,14 @@ func TestAStartWaitsForTheOldServerToGo(t *testing.T) {
 			if ended.err != nil {
 				t.Fatalf("starting: %v", ended.err)
 			}
-			if answered := answeredBy(entry.Port); answered == strconv.Itoa(old.Process.Pid) {
+			if answeredBy(entry.Port) == old {
 				t.Error("the start returned while the old server answered")
 			}
 			if seen == 0 {
 				t.Error("the entry was never seen during its start")
 			}
 			eventually(t, "the new server is running", func() bool { return phaseOf(t, manager, ended.record) == PhaseRunning })
-			if answered := answeredBy(entry.Port); answered == strconv.Itoa(old.Process.Pid) || answered == "" {
+			if answered := answeredBy(entry.Port); answered == old || answered == "" {
 				t.Errorf("the running server is %q, want the new one", answered)
 			}
 			return
@@ -318,15 +345,15 @@ func TestAStartWaitsForTheOldServerToGo(t *testing.T) {
 		}
 		listing, err := manager.Snapshots()
 		if err != nil {
-			t.Fatalf("observing: %v", err)
+			t.Errorf("observing: %v", err)
 		}
 		for _, server := range listing.Servers {
 			seen++
-			if server.Phase == PhaseRunning && answeredBy(entry.Port) == strconv.Itoa(old.Process.Pid) {
-				t.Fatal("the entry reads running, from the old server")
+			if server.Phase == PhaseRunning && answeredBy(entry.Port) == old {
+				t.Error("the entry reads running, from the old server")
 			}
-			if manager.awaits(server.PID) && len(manager.ServedModels(server.Record).IDs) != 0 {
-				t.Fatal("the old server's models were listed as the new one's")
+			if slices.Contains(manager.ServedModels(server.Record).IDs, old) {
+				t.Error("the old server's models were listed as the new one's")
 			}
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -355,15 +382,16 @@ func TestAWaitingStartIsStartingAndIsNotProbed(t *testing.T) {
 func TestAStartIsRefusedOverAPortThatNeverGoesQuiet(t *testing.T) {
 	for _, test := range []struct {
 		name, body string
+		grace      time.Duration // how long the port is given, and then the script
 		leaves     bool
 	}{
-		{"the script ends when asked", "trap 'exit' TERM\nwhile :; do sleep 0.1; done", false},
-		{"the script has to be killed", "trap '' TERM\nwhile :; do sleep 0.1; done", true},
+		{"the script ends when asked", "trap 'exit' TERM\nlinger", 5 * time.Second, false},
+		{"the script has to be killed", "trap '' TERM\nlinger", time.Second, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			manager, entry := fakeScript(t, test.body)
-			manager.grace = func(engine.Engine) time.Duration { return time.Second }
-			old := oldServer(t, entry.Port)
+			manager.grace = func(engine.Engine) time.Duration { return test.grace }
+			old := oldServer(t, entry)
 
 			_, err := manager.Start(entry, nil, tools.Report{})
 
@@ -385,7 +413,7 @@ func TestAStartIsRefusedOverAPortThatNeverGoesQuiet(t *testing.T) {
 			if _, err := os.Stat(refused.Unseen.LogPath); err != nil {
 				t.Errorf("the script's log is gone: %v", err)
 			}
-			if answered := answeredBy(entry.Port); answered != strconv.Itoa(old.Process.Pid) {
+			if answered := answeredBy(entry.Port); answered != old {
 				t.Errorf("the port is answered by %q, want what held it untouched", answered)
 			}
 		})
@@ -397,7 +425,7 @@ func TestAStartIsRefusedOverAPortThatNeverGoesQuiet(t *testing.T) {
 func TestAScriptThatExitsDuringTheWaitReadsExited(t *testing.T) {
 	manager, entry := fakeScript(t, "sleep 0.2; exit 3")
 	manager.grace = func(engine.Engine) time.Duration { return 30 * time.Second }
-	oldServer(t, entry.Port)
+	oldServer(t, entry)
 
 	began := time.Now()
 	record := startScript(t, manager, entry)
@@ -415,9 +443,9 @@ func TestAStartOverAQuietPortWaitsForNothing(t *testing.T) {
 		host := &fakeHost{}
 		manager := newManager(t, host)
 		var asked []string
-		manager.answers = func(address string) bool {
+		manager.answers = func(address string) portState {
 			asked = append(asked, address)
-			return backend != config.BackendScript
+			return portQuiet
 		}
 		entry := llamaEntry()
 		if backend == config.BackendScript {
@@ -435,18 +463,146 @@ func TestAStartOverAQuietPortWaitsForNothing(t *testing.T) {
 	}
 }
 
-// Quiet is a refused connection.
-func TestOnlyARefusedConnectionIsQuiet(t *testing.T) {
+// A slow `ps` hides nothing of the port: the looks at it go on while the question
+// about the script hangs.
+func TestTheWaitLooksAtThePortWhilePSHangs(t *testing.T) {
+	hung := make(chan struct{})
+	defer close(hung)
+	manager := New(t.TempDir(), hangingHost{&fakeHost{}, hung})
+	manager.grace = func(engine.Engine) time.Duration { return time.Minute }
+	looks := 0
+	manager.answers = func(string) portState {
+		if looks++; looks == 20 {
+			return portQuiet
+		}
+		return portAnswers
+	}
+
+	waited := make(chan error, 1)
+	go func() {
+		waited <- manager.awaitQuiet(Record{EntryID: "cluster", Backend: config.BackendScript, PID: 4242}, engineOf(t, config.BackendScript))
+	}()
+	select {
+	case err := <-waited:
+		if err != nil || looks != 20 {
+			t.Errorf("the wait ended with %v after %d looks, want the first quiet one to end it", err, looks)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the wait hangs with the question about the script")
+	}
+}
+
+// hangingHost is a process table whose identity question answers only once hung closes.
+type hangingHost struct {
+	*fakeHost
+	hung chan struct{}
+}
+
+func (h hangingHost) Identify(int) (procs.Identity, bool, error) {
+	<-h.hung
+	return procs.Identity{}, false, errors.New("ps hung")
+}
+
+// Before the spawn, a port cria cannot ask holds nothing up: the script is left to
+// fail on its own address. During the wait it is no sign the old server went, and at
+// the end of one it is no reason to end the script.
+func TestAPortThatCannotBeAskedIsNeitherAnswerNorQuiet(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		says  []portState // one answer per look; the last repeats
+		looks int         // how many looks the start takes; 0 where the grace decides
+	}{
+		{"before the spawn", []portState{portUnknown}, 1},
+		{"during the wait", []portState{portAnswers, portAnswers, portUnknown, portAnswers, portQuiet}, 5},
+		{"until the end of it", []portState{portAnswers, portUnknown}, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			host := &fakeHost{}
+			manager := newManager(t, host)
+			manager.grace = func(engine.Engine) time.Duration { return 10 * time.Second }
+			if test.looks == 0 {
+				manager.grace = func(engine.Engine) time.Duration { return 50 * time.Millisecond }
+			}
+			looks := 0
+			manager.answers = func(string) portState {
+				looks++
+				return test.says[min(looks, len(test.says))-1]
+			}
+			path := filepath.Join(t.TempDir(), "serve-cluster")
+			program(t, path, "exit")
+
+			startOne(t, manager, host, scriptEntry(path), 4242)
+
+			if test.looks != 0 && looks != test.looks {
+				t.Errorf("the start looked at the port %d times, want %d", looks, test.looks)
+			}
+			if len(host.sent) != 0 {
+				t.Errorf("the script was sent %v, want it left alone", host.sent)
+			}
+		})
+	}
+}
+
+func TestWhatADialSaysOfAPort(t *testing.T) {
+	dial := func(err error) error { return &net.OpError{Op: "dial", Net: "tcp", Err: err} }
+	for _, test := range []struct {
+		name string
+		err  error
+		want portState
+	}{
+		{"accepted", nil, portAnswers},
+		{"timed out", dial(os.ErrDeadlineExceeded), portAnswers},
+		{"the system's own timeout", dial(os.NewSyscallError("connect", syscall.ETIMEDOUT)), portAnswers},
+		{"refused", dial(os.NewSyscallError("connect", syscall.ECONNREFUSED)), portQuiet},
+		{"no such host", dial(&net.DNSError{Err: "no such host", IsNotFound: true}), portUnknown},
+		{"a lookup that timed out", dial(&net.DNSError{Err: "i/o timeout", IsTimeout: true}), portUnknown},
+		{"no route", dial(os.NewSyscallError("connect", syscall.EHOSTUNREACH)), portUnknown},
+	} {
+		if got := stateOf(test.err); got != test.want {
+			t.Errorf("%s: the port reads %d, want %d", test.name, got, test.want)
+		}
+	}
+}
+
+// The real dialer, over a port that listens and then does not.
+func TestConnectsAsksTheRealPort(t *testing.T) {
 	socket, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	address := socket.Addr().String()
-	if !connects(address) {
-		t.Error("a port that accepts connections reads quiet")
+	if state := connects(address); state != portAnswers {
+		t.Errorf("a port that accepts connections reads %d, want it answering", state)
 	}
 	socket.Close()
-	if connects(address) {
-		t.Error("a port nothing listens on reads as answering")
+	if state := connects(address); state != portQuiet {
+		t.Errorf("a port nothing listens on reads %d, want it quiet", state)
+	}
+}
+
+// A script nothing ends keeps its record, and the error still says what the kill may
+// have left running.
+func TestAScriptThatCannotBeEndedIsReportedWithWhatItMayLeave(t *testing.T) {
+	host := &fakeHost{}
+	manager := newManager(t, host)
+	manager.answers = func(string) portState { return portAnswers }
+	path := filepath.Join(t.TempDir(), "serve-cluster")
+	program(t, path, "exit")
+	entry := scriptEntry(path)
+	host.alive = map[int]procs.Identity{4242: identityOf(path)}
+	manager.spawn = (&fakeSpawner{pid: 4242}).launch
+
+	_, err := manager.Start(entry, nil, tools.Report{})
+
+	if err == nil {
+		t.Fatal("the start over a port that never went quiet succeeded")
+	}
+	for _, want := range []string{"port 8080", "could not be ended", "pid 4242", "may still be running"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error says %q, want %q in it", err, want)
+		}
+	}
+	if names := records(t, manager); !slices.Equal(names, []string{"cluster.json"}) {
+		t.Errorf("the start left the records %v, want the one of the script still running", names)
 	}
 }

@@ -85,7 +85,7 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 		return Record{}, err
 	}
 
-	occupied := !served.SpawnedIsServer() && m.answers(probeAddress(entry.Host, entry.Port))
+	occupied := !served.SpawnedIsServer() && m.answers(probeAddress(entry.Host, entry.Port)) == portAnswers
 
 	launchedAt := time.Now()
 	logPath := m.logPath(entry.ID, launchedAt)
