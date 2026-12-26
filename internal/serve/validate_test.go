@@ -594,6 +594,16 @@ func TestGeneratingCannotVerifyAServerThatIsNotAnswering(t *testing.T) {
 	}
 }
 
+// What serves behind a script is not cria's to name, so the entry is what publishes
+// no signal.
+func TestGeneratingNamesAScriptEntryAsWhatIsSilent(t *testing.T) {
+	generation := newManager(t, &fakeHost{}).Generating(Record{EntryID: "cluster", Backend: config.BackendScript, Host: "0.0.0.0", Port: 8080})
+	want := "a script entry publishes no per-slot signal, so cria cannot tell whether it is generating"
+	if generation.Busy != BusyUnverifiable || generation.Detail != want {
+		t.Errorf("the gate reads %q, %q; want unverifiable, %q", generation.Busy, generation.Detail, want)
+	}
+}
+
 // mlx_lm.server documents no per-slot signal, so cria asks it nothing at all:
 // the answer is unverifiable, named as such, without a request leaving the
 // machine. Which engines publish that signal is tested where that knowledge

@@ -192,7 +192,8 @@ type slotsReader func(url string) Generation
 // An engine that publishes no such signal is not asked at all: deriving one
 // from something adjacent would hand back a guess spelled like a measurement.
 // The refusal names the program whose signal is missing, because that is what
-// whoever reads it has to go and check.
+// whoever reads it has to go and check. A script entry's program is its author's, and
+// what runs behind it cria does not know, so it is the entry that is named.
 //
 // The address rule is the one the probe and the warm follow — loopback for a
 // wildcard bind, the bound address otherwise (docs/specs/CONFIG.md); only the
@@ -204,7 +205,11 @@ func (m *Manager) Generating(record Record) Generation {
 	}
 	path, published := served.SlotsPath()
 	if !published {
-		return unverifiable(fmt.Sprintf("%s publishes no per-slot signal, so cria cannot tell whether it is generating", served.Program()))
+		silent := string(served.Program())
+		if silent == "" {
+			silent = fmt.Sprintf("a %s entry", record.Backend)
+		}
+		return unverifiable(silent + " publishes no per-slot signal, so cria cannot tell whether it is generating")
 	}
 	return m.slots(serverURL(record, path))
 }
