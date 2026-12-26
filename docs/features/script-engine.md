@@ -69,7 +69,8 @@ by the benches session with the user's word.
   them: against a fake script that frees the port, `--wait` reports green from
   the new server and never from the old one.
 - When that port still answers at the end of the grace, the script is ended,
-  the start is refused naming the port, and no record is left. A start over a
+  the start is refused naming the port and the pause the contract asks of a
+  script, and no record is left. A start over a
   quiet port waits for nothing. During the wait the cria that made the start
   reads the entry as `starting`; a script that exits in it reads `exited`.
 - The record's version is what `<program> --version` printed.
@@ -94,7 +95,7 @@ by the benches session with the user's word.
   the listener four minutes to exit.
 - `cria validate` of a script target that had to be killed checks the port
   before the restore: quiet, it warns and restores; still answering, it exits
-  3 naming the two commands.
+  3 naming the three commands.
 - `cria bench` measures a script entry's server.
 - The foreign scan lists a server process of the user running cria and not
   one of another user's.

@@ -435,7 +435,12 @@ whoever writes one:
 - **On SIGTERM it ends everything it started, wherever that runs, and then
   exits**, within the stop's grace.
 - **A start first removes what an earlier run of the script left behind.** A
-  SIGKILL cannot be trapped, and nothing else will remove it.
+  SIGKILL cannot be trapped, and nothing else will remove it. Having removed a
+  server that held its port, the script waits a second before it starts its
+  own (settled 2026-12-26): cria tells the old server from the new one by
+  seeing the port go quiet between them, and a server that binds the moment
+  the old one leaves gives it nothing to see. Reviewed 2026-12-26: a script
+  that served at once was refused five times in five.
 - **Its server answers the OpenAI endpoints on that host and port** —
   `/v1/models`, `/v1/completions`, `/v1/chat/completions` — and names the model
   by its repo.
@@ -485,7 +490,9 @@ server:
   returns only once the port has stopped accepting them, within the stop's
   grace. A port still answering at its end is held by something the script did
   not remove: the script is ended as a stop ends it, and the start is refused,
-  saying that something cria cannot see holds the port. Every face starts
+  saying that something cria cannot see holds the port, or that the script
+  served again without leaving the port quiet for the second its contract
+  asks. Every face starts
   through this one sequence, so no green read after a start is the old
   server's. Probed 2026-12-26: a start over a killed script's containers read
   `running` within a second, from the server the new script removed three
@@ -650,8 +657,10 @@ nobody holds means nothing to displace and nothing to restore — start, prove, 
   (`cria stop <target>`, then `cria start <displaced>`). A **script target that
   had to be killed** is asked one thing more (amended 2026-12-26): what it
   started may still hold the port, so the port is checked before the restore.
-  Quiet, validate warns and restores; still answering, it is the same exit and
-  the same two commands.
+  Quiet, validate warns and restores; still answering, it is the same exit, and
+  the commands are three: `cria start <target>`, whose script removes what the
+  killed one left, then `cria stop <target>` and `cria start <displaced>`. The
+  target's record went with the kill, so a stop alone would find nothing.
 
 **Exit codes.** Four outcomes an agent branches on, and nothing finer. Every
 non-zero exit prints one concise reason as its last line; with the code, that is the
