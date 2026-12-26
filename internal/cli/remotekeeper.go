@@ -62,16 +62,16 @@ func (a *app) listenerSetup() (listenerSetup, error) {
 	return setup, nil
 }
 
-// check refuses a value the file cannot carry, naming the one at fault and
-// quoting no other. file is what the file is called, and unwritable reports a
-// character its format has no spelling for.
-func (s listenerSetup) check(file string, unwritable func(rune) bool) error {
+// check refuses a value the file is not to hold, naming the one at fault and
+// quoting no other. unwritable reports a character that is not written into it,
+// and why ends the refusal's "holds a character".
+func (s listenerSetup) check(why string, unwritable func(rune) bool) error {
 	written := append([]listenerVariable{
 		{"this binary's path", s.program}, {"the home directory", s.home}, {"the output file's path", s.output},
 	}, s.environment...)
 	for _, held := range written {
 		if !utf8.ValidString(held.value) || strings.ContainsFunc(held.value, unwritable) {
-			return fmt.Errorf("%s holds a character %s cannot carry: %q", held.name, file, held.value)
+			return fmt.Errorf("%s holds a character %s: %q", held.name, why, held.value)
 		}
 	}
 	return nil

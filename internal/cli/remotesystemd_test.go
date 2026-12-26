@@ -85,6 +85,7 @@ func TestRemoteSystemdPrintsTheUnit(t *testing.T) {
 				"Restart=always",
 				"RestartSec=5",
 				"KillMode=process",
+				"OOMPolicy=continue",
 				"TimeoutStopSec=240", // four minutes, in seconds
 				"[Install]",
 				"WantedBy=default.target",
@@ -288,6 +289,21 @@ func TestRemoteSystemdSpellsValuesBySystemdsRules(t *testing.T) {
 	}
 }
 
+// systemd loads no unit whose working directory holds a "..", so the home is
+// written without one.
+func TestRemoteSystemdWritesANormalizedHome(t *testing.T) {
+	code, unit, help := systemdApp(t, "/home/other/../u/", unitBinary, map[string]string{"PATH": "/usr/bin"})
+	if code != exitOK {
+		t.Fatalf("exited %d, want %d; stderr: %s", code, exitOK, help)
+	}
+	read := readUnit(t, unit)
+	for key, want := range map[string]string{"WorkingDirectory": unitHome, "StandardOutput": "append:" + unitOutput, "StandardError": "append:" + unitOutput} {
+		if !reflect.DeepEqual(read[key], []string{want}) {
+			t.Errorf("%s is %q, want %q", key, read[key], want)
+		}
+	}
+}
+
 // The unit runs in the home, so a cache named relative to the folder this was
 // printed in is written whole.
 func TestRemoteSystemdResolvesARelativeCache(t *testing.T) {
@@ -312,7 +328,7 @@ func TestRemoteSystemdSaysTheStepsOnStderr(t *testing.T) {
 		"\n  mkdir -p ~/.config/systemd/user '" + filepath.Dir(unitOutput) + "'\n",
 		"\n  cria remote systemd > ~/.config/systemd/user/cria-remote.service\n",
 		"\n  systemctl --user daemon-reload\n  systemctl --user enable --now cria-remote\n",
-		"\n  loginctl enable-linger \"$USER\"\n", "start at boot", "nobody logged in",
+		"\n  loginctl enable-linger \"$USER\"\n", "start at boot", "nobody logged in", "if this is refused, run it with sudo",
 		"\n  systemctl --user status cria-remote\n",
 		"\n  " + unitOutput + "\n",
 		"After cria update", "\n  systemctl --user restart cria-remote\n",
@@ -373,7 +389,7 @@ func TestRemoteSystemdRefusesOffLinux(t *testing.T) {
 	}
 }
 
-// A value systemd would ignore or refuse is refused here rather than changed,
+// A value with a character cria writes into no unit is refused rather than changed,
 // naming the one at fault and quoting no other.
 func TestRemoteSystemdRefusesAValueAUnitCannotCarry(t *testing.T) {
 	const kept = "/opt/kept/bin"
@@ -381,7 +397,7 @@ func TestRemoteSystemdRefusesAValueAUnitCannotCarry(t *testing.T) {
 		env := map[string]string{"PATH": kept}
 		env[name] = value
 		code, unit, help := systemdApp(t, unitHome, unitBinary, env)
-		if want := "remote systemd: " + name + " holds a character a systemd unit cannot carry: " + strconv.Quote(value); code != exitFailure || unit != "" || !strings.Contains(help, want) {
+		if want := "remote systemd: " + name + " holds a character cria does not write into a systemd unit: " + strconv.Quote(value); code != exitFailure || unit != "" || !strings.Contains(help, want) {
 			t.Errorf("%s=%q exited %d, printing %q and %q, want it refused with %s", name, value, code, unit, help, want)
 		}
 		if name != "PATH" && strings.Contains(help, kept) {

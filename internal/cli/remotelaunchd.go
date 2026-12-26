@@ -106,7 +106,7 @@ func (a *app) remoteLaunchd() int {
 	if err != nil {
 		return a.fail("remote launchd: %v", err)
 	}
-	if err := setup.check("a plist", unwritableInPlist); err != nil {
+	if err := setup.check("a plist cannot carry", unwritableInPlist); err != nil {
 		return a.fail("remote launchd: %v", err)
 	}
 

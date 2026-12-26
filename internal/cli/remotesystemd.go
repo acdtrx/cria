@@ -35,6 +35,8 @@ RestartSec=5
 # End the listener alone: the model servers it started are in this unit's control
 # group, and systemd would end them with it.
 KillMode=process
+# Leave the listener up when the kernel kills one of them for memory.
+OOMPolicy=continue
 TimeoutStopSec=%[5]d
 
 [Install]
@@ -42,7 +44,7 @@ WantedBy=default.target
 `
 
 // remoteUnitHelp is what lands on stderr beside the unit.
-const remoteUnitHelp = `This unit runs %[1]s remote as you, with no sudo anywhere.
+const remoteUnitHelp = `This unit runs %[1]s remote as you, and installing it takes no sudo.
 
 Save it (it is on stdout), and make the folder its output goes to:
   mkdir -p ~/.config/systemd/user %[2]s
@@ -54,7 +56,7 @@ cria remote is running:
   systemctl --user enable --now cria-remote
 
 It starts at once, and again five seconds after it exits. For it to start at boot, and
-to run with nobody logged in:
+to run with nobody logged in (if this is refused, run it with sudo):
   loginctl enable-linger "$USER"
 
 Without that it starts at your first login, and your last logout ends it, with every
@@ -101,7 +103,9 @@ func (a *app) remoteSystemd() int {
 	if err != nil {
 		return a.fail("remote systemd: %v", err)
 	}
-	if err := setup.check("a systemd unit", unwritableInUnit); err != nil {
+	// systemd loads no unit whose working directory holds a "..".
+	setup.home, setup.output = filepath.Clean(setup.home), filepath.Clean(setup.output)
+	if err := setup.check("cria does not write into a systemd unit", unwritableInUnit); err != nil {
 		return a.fail("remote systemd: %v", err)
 	}
 	// Of the program alone: systemd refuses a quote or a backslash in its path
@@ -139,8 +143,9 @@ func unitPath(path string) string {
 	return strings.ReplaceAll(path, "%", "%%")
 }
 
-// unwritableInUnit reports a character that systemd refuses in a path, or that
-// makes it ignore the line it is on.
+// unwritableInUnit reports a character cria writes into no unit: a noncharacter,
+// which makes systemd ignore the line it is on, and a control character, which it
+// refuses in a program's path and which may end the line.
 func unwritableInUnit(r rune) bool {
 	return unicode.IsControl(r) || unicode.Is(unicode.Noncharacter_Code_Point, r)
 }
