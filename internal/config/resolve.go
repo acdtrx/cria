@@ -14,11 +14,11 @@ type Selection map[string]string
 
 // Launch is what an entry actually runs under one selection: the repo and quant
 // after the picked options replaced them, the args the levels merged to, the
-// program the entry or a picked option names in place of the backend's own, and the client table with
-// the picked options' tables laid over the entry's. cria reads none of those args —
-// it pairs each flag with the tokens after it, so a level can replace a flag the
-// level under it set, and passes every token on as written — and no key of that
-// table (docs/specs/CONFIG.md).
+// program the entry or a picked option names in place of the backend's own, and the
+// client table with the picked options' tables laid over the entry's. cria reads
+// none of those args — it pairs each flag with the tokens after it, so a level can
+// replace a flag the level under it set, and passes every token on as written — and
+// no key of that table (docs/specs/CONFIG.md).
 type Launch struct {
 	Repo    string
 	Quant   string

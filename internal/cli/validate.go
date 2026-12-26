@@ -115,7 +115,8 @@ func (a *app) validate(args []string) int {
 // acceptable, and it lifts that one gate. The other refusals stand under it,
 // because none is about anybody's patience: a process cria did not start has no
 // record to put it back from, a target already serving elsewhere would be orphaned
-// by its own second start, and a holder whose program cria may not use could not come back.
+// by its own second start, and a holder whose program cria may not use could not
+// come back.
 func (a *app) displacementRefusal(manager servers, tree *config.Tree, entry config.Entry, report tools.Report, displaced serve.Displacement, ignoreBusy bool) string {
 	if len(displaced.Foreign) > 0 {
 		return foreignRefusal(entry, displaced.Foreign)
@@ -152,8 +153,8 @@ func (a *app) displacementRefusal(manager servers, tree *config.Tree, entry conf
 }
 
 // unreturnable is why cria may not use the program a holder's restore needs, or
-// nil when it may. A record the tree can no longer replay is not judged here: the swap
-// goes ahead over it, and its restore reports it.
+// nil when it may. A record the tree can no longer replay is not judged here: the
+// swap goes ahead over it, and its restore reports it.
 func unreturnable(tree *config.Tree, holder serve.Record, report tools.Report) error {
 	entry, selection, err := serve.Replay(tree, holder)
 	if err != nil {

@@ -56,9 +56,9 @@ func (d Displacement) Free() bool { return d.Holder == nil && d.Router == nil &&
 //
 // The port is the entry's own resolved port — the value a start composes with
 // (docs/specs/CONFIG.md) — and no pick can move it: an option replaces a
-// quantization, a repo or flags, never the address a server binds. So the entry
-// alone says which server a validation displaces, whatever combination of it is
-// being validated.
+// quantization, a repo, flags or the program, never the address a server binds. So
+// the entry alone says which server a validation displaces, whatever combination of
+// it is being validated.
 //
 // An entry that holds its own port is answered like any other: the record found
 // there is the one to stop and the one to restore, whether or not it belongs to
