@@ -1064,47 +1064,64 @@ func TestTheScriptViewShowsItsEntriesTheirCommandAndPhases(t *testing.T) {
 }
 
 // What a killed script may have left running is nowhere in the boxes, so the notice line
-// says it, in the words the CLI's stop has.
-func TestStopKillAndRestartSayWhatAKilledScriptMayHaveLeft(t *testing.T) {
-	want := serve.KilledNote(scriptStatus(serve.PhaseRunning).Record, true)
+// says it ahead of anything else, whole on a terminal of 40 columns.
+func TestTheNoticeLineSaysWhatAKilledScriptMayHaveLeft(t *testing.T) {
+	still := errors.New("pid 4242 is still running")
+	unseen := &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, Script: scriptStatus(serve.PhaseRunning).Record, Killed: true}}
 	for _, test := range []struct {
 		name    string
 		key     rune
 		killing bool
 		fake    fakeServers
-		says    []string
+		noPrefs bool   // the preferences cannot be saved
+		says    string // what a wide terminal shows besides
 		bad     bool
 	}{
-		{name: "stop", key: 's', killing: true, says: []string{want}},
-		{name: "kill", key: 'K', killing: true, says: []string{want}},
-		{name: "restart", key: 'r', killing: true, says: []string{want}},
-		{name: "a stop inside the grace", key: 's'},
-		{name: "a restart inside the grace", key: 'r'},
-		{name: "a stop that failed", key: 's', killing: true, fake: fakeServers{stopErr: errors.New("pid 4242 is still running")}, says: []string{"pid 4242", want}, bad: true},
-		{name: "a kill that failed", key: 'K', killing: true, fake: fakeServers{killErr: errors.New("pid 4242 is still running")}, says: []string{"pid 4242", want}, bad: true},
-		{name: "a restart whose stop failed", key: 'r', killing: true, fake: fakeServers{stopErr: errors.New("pid 4242 is still running")}, says: []string{"pid 4242", want}, bad: true},
-		{name: "a restart whose start failed", key: 'r', killing: true, fake: fakeServers{startErr: errors.New("exec format error")}, says: []string{"exec format error", want}, bad: true},
-		{name: "a restart whose port was taken meanwhile", key: 'r', killing: true, fake: fakeServers{startErr: &serve.StartRefusal{Port: 8080, Use: serve.PortUse{Holders: []serve.Holder{{PID: 9111}}}}}, says: []string{want}},
+		{name: "stop", key: 's', killing: true},
+		{name: "kill", key: 'K', killing: true},
+		{name: "restart", key: 'r', killing: true},
+		{name: "a stop that failed", key: 's', killing: true, fake: fakeServers{stopErr: still}, says: "pid 4242", bad: true},
+		{name: "a kill that failed", key: 'K', killing: true, fake: fakeServers{killErr: still}, says: "pid 4242", bad: true},
+		{name: "a restart whose stop failed", key: 'r', killing: true, fake: fakeServers{stopErr: still}, says: "pid 4242", bad: true},
+		{name: "a restart whose start failed", key: 'r', killing: true, fake: fakeServers{startErr: errors.New("exec format error")}, says: "exec format error", bad: true},
+		{name: "a restart killed over a port that never went quiet", key: 'r', fake: fakeServers{startErr: unseen}, says: "cannot see", bad: true},
+		{name: "a restart whose port was taken meanwhile", key: 'r', killing: true, fake: fakeServers{startErr: &serve.StartRefusal{Port: 8080, Use: serve.PortUse{Holders: []serve.Holder{{PID: 9111}}}}}},
+		{name: "a restart whose preferences were not saved", key: 'r', killing: true, noPrefs: true, says: "cannot create the state directory", bad: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fake := test.fake
 			fake.killing = test.killing
 			fake.listing = serve.StatusListing{Servers: []serve.Status{scriptStatus(serve.PhaseRunning)}}
 			frame := scriptFrame(t, &fake).observed(snapshotMsg{listing: fake.listing})
+			if test.noPrefs {
+				frame.root = testProgram(t) // a file, where a folder has to be
+			}
 
 			frame, cmd := press(t, frame, typed(test.key))
 			frame = answer(t, frame, cmd)
 
-			for _, want := range test.says {
-				if !strings.Contains(frame.alert.text, want) {
-					t.Errorf("the notice line says %q, want %q in it", frame.alert.text, want)
-				}
+			if drawn := drawnAt(t, frame, 40); !strings.Contains(drawn, leftRunning) {
+				t.Errorf("40 columns show\n%s\nwant %q whole", drawn, leftRunning)
 			}
-			if (frame.alert.text == "") != (len(test.says) == 0) || frame.alert.bad != test.bad {
-				t.Errorf("the notice line says %q (bad=%v), want bad=%v", frame.alert.text, frame.alert.bad, test.bad)
+			if drawn := drawnAt(t, frame, 240); !strings.Contains(drawn, test.says) || frame.alert.bad != test.bad {
+				t.Errorf("240 columns show (bad=%v)\n%s\nwant %q too, bad=%v", frame.alert.bad, drawn, test.says, test.bad)
 			}
 		})
 	}
+	for _, key := range []rune{'s', 'r'} {
+		fake := &fakeServers{listing: serve.StatusListing{Servers: []serve.Status{scriptStatus(serve.PhaseRunning)}}}
+		frame, cmd := press(t, scriptFrame(t, fake).observed(snapshotMsg{listing: fake.listing}), typed(key))
+		if frame = answer(t, frame, cmd); frame.alert.text != "" {
+			t.Errorf("%c inside the grace says %q, want nothing", key, frame.alert.text)
+		}
+	}
+}
+
+// drawnAt is the frame as a terminal of one width shows it.
+func drawnAt(t *testing.T, frame model, width int) string {
+	t.Helper()
+	resized, _ := frame.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+	return plain(resized.(model).View().Content)
 }
 
 // A script's start refused over a port no holder can be named for has no process to

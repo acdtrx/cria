@@ -38,7 +38,7 @@ type (
 		record  serve.Record
 		holders []serve.Holder
 		err     error
-		left    string // what a restart's stop may have left running; empty when nothing
+		left    bool // whether a script was killed on the way (leftRunning)
 	}
 	// actedMsg is what a stop, a kill or a dismiss had to report — which is
 	// nothing at all when it worked: the status box shows the result on the
@@ -191,7 +191,7 @@ func startEntry(entry config.Entry, selection config.Selection, settings config.
 	case refused.Use.Managed != nil:
 		return startedMsg{entry: entry, err: managedRefusal(entry, *refused.Use.Managed)}
 	}
-	return startedMsg{entry: entry, err: refused}
+	return startedMsg{entry: entry, err: refused, left: serve.LeftByStart(refused)}
 }
 
 // startRouter is ⏎ in the router's view while nothing is routing: start this
@@ -316,14 +316,11 @@ func (m model) started(msg startedMsg) (model, tea.Cmd) {
 	m = m.settled(msg.entry.ID)
 	if len(msg.holders) > 0 {
 		m.modal = &modal{entry: msg.entry, holders: msg.holders}
-		m.alert = alert{text: msg.left}
+		m.alert = alert{text: warned(msg.left, "")}
 		return m, m.refresh
 	}
 	if msg.err != nil {
-		m.alert = alert{text: msg.err.Error(), bad: true}
-		if msg.left != "" {
-			m.alert.text += "; " + msg.left
-		}
+		m.alert = alert{text: warned(msg.left, msg.err.Error()), bad: true}
 		return m, m.refresh
 	}
 
@@ -331,9 +328,9 @@ func (m model) started(msg startedMsg) (model, tea.Cmd) {
 	// that reported the start would only repeat it (tui.go). What a restart's stop may
 	// have left behind it cannot show.
 	m.prefs.LastStarted = msg.record.EntryID
-	m.alert = alert{text: msg.left}
+	m.alert = alert{text: warned(msg.left, "")}
 	if err := savePrefs(m.root, m.prefs); err != nil {
-		m.alert = alert{text: err.Error(), bad: true}
+		m.alert = alert{text: warned(msg.left, err.Error()), bad: true}
 	}
 	m.keys.retarget(targetOf(m.listing, m.prefs))
 	return m, tea.Batch(m.refresh, m.warmStarted(msg.record))
@@ -407,12 +404,28 @@ func (m model) stopServer(record serve.Record) (tea.Model, tea.Cmd) {
 
 // ended is the answer a stop and a kill both come back with. One that worked says
 // nothing, since the box shows it, unless it may have left something the box cannot
-// show (serve.KilledNote).
+// show (serve.MayRemain).
 func ended(record serve.Record, killed bool, err error) actedMsg {
+	left := serve.MayRemain(record, killed)
 	if err != nil {
-		return actedMsg{entryID: record.EntryID, text: serve.WithKilledNote(err, record, killed).Error(), bad: true}
+		return actedMsg{entryID: record.EntryID, text: warned(left, err.Error()), bad: true}
 	}
-	return actedMsg{entryID: record.EntryID, text: serve.KilledNote(record, killed)}
+	return actedMsg{entryID: record.EntryID, text: warned(left, "")}
+}
+
+// leftRunning is serve.KilledNote in the words the notice line has room for.
+const leftRunning = "killed; what it started may still run"
+
+// warned puts that warning ahead of whatever else the notice line says: the line is
+// cut at the frame's edge, and nothing else on the screen says it.
+func warned(left bool, rest string) string {
+	switch {
+	case !left:
+		return rest
+	case rest == "":
+		return leftRunning
+	}
+	return leftRunning + "; " + rest
 }
 
 // killServer is K: the same stop without the grace period, for a server that is
@@ -463,10 +476,10 @@ func (m model) restartServer(record serve.Record) (tea.Model, tea.Cmd) {
 		}
 		killed, err := servers.Stop(record)
 		if err != nil {
-			return startedMsg{entry: entry, err: serve.WithKilledNote(err, record, killed)}
+			return startedMsg{entry: entry, err: err, left: serve.MayRemain(record, killed)}
 		}
 		landed := startEntry(entry, selection, settings, func(config.Settings) tools.Report { return checked() }, servers)
-		landed.left = serve.KilledNote(record, killed)
+		landed.left = landed.left || serve.MayRemain(record, killed)
 		return landed
 	}
 }
