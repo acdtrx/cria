@@ -35,7 +35,7 @@ func fakeScript(t *testing.T, body string) (*Manager, config.Entry) {
 	t.Helper()
 	path := scripttest.Write(t, scripttest.Apart, body)
 	manager := New(t.TempDir(), scripttest.Unlisted{})
-	manager.grace = func(engine.Engine) time.Duration { return 2 * time.Second }
+	manager.Grace = func(engine.Engine) time.Duration { return 2 * time.Second }
 	manager.cache = (&fakeCache{cache: cacheOf(cachedRepo("Qwen/Qwen3-8B", "", 3000))}).read
 	t.Cleanup(func() {
 		listing, _ := manager.List()
@@ -107,7 +107,7 @@ func TestAScriptThatReplacesItsCommandLineStillRuns(t *testing.T) {
 // nothing to wait for.
 func TestAnUncollectedScriptHasExited(t *testing.T) {
 	manager, entry := fakeScript(t, "")
-	manager.grace = engine.Engine.StopGrace
+	manager.Grace = engine.Engine.StopGrace
 	child := exec.Command("sleep", "60")
 	child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := child.Start(); err != nil {
@@ -149,7 +149,7 @@ func TestAnUncollectedScriptHasExited(t *testing.T) {
 func TestAStopGivesAScriptItsGrace(t *testing.T) {
 	t.Run("it exits inside it", func(t *testing.T) {
 		manager, entry := fakeScript(t, "serve\ntrap 'sleep 0.3; kill $server; exit' TERM\nwait")
-		manager.grace = func(engine.Engine) time.Duration { return 15 * time.Second }
+		manager.Grace = func(engine.Engine) time.Duration { return 15 * time.Second }
 		record := startScript(t, manager, entry)
 		scripttest.Eventually(t, "it serves", func() bool { return scripttest.AnsweredBy(entry.Port) != "" })
 
@@ -186,7 +186,7 @@ func TestAStopGivesAScriptItsGrace(t *testing.T) {
 func TestTheStopGraceIsTheEngines(t *testing.T) {
 	manager := New(t.TempDir(), &fakeHost{})
 	for _, served := range engine.All() {
-		if got := manager.grace(served); got != served.StopGrace() {
+		if got := manager.Grace(served); got != served.StopGrace() {
 			t.Errorf("a %s stop waits %s, want the engine's %s", served.ID(), got, served.StopGrace())
 		}
 	}
@@ -205,7 +205,7 @@ wait`
 // and what the old server lists is not its models.
 func TestAStartWaitsForTheOldServerToGo(t *testing.T) {
 	manager, entry := fakeScript(t, frees)
-	manager.grace = func(engine.Engine) time.Duration { return 20 * time.Second }
+	manager.Grace = func(engine.Engine) time.Duration { return 20 * time.Second }
 	old := scripttest.OldServer(t, entry)
 
 	type outcome struct {
@@ -286,7 +286,7 @@ func TestAStartIsRefusedOverAPortThatNeverGoesQuiet(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			manager, entry := fakeScript(t, test.body)
-			manager.grace = func(engine.Engine) time.Duration { return test.grace }
+			manager.Grace = func(engine.Engine) time.Duration { return test.grace }
 			old := scripttest.OldServer(t, entry)
 
 			_, err := manager.Start(entry, nil, tools.Report{})
@@ -295,7 +295,7 @@ func TestAStartIsRefusedOverAPortThatNeverGoesQuiet(t *testing.T) {
 			if !errors.As(err, &refused) || refused.Unseen == nil || len(refused.Use.Holders) != 0 {
 				t.Fatalf("the start answered %v, want a refusal over a holder nobody can name", err)
 			}
-			for _, want := range []string{fmt.Sprintf("port %d", entry.Port), "cannot see", refused.Unseen.LogPath} {
+			for _, want := range []string{fmt.Sprintf("port %d", entry.Port), "cannot see", refused.Unseen.Script.LogPath} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("the refusal says %q, want %q in it", err, want)
 				}
@@ -306,7 +306,7 @@ func TestAStartIsRefusedOverAPortThatNeverGoesQuiet(t *testing.T) {
 			if names := records(t, manager); len(names) != 0 {
 				t.Errorf("the refused start left the records %v", names)
 			}
-			if _, err := os.Stat(refused.Unseen.LogPath); err != nil {
+			if _, err := os.Stat(refused.Unseen.Script.LogPath); err != nil {
 				t.Errorf("the script's log is gone: %v", err)
 			}
 			if answered := scripttest.AnsweredBy(entry.Port); answered != old {
@@ -320,7 +320,7 @@ func TestAStartIsRefusedOverAPortThatNeverGoesQuiet(t *testing.T) {
 // stops waiting, and the record it leaves reads exited.
 func TestAScriptThatExitsDuringTheWaitReadsExited(t *testing.T) {
 	manager, entry := fakeScript(t, "sleep 0.2; exit 3")
-	manager.grace = func(engine.Engine) time.Duration { return 30 * time.Second }
+	manager.Grace = func(engine.Engine) time.Duration { return 30 * time.Second }
 	scripttest.OldServer(t, entry)
 
 	began := time.Now()
@@ -330,6 +330,20 @@ func TestAScriptThatExitsDuringTheWaitReadsExited(t *testing.T) {
 	}
 	if phase := phaseOf(t, manager, record); phase != PhaseExited {
 		t.Errorf("the entry reads %s, want exited", phase)
+	}
+}
+
+// ... and one that was to be put back that way was not.
+func TestARestoreWhoseScriptExitsDuringTheWaitFailed(t *testing.T) {
+	manager, entry := fakeScript(t, "sleep 0.2; exit 3")
+	manager.Grace = func(engine.Engine) time.Duration { return 30 * time.Second }
+	scripttest.OldServer(t, entry)
+	held := Record{EntryID: entry.ID, Backend: entry.Backend, Repo: entry.Repo, Host: entry.Host, Port: entry.Port}
+
+	record, err := manager.Restore(&config.Tree{Entries: []config.Entry{entry}}, held, tools.Report{})
+
+	if err == nil || !strings.Contains(err.Error(), "cannot put cluster back") || !strings.Contains(err.Error(), "exited during the start") {
+		t.Errorf("the restore answered %+v, %v, want its script's exit", record, err)
 	}
 }
 
@@ -360,15 +374,15 @@ func TestAStartOverAQuietPortWaitsForNothing(t *testing.T) {
 }
 
 // A slow `ps` hides nothing of the port: the looks at it go on while the question
-// about the script hangs.
+// about the script hangs. The wait ends with that question, never before it.
 func TestTheWaitLooksAtThePortWhilePSHangs(t *testing.T) {
-	hung := make(chan struct{})
-	defer close(hung)
+	hung, quiet := make(chan struct{}), make(chan struct{})
 	manager := New(t.TempDir(), hangingHost{&fakeHost{}, hung})
-	manager.grace = func(engine.Engine) time.Duration { return time.Minute }
+	manager.Grace = func(engine.Engine) time.Duration { return time.Minute }
 	looks := 0
 	manager.answers = func(string) portState {
 		if looks++; looks == 20 {
+			close(quiet)
 			return portQuiet
 		}
 		return portAnswers
@@ -379,12 +393,23 @@ func TestTheWaitLooksAtThePortWhilePSHangs(t *testing.T) {
 		waited <- manager.awaitQuiet(Record{EntryID: "cluster", Backend: config.BackendScript, PID: 4242}, engineOf(t, config.BackendScript))
 	}()
 	select {
+	case <-quiet:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the looks at the port hang with the question about the script")
+	}
+	select {
+	case <-waited:
+		t.Error("the wait ended with its question about the script still in flight")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(hung)
+	select {
 	case err := <-waited:
 		if err != nil || looks != 20 {
 			t.Errorf("the wait ended with %v after %d looks, want the first quiet one to end it", err, looks)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("the wait hangs with the question about the script")
+		t.Fatal("the wait never ended")
 	}
 }
 
@@ -400,25 +425,20 @@ func (h hangingHost) Identify(int) (procs.Identity, bool, error) {
 }
 
 // Before the spawn, a port cria cannot ask holds nothing up: the script is left to
-// fail on its own address. During the wait it is no sign the old server went, and at
-// the end of one it is no reason to end the script.
+// fail on its own address. During the wait it is no sign the old server went.
 func TestAPortThatCannotBeAskedIsNeitherAnswerNorQuiet(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		says  []portState // one answer per look; the last repeats
-		looks int         // how many looks the start takes; 0 where the grace decides
+		looks int         // how many looks the start takes
 	}{
 		{"before the spawn", []portState{portUnknown}, 1},
 		{"during the wait", []portState{portAnswers, portAnswers, portUnknown, portAnswers, portQuiet}, 5},
-		{"until the end of it", []portState{portAnswers, portUnknown}, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			host := &fakeHost{}
 			manager := newManager(t, host)
-			manager.grace = func(engine.Engine) time.Duration { return 10 * time.Second }
-			if test.looks == 0 {
-				manager.grace = func(engine.Engine) time.Duration { return 50 * time.Millisecond }
-			}
+			manager.Grace = func(engine.Engine) time.Duration { return 10 * time.Second }
 			looks := 0
 			manager.answers = func(string) portState {
 				looks++
@@ -429,13 +449,62 @@ func TestAPortThatCannotBeAskedIsNeitherAnswerNorQuiet(t *testing.T) {
 
 			startOne(t, manager, host, scriptEntry(path), 4242)
 
-			if test.looks != 0 && looks != test.looks {
+			if looks != test.looks {
 				t.Errorf("the start looked at the port %d times, want %d", looks, test.looks)
 			}
 			if len(host.sent) != 0 {
 				t.Errorf("the script was sent %v, want it left alone", host.sent)
 			}
 		})
+	}
+}
+
+// A wait that ends without one more word on the port goes by the last there was: it
+// answered, and what answered may still be there.
+func TestAPortLastSeenAnsweringHasNotGoneQuiet(t *testing.T) {
+	host := &fakeHost{dieOnTerm: true}
+	manager := newManager(t, host)
+	looks := 0
+	manager.answers = func(string) portState {
+		if looks++; looks < 3 {
+			return portAnswers
+		}
+		return portUnknown
+	}
+	path := filepath.Join(t.TempDir(), "serve-cluster")
+	program(t, path, "exit")
+	host.alive = map[int]procs.Identity{4242: identityOf(path)}
+	manager.spawn = (&fakeSpawner{pid: 4242}).launch
+
+	_, err := manager.Start(scriptEntry(path), nil, tools.Report{})
+
+	var refused *StartRefusal
+	if !errors.As(err, &refused) || refused.Unseen == nil || LeftByStart(err) {
+		t.Errorf("the start answered %v, want a refusal over the port, its script ended by SIGTERM", err)
+	}
+}
+
+// What is asked after a kill goes by the last known answer too.
+func TestStillAnswersGoesByTheLastKnownAnswer(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		says []portState // one answer per look; the last repeats
+		want bool
+	}{
+		{"it answers to the end", []portState{portAnswers}, true},
+		{"it cannot be asked again", []portState{portAnswers, portUnknown}, true},
+		{"it goes quiet", []portState{portAnswers, portUnknown, portQuiet}, false},
+		{"it can never be asked", []portState{portUnknown}, false},
+	} {
+		manager := newManager(t, &fakeHost{})
+		looks := 0
+		manager.answers = func(string) portState {
+			looks++
+			return test.says[min(looks, len(test.says))-1]
+		}
+		if got := manager.StillAnswers("127.0.0.1", 8080); got != test.want {
+			t.Errorf("%s: it reads still answering=%v, want %v", test.name, got, test.want)
+		}
 	}
 }
 
@@ -492,6 +561,9 @@ func TestAScriptThatCannotBeEndedIsReportedWithWhatItMayLeave(t *testing.T) {
 
 	if err == nil {
 		t.Fatal("the start over a port that never went quiet succeeded")
+	}
+	if !LeftByStart(err) {
+		t.Error("the kill is lost on the way out of the start")
 	}
 	for _, want := range []string{"port 8080", "could not be ended", "pid 4242", "may still be running"} {
 		if !strings.Contains(err.Error(), want) {

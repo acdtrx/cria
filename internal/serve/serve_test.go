@@ -177,7 +177,7 @@ func newManager(t *testing.T, host procs.Host) *Manager {
 	// The programs these tests name may be installed on the machine running them,
 	// and no test runs a real one.
 	manager.version = func(string) string { return "" }
-	manager.grace = func(engine.Engine) time.Duration { return 50 * time.Millisecond }
+	manager.Grace = func(engine.Engine) time.Duration { return 50 * time.Millisecond }
 	manager.confirm = 50 * time.Millisecond
 	manager.poll = time.Millisecond
 	manager.settle = 50 * time.Millisecond

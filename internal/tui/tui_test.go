@@ -1110,7 +1110,7 @@ func TestStopKillAndRestartSayWhatAKilledScriptMayHaveLeft(t *testing.T) {
 // A script's start refused over a port no holder can be named for has no process to
 // offer a kill of: it is said on the notice line.
 func TestAPortHeldOutOfSightIsSaidOnTheNoticeLine(t *testing.T) {
-	refused := &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, LogPath: "/state/logs/qwen.log"}}
+	refused := &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, Script: liveStatus(serve.PhaseExited).Record}}
 	lifecycle := &fakeServers{startErr: refused}
 	frame, world, _ := testFrameOn(t, newTestHost(lifecycle))
 	world.tree = testTree()

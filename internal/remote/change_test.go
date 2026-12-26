@@ -379,13 +379,25 @@ func TestAStartTheLifecycleTurnsDown(t *testing.T) {
 	t.Run("something out of sight kept the port", func(t *testing.T) {
 		h, servers := startable(t)
 		servers.start = func(config.Entry, config.Selection) (serve.Record, error) {
-			return serve.Record{}, &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, LogPath: "/state/logs/qwen.log"}}
+			return serve.Record{}, &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, Script: serve.Record{EntryID: "qwen"}}}
 		}
 
 		status, answered := h.post("/v1/start", `{"id":"qwen"}`)
 
 		if status != http.StatusConflict || answered["error"] != "refused" || !strings.Contains(answered["detail"].(string), "8080") {
 			t.Errorf("answered %d %v, want refused naming the port", status, answered)
+		}
+	})
+	t.Run("... and its script could not be ended", func(t *testing.T) {
+		h, servers := startable(t)
+		servers.start = func(config.Entry, config.Selection) (serve.Record, error) {
+			return serve.Record{}, &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, EndErr: errors.New("pid 4242 is still running")}}
+		}
+
+		status, answered := h.post("/v1/start", `{"id":"qwen"}`)
+
+		if status != http.StatusInternalServerError || answered["error"] != "internal" || !strings.Contains(answered["detail"].(string), "pid 4242") {
+			t.Errorf("answered %d %v, want internal with the reason", status, answered)
 		}
 	})
 	t.Run("the spawn failed", func(t *testing.T) {

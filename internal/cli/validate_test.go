@@ -275,8 +275,9 @@ func clusterRecord() serve.Record {
 // Quiet, the holder goes back under a warning; still answering, putting it back would
 // spawn it onto a port it cannot bind.
 func TestValidateChecksThePortAfterKillingAScript(t *testing.T) {
-	unseen := &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, LogPath: "/state/logs/cluster.log",
-		LeftBehind: serve.KilledNote(clusterRecord(), true)}}
+	unseen := &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, Script: clusterRecord(), Killed: true}}
+	unconfirmed := &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, Script: clusterRecord(), Killed: true,
+		EndErr: errors.New("ps did not answer")}}
 	for _, test := range []struct {
 		name     string
 		killed   bool
@@ -291,12 +292,17 @@ func TestValidateChecksThePortAfterKillingAScript(t *testing.T) {
 		{"killed, and the port still answers", true, nil, true, exitUnrestored, 0,
 			[]string{"port 8080 still answers", "gemma was not put back", "`cria stop cluster`, then `cria start gemma`"}},
 		{"killed by its own refused start, still answering", false, unseen, true, exitUnrestored, 0,
-			[]string{"port 8080 still answers", "gemma was not put back", "`cria stop cluster`, then `cria start gemma`"}},
+			[]string{"port 8080 still answers, as it did before the start", "gemma was not put back", "`cria stop cluster`, then `cria start gemma`"}},
+		{"killed by a start that then failed to end it", false, unconfirmed, true, exitUnrestored, 0,
+			[]string{"port 8080 still answers, as it did before the start", "gemma was not put back"}},
 		{"killed by its own refused start, quiet since", false, unseen, false, exitFailure, 1, []string{"cannot see"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fake := greenTarget(heldServer("gemma", nil))
-			fake.record, fake.killedOnStop, fake.startErr, fake.stillAnswers = clusterRecord(), test.killed, test.startErr, test.answers
+			fake.record, fake.killedOnStop, fake.startErr = clusterRecord(), test.killed, test.startErr
+			if test.answers {
+				fake.stillAnswers = "0.0.0.0:8080"
+			}
 			app, _, errOut := newTestApp(scriptTree(t), fake)
 
 			if code := app.validate([]string{"cluster"}); code != test.code {
@@ -321,7 +327,7 @@ func TestValidateChecksThePortAfterKillingAScript(t *testing.T) {
 // it was found.
 func TestValidateReportsWhatAKilledScriptLeftOnAFreePort(t *testing.T) {
 	fake := greenTarget(nil)
-	fake.record, fake.killedOnStop, fake.stillAnswers = clusterRecord(), true, true
+	fake.record, fake.killedOnStop, fake.stillAnswers = clusterRecord(), true, "0.0.0.0:8080"
 	app, _, errOut := newTestApp(scriptTree(t), fake)
 
 	if code := app.validate([]string{"cluster"}); code != exitUnrestored {
@@ -329,6 +335,54 @@ func TestValidateReportsWhatAKilledScriptLeftOnAFreePort(t *testing.T) {
 	}
 	if got := lastLine(errOut.String()); !strings.Contains(got, "port 8080 still answers") || !strings.Contains(got, "`cria start cluster`") {
 		t.Errorf("cria's last line is %q, want the port and what clears it", got)
+	}
+}
+
+// A listener that was there before a validation that displaced nothing is not said to be
+// the target's: its own start has just failed to remove it.
+func TestValidateNamesNoOwnerForAPortThatAnsweredBefore(t *testing.T) {
+	fake := greenTarget(nil)
+	fake.stillAnswers = "0.0.0.0:8080"
+	fake.startErr = &serve.StartRefusal{Port: 8080, Unseen: &serve.Unseen{Within: time.Minute, Script: clusterRecord(), Killed: true}}
+	app, _, errOut := newTestApp(scriptTree(t), fake)
+
+	if code := app.validate([]string{"cluster"}); code != exitUnrestored {
+		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitUnrestored, errOut)
+	}
+	if got := lastLine(errOut.String()); !strings.Contains(got, "as it did before the start") || strings.Contains(got, "what it started") || strings.Contains(got, "`cria start") {
+		t.Errorf("cria's last line is %q, want only that the port answered before too", got)
+	}
+}
+
+// A process table that will not say whether a failed target runs leaves it one that may
+// still hold the port.
+func TestValidateRestoresNothingWhenItCannotTellTheTargetEnded(t *testing.T) {
+	fake := greenTarget(heldServer("gemma", nil))
+	fake.startErr, fake.runningErr = errors.New("exec format error"), errors.New("cannot tell whether cluster is still running")
+	app, _, errOut := newTestApp(scriptTree(t), fake)
+
+	if code := app.validate([]string{"cluster"}); code != exitUnrestored || len(fake.restored) != 0 {
+		t.Fatalf("exit code %d after restoring %+v, want %d and nothing put back (stderr: %s)", code, fake.restored, exitUnrestored, errOut)
+	}
+	for _, want := range []string{"exec format error", "cannot tell whether cluster", "gemma was not put back", "`cria stop cluster`, then `cria start gemma`"} {
+		if got := lastLine(errOut.String()); !strings.Contains(got, want) {
+			t.Errorf("cria's last line is %q, want it to contain %q", got, want)
+		}
+	}
+}
+
+// A restore that failed over a port something answers on does not say the port is free.
+func TestValidateDoesNotCallAnAnsweringPortUnserved(t *testing.T) {
+	fake := greenTarget(heldServer("gemma", nil))
+	fake.restoreErr = errors.New("cannot put gemma back on port 8080: its script exited during the start")
+	fake.stillAnswers = "0.0.0.0:8080"
+	app, _, errOut := newTestApp(testTree(), fake)
+
+	if code := app.validate([]string{"qwen"}); code != exitUnrestored {
+		t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitUnrestored, errOut)
+	}
+	if got := lastLine(errOut.String()); !strings.Contains(got, "something still answers on port 8080 now") || strings.Contains(got, "nothing is serving") {
+		t.Errorf("cria's last line is %q, want the port said to answer", got)
 	}
 }
 

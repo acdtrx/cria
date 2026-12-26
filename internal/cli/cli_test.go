@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -46,7 +48,8 @@ type fakeServers struct {
 	killedOnStop       bool               // whether every stop took a SIGKILL
 	killedOnDisplace   bool               // ... and every stop of a holder
 	runningOnceStarted *serve.Server      // what a start leaves running, a failed one included
-	stillAnswers       bool               // whether a port goes on answering after its server was killed
+	runningErr         error              // what Running answers instead, once a start was made
+	stillAnswers       string             // the one address that goes on answering after its server was killed
 	benched            []string           // the servers Bench was asked to measure, in order
 	specs              []serve.BenchSpec
 	asked              []int // the ports PortUse was asked about, in order
@@ -134,6 +137,9 @@ func (f *fakeServers) List() (serve.Listing, error) {
 // Running answers off the same listing List serves: the live server with that
 // entry id, if the fixture holds one.
 func (f *fakeServers) Running(entryID string) (serve.Server, bool, error) {
+	if f.runningErr != nil && len(f.started) > 0 {
+		return serve.Server{}, false, f.runningErr
+	}
 	if left := f.runningOnceStarted; left != nil && len(f.started) > 0 && left.EntryID == entryID {
 		return *left, true, nil
 	}
@@ -270,7 +276,9 @@ func (f *fakeServers) Displace(holder serve.Record) (serve.Record, bool, error) 
 	return holder, f.killedOnDisplace, nil
 }
 
-func (f *fakeServers) StillAnswers(string, int) bool { return f.stillAnswers }
+func (f *fakeServers) StillAnswers(host string, port int) bool {
+	return f.stillAnswers == net.JoinHostPort(host, strconv.Itoa(port))
+}
 
 // Restore keeps the record it was handed — the whole question a test asks of it
 // is which combination went back — and answers with the record the entry is

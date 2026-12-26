@@ -2,7 +2,6 @@ package serve
 
 import (
 	"errors"
-	"fmt"
 	"net"
 	"strconv"
 	"syscall"
@@ -80,27 +79,22 @@ func probeAddress(host string, port int) string {
 // nothing the script removed. The script is ended before the refusal, and leaves its
 // log and no record.
 //
-// A connection that failed any other way ends nothing by itself: taken for quiet, it
-// would let the old server's green through.
+// A connection that failed any other way says nothing of the port, whose last known
+// answer stands: taken for quiet, it would let the old server's green through.
 //
 // A script that exits meanwhile ends the wait too. Its record stays and reads
 // exited, the crash report every failed start leaves.
 func (m *Manager) awaitQuiet(record Record, served engine.Engine) error {
-	grace := m.grace(served)
+	grace := m.Grace(served)
 	address := probeAddress(record.Host, record.Port)
 	deadline := time.Now().Add(grace)
-	over := make(chan struct{})
-	defer close(over)
-	gone := m.watchGone(record, over)
+	gone, stop := m.watchGone(record)
+	defer stop()
 	for {
-		state := m.answers(address)
-		if state == portQuiet {
+		if m.answers(address) == portQuiet {
 			return nil
 		}
 		if !time.Now().Before(deadline) {
-			if state != portAnswers {
-				return nil
-			}
 			return m.refuseUnseen(record, grace)
 		}
 		select {
@@ -111,15 +105,16 @@ func (m *Manager) awaitQuiet(record Record, served engine.Engine) error {
 	}
 }
 
-// watchGone closes the channel it hands back once the record's process has exited,
-// asking until over is closed. It runs beside the port's questions, so that a slow
-// `ps` hides no gap from them.
-func (m *Manager) watchGone(record Record, over <-chan struct{}) <-chan struct{} {
-	gone := make(chan struct{})
+// watchGone closes gone once the record's process has exited. It asks beside the
+// port's questions, so that a slow `ps` hides no gap from them. stop ends the asking,
+// and returns once no question is left in flight.
+func (m *Manager) watchGone(record Record) (gone <-chan struct{}, stop func()) {
+	exited, over, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(ended)
 		for {
 			if live, err := m.Live(record); err == nil && !live {
-				close(gone)
+				close(exited)
 				return
 			}
 			select {
@@ -129,18 +124,17 @@ func (m *Manager) watchGone(record Record, over <-chan struct{}) <-chan struct{}
 			}
 		}
 	}()
-	return gone
+	return exited, func() {
+		close(over)
+		<-ended
+	}
 }
 
 // refuseUnseen ends the script of a start whose port never went quiet, and says why
 // that start is refused.
 func (m *Manager) refuseUnseen(record Record, grace time.Duration) error {
 	killed, err := m.end(record, grace)
-	if err != nil {
-		return fmt.Errorf("port %d still answers %s after the start, from something cria cannot see, and the script could not be ended (log: %s): %w",
-			record.Port, grace, record.LogPath, WithKilledNote(err, record, killed))
-	}
-	return &StartRefusal{Port: record.Port, Unseen: &Unseen{Within: grace, LogPath: record.LogPath, LeftBehind: KilledNote(record, killed)}}
+	return &StartRefusal{Port: record.Port, Unseen: &Unseen{Within: grace, Script: record, Killed: killed, EndErr: err}}
 }
 
 // await marks a pid as one whose start still waits for the port, and hands back

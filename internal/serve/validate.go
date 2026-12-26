@@ -107,12 +107,34 @@ func (m *Manager) Displace(holder Record) (held Record, killed bool, err error) 
 // program that serves it is not one cria may use, or the start itself failed. The
 // caller is the one that has to say what is serving now, and it composes that
 // around this.
+//
+// A script can exit while its own start waits for the port, which that start reports
+// as a record that reads exited. Nothing was put back then, so it is a failure here.
 func (m *Manager) Restore(tree *config.Tree, held Record, report tools.Report) (Record, error) {
 	record, err := m.replay(tree, held, report)
+	if err == nil {
+		err = m.refuseExited(record)
+	}
 	if err != nil {
 		return Record{}, fmt.Errorf("cannot put %s back on port %d: %w", held.EntryID, held.Port, err)
 	}
 	return record, nil
+}
+
+// refuseExited is why a script just started is not running, or nil when it is.
+func (m *Manager) refuseExited(record Record) error {
+	served, err := engine.For(record.Backend)
+	if err != nil || served.SpawnedIsServer() {
+		return err
+	}
+	live, err := m.Live(record)
+	if err != nil {
+		return err
+	}
+	if !live {
+		return fmt.Errorf("its script exited during the start (log: %s)", record.LogPath)
+	}
+	return nil
 }
 
 // replay starts what a held record names, asking its program first what every

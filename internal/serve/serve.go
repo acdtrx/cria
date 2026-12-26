@@ -135,7 +135,8 @@ type Manager struct {
 
 	// The stop windows, held rather than read from the engines and the constants so
 	// a test can drive the whole escalation without waiting out a real grace period.
-	grace   func(engine.Engine) time.Duration
+	// Grace is exported for the faces' tests, which drive a real Manager too.
+	Grace   func(engine.Engine) time.Duration
 	confirm time.Duration
 	poll    time.Duration
 
@@ -179,7 +180,7 @@ func New(root string, host procs.Host) *Manager {
 		totals:   map[string]launchTotal{},
 		spawned:  map[int]bool{},
 		awaiting: map[int]bool{},
-		grace:    engine.Engine.StopGrace,
+		Grace:    engine.Engine.StopGrace,
 		confirm:  killConfirm,
 		poll:     exitPoll,
 

@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -22,11 +23,28 @@ type StartRefusal struct {
 }
 
 // Unseen is a port that went on answering through a whole start of a script, held
-// by something cria can neither name nor end. The script is ended by then.
+// by something cria can neither name nor end. The script is ended by then, unless
+// EndErr says otherwise.
 type Unseen struct {
-	Within     time.Duration // how long the port was given to go quiet
-	LogPath    string        // the ended script's log
-	LeftBehind string        // what ending it may have left running; empty when it exited on SIGTERM
+	Within time.Duration // how long the port was given to go quiet
+	Script Record        // the script's own record, which its end removed
+	Killed bool          // whether ending it took a SIGKILL (MayRemain)
+	EndErr error         // why cria cannot say it ended; nil when it did
+}
+
+// LeftByStart reports whether a failed start killed the script it had spawned, so that
+// what the script started may still be running.
+func LeftByStart(err error) bool {
+	var refused *StartRefusal
+	return errors.As(err, &refused) && refused.Unseen != nil && MayRemain(refused.Unseen.Script, refused.Unseen.Killed)
+}
+
+// Unwrap is the failure under a refusal whose script could not be ended.
+func (r *StartRefusal) Unwrap() error {
+	if r.Unseen == nil {
+		return nil
+	}
+	return r.Unseen.EndErr
 }
 
 func (r *StartRefusal) Error() string {
@@ -39,10 +57,15 @@ func (r *StartRefusal) Error() string {
 	case r.Use.Router != nil:
 		return RouterHolds(r.Port, r.Use.Router.Record)
 	case r.Unseen != nil:
-		reason := fmt.Sprintf("port %d is held by something cria cannot see: it answered before the start and still does after %s, so the script was ended (log: %s)",
-			r.Port, r.Unseen.Within, r.Unseen.LogPath)
-		if r.Unseen.LeftBehind != "" {
-			reason += "; " + r.Unseen.LeftBehind
+		held := fmt.Sprintf("port %d is held by something cria cannot see: it answered before the start and had not gone quiet %s later",
+			r.Port, r.Unseen.Within)
+		if r.Unseen.EndErr != nil {
+			return fmt.Sprintf("%s, and the script could not be ended (log: %s): %v",
+				held, r.Unseen.Script.LogPath, WithKilledNote(r.Unseen.EndErr, r.Unseen.Script, r.Unseen.Killed))
+		}
+		reason := fmt.Sprintf("%s, so the script was ended (log: %s)", held, r.Unseen.Script.LogPath)
+		if note := KilledNote(r.Unseen.Script, r.Unseen.Killed); note != "" {
+			reason += "; " + note
 		}
 		return reason
 	}

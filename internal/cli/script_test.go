@@ -205,6 +205,57 @@ args = ["--nodes", "8"]`)
 	scripttest.Eventually(t, "the holder serves again", func() bool { return scripttest.AnsweredBy(target.Port) != "" })
 }
 
+// A target that ignores SIGTERM is killed after it was proved, and whether its server
+// went with it is asked of the port: gone, the holder comes back under a warning; still
+// there, nothing is put back onto its port.
+func TestValidateOfAScriptThatHasToBeKilled(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		where    scripttest.Where
+		code     int
+		restored bool
+	}{
+		{"its server dies with it", scripttest.InGroup, exitOK, true},
+		{"its server outlives it", scripttest.Apart, exitUnrestored, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			app, manager, errOut := scripted(t, procs.System{}, test.where, "trap '' TERM\nserve\nlinger")
+			manager.Grace = func(engine.Engine) time.Duration { return 2 * time.Second }
+			target, root := onlyEntry(t, app)
+			declare(t, root, "holder", scripttest.Write(t, scripttest.Apart, serves), target.Port, "")
+			if code := app.start([]string{"holder", "--wait"}); code != exitOK {
+				t.Fatalf("starting the holder exited %d (stderr: %s)", code, errOut)
+			}
+
+			if code := app.validate([]string{"cluster"}); code != test.code {
+				t.Fatalf("the validation exited %d, want %d (stderr: %s)", code, test.code, errOut)
+			}
+
+			if !strings.Contains(errOut.String(), "cluster was killed") {
+				t.Errorf("cria said %q, want a word on what the kill may have left", errOut)
+			}
+			listing, err := manager.List()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.restored {
+				if len(listing.Servers) != 1 || listing.Servers[0].EntryID != "holder" || !listing.Servers[0].Live {
+					t.Errorf("the validation left %+v, want the holder running again", listing)
+				}
+				return
+			}
+			if len(listing.Servers) != 0 || scripttest.AnsweredBy(target.Port) == "" {
+				t.Errorf("the validation left %+v, want nothing put back onto a port that answers", listing)
+			}
+			for _, want := range []string{fmt.Sprintf("port %d still answers", target.Port), "`cria stop cluster`, then `cria start holder`"} {
+				if got := lastLine(errOut.String()); !strings.Contains(got, want) {
+					t.Errorf("cria's last line is %q, want it to contain %q", got, want)
+				}
+			}
+		})
+	}
+}
+
 // A server that does not know the model by its repo has not proved the entry.
 func TestValidateAsksAScriptsServerForTheRepo(t *testing.T) {
 	app, manager, errOut := scripted(t, procs.System{}, scripttest.Apart, strings.Replace(serves, "serve\n", "args=\"$args --model another\"\nserve\n", 1))

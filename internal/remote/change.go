@@ -289,6 +289,8 @@ func startRefusal(err error, selection config.Selection) error {
 		return refusal{runningOtherPicks, err.Error()}
 	case held.Use.Managed != nil:
 		return refusal{portBusy, err.Error()}
+	case held.Unseen != nil && held.Unseen.EndErr != nil:
+		return err // not a refusal: the script may still be there
 	case held.Use.Router != nil, held.Unseen != nil:
 		return refusal{refused, err.Error()}
 	}

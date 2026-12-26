@@ -35,7 +35,7 @@ func (m *Manager) Stop(record Record) (killed bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	return m.end(record, m.grace(served))
+	return m.end(record, m.Grace(served))
 }
 
 // Kill is Stop without the grace: SIGKILL straight away, for a server that is
@@ -44,13 +44,18 @@ func (m *Manager) Kill(record Record) (killed bool, err error) {
 	return m.end(record, 0)
 }
 
-// KilledNote is what a face says after a stop that had to kill, and empty when
-// there is nothing to say. A signal ends every process in the server's group, so
-// only a server that is not one of them can outlive it: containers and other
-// machines are the script's to clear, and a killed script did not.
-func KilledNote(record Record, killed bool) string {
+// MayRemain reports whether a stop may have left running what the server started. A
+// signal ends every process in the server's group, so only a server that is not one of
+// them can outlive a kill: containers and other machines are the script's to clear, and
+// a killed script did not.
+func MayRemain(record Record, killed bool) bool {
 	served, err := engine.For(record.Backend)
-	if !killed || err != nil || served.SpawnedIsServer() {
+	return killed && err == nil && !served.SpawnedIsServer()
+}
+
+// KilledNote is what a face says of that, and empty when there is nothing to say.
+func KilledNote(record Record, killed bool) string {
+	if !MayRemain(record, killed) {
 		return ""
 	}
 	return fmt.Sprintf("%s was killed before it exited, so what it started may still be running, here or on another machine", record.EntryID)
@@ -81,17 +86,23 @@ func WithKilledNote(err error, record Record, killed bool) error {
 	return fmt.Errorf("%w; %s", err, note)
 }
 
-// StillAnswers reports whether an address goes on answering once the server on it was
-// killed. The rest of its group gets the time a kill is given to take effect: only its
-// leader is known to be gone.
+// StillAnswers reports whether an address goes on answering, for as long as a kill is
+// given to take effect: of a killed server only its group's leader is known to be gone.
+// A connection that says nothing of the port leaves its last known answer standing.
 func (m *Manager) StillAnswers(host string, port int) bool {
 	address := probeAddress(host, port)
-	for deadline := time.Now().Add(m.confirm); m.answers(address) == portAnswers; time.Sleep(m.quietPoll) {
+	answered := false
+	for deadline := time.Now().Add(m.confirm); ; time.Sleep(m.quietPoll) {
+		switch m.answers(address) {
+		case portQuiet:
+			return false
+		case portAnswers:
+			answered = true
+		}
 		if !time.Now().Before(deadline) {
-			return true
+			return answered
 		}
 	}
-	return false
 }
 
 // end is the whole escalation. grace is how long SIGTERM is given before SIGKILL
