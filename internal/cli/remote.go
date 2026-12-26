@@ -17,7 +17,7 @@ import (
 )
 
 // remoteSynopsis is the command line this subcommand refuses back at.
-const remoteSynopsis = "cria remote [token|launchd]"
+const remoteSynopsis = "cria remote [token|launchd|systemd]"
 
 // remote runs `cria remote`: the listener a coordinator on the LAN drives this
 // host through, in the foreground until it is signalled (docs/specs/REMOTE.md).
@@ -30,6 +30,8 @@ func (a *app) remote(args []string, version string) int {
 		return a.remoteToken()
 	case len(args) == 1 && args[0] == "launchd":
 		return a.remoteLaunchd()
+	case len(args) == 1 && args[0] == "systemd":
+		return a.remoteSystemd()
 	default:
 		return a.usage("remote: cannot route %q; usage: %s", strings.Join(args, " "), remoteSynopsis)
 	}

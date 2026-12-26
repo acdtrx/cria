@@ -14,8 +14,9 @@ import (
 
 const (
 	// stateDir is the listener's own folder under the state root, tokenFile the
-	// token in it, and outputFile what it writes when launchd keeps it running
-	// (docs/specs/REMOTE.md, The token; Keeping it running).
+	// token in it, and outputFile what it writes when the host's service
+	// manager keeps it running (docs/specs/REMOTE.md, The token; Keeping it
+	// running).
 	stateDir   = "remote"
 	tokenFile  = "token"
 	outputFile = "remote.log"

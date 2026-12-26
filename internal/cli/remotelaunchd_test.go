@@ -234,11 +234,11 @@ func TestRemoteLaunchdSaysTheStepsOnStderr(t *testing.T) {
 	}
 }
 
-// Off macOS there is no launchd: the refusal names the platform and prints no
-// file.
+// Off macOS there is no launchd: the refusal names the platform, and on Linux what
+// does the same there, and prints no file.
 func TestRemoteLaunchdRefusesOffMacOS(t *testing.T) {
 	for platform, want := range map[string]string{
-		"linux":   "cria remote launchd: launchd is macOS's; this host runs linux\n",
+		"linux":   "cria remote launchd: launchd is macOS's; this host runs linux, where `cria remote systemd` prints the unit that does the same\n",
 		"freebsd": "cria remote launchd: launchd is macOS's; this host runs freebsd\n",
 	} {
 		app, out, errOut := newTestApp(testTree(), &fakeServers{})

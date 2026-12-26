@@ -128,12 +128,14 @@ hands it on, in the entries and in the status of the server it started:
 client = { context_window = 16384, reasoning = true }
 ```
 
-On macOS, `cria remote launchd` prints a launchd agent that starts the listener at
-login and keeps it running, with the steps to install, check and remove it on stderr;
-cria installs nothing itself:
+To keep the listener running, have cria print the file for the host's own service
+manager. The file is on stdout, and the steps to install, check and remove it are on
+stderr; cria installs nothing itself:
 
 ```sh
-cria remote launchd
+cria remote launchd           # macOS: a launchd agent, started when you log in
+cria remote systemd           # Linux: a systemd user unit, started at boot once you
+                              # let it run with nobody logged in (a step it prints)
 ```
 
 It is plain HTTP, meant for a network you trust. The requests, the documents and the

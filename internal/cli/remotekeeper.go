@@ -11,7 +11,8 @@ import (
 )
 
 // What keeps the listener running is the host's own service manager, under a file
-// cria prints and the user installs. This file holds what such a file is made of
+// cria prints and the user installs: launchd's agent (remotelaunchd.go) or
+// systemd's unit (remotesystemd.go). Here is what the two are made of
 // (docs/specs/REMOTE.md, Keeping it running).
 
 // listenerSetup is the listener as one of those files runs it.

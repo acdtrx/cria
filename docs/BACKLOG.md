@@ -78,12 +78,13 @@ Group entries under headings as themes emerge.
   Not seen yet. (noted 2026-12-22, at review.) Revisit trigger: a start right
   after a stop refused for the port, or failing for memory the stopped server
   still held.
-- **The listener's log grows without limit.** Under its launchd agent the
-  listener's output goes to `~/.local/state/cria/remote/remote.log`, one line
-  per start, stop and refused token, and nothing prunes it. A listener that
-  cannot start (a held port, no `[remote]` port) is respawned by launchd every
-  ten seconds and adds a refusal each time, some 8,000 lines a day. (noted
-  2026-12-22, at review.) Revisit trigger: the file found large on a host.
+- **The listener's log grows without limit.** Under its launchd agent or
+  systemd unit the listener's output goes to
+  `~/.local/state/cria/remote/remote.log`, one line per start, stop and refused
+  token, and nothing prunes it. A listener that cannot start (a held port, no
+  `[remote]` port) is respawned every ten seconds by launchd and every five by
+  systemd, and adds a refusal each time: some 8,000 or 17,000 lines a day.
+  (noted 2026-12-22, at review.) Revisit trigger: the file found large on a host.
 - **The listener reads the HF token once.** The Hub client behind the download
   totals takes the token when the process starts, so a `cria remote` that runs
   for weeks keeps an old one after `hf auth login` changes it. It costs the
@@ -332,14 +333,7 @@ Group entries under headings as themes emerge.
   runs cria daily, or a linux-specific bug arrives. Since 2026-12-26 a
   linux/arm64 cluster head runs 0.14.0 with a script entry and `cria remote`
   (start, status, stop and the listener ran live there), which is the first
-  half of that trigger; the entry below is what it still lacks.
-- **A listener that stays up off macOS.** `cria remote launchd` refuses off
-  macOS, and nothing in cria says how to keep the listener running on Linux.
-  The cluster head runs it under a systemd user unit written by hand
-  (`KillMode=process`, so the servers outlive the unit; `TimeoutStopSec=240`,
-  the four minutes the launchd agent gives; linger on). (noted 2026-12-26.)
-  Revisit trigger: a second Linux host needs the listener, or that unit
-  proves wrong.
+  half of that trigger.
 - **The listener's first spawn after `cria update` exited on code signing,
   once.** On a macOS host, restarting the launchd agent right after an update
   from 0.13.0 to 0.14.0 left no listener for about ten seconds: launchd showed

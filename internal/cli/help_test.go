@@ -38,6 +38,8 @@ func TestHelpNamesTheWholeSurface(t *testing.T) {
 		waitFlag, jsonFlag, ignoreBusyFlag, pathsFlag, llamaFlag, mlxFlag, vllmFlag, splashFlag, scriptFlag, "--version",
 		"--splash       new: scaffold a splash entry",
 		"--script       new: scaffold a script entry",
+		"remote [token|launchd|systemd]",
+		"launchd (macOS) and systemd (Linux) generate the file that keeps it running",
 		"0 the asked-for thing is true or done, 1 it is not, 2 the command line could not be routed",
 		"validate: 0 it serves, 1 it does not and the machine is as it was found, 2 refused",
 		"3 the swap was left half done",

@@ -14,8 +14,9 @@
 - **It listens only where it was asked to.** `cria remote` is a foreground process on
   the port `[remote]` names, and the one place cria takes a connection. It is a face,
   not a daemon: it holds no serving state, no server needs it to run, and killing it
-  stops none. What keeps it running past a login shell is launchd, under a per-user
-  agent `cria remote launchd` prints and the user installs.
+  stops none. What keeps it running past a login shell is the host's own service
+  manager, under a file cria prints and the user installs: a per-user launchd agent
+  (`cria remote launchd`) or a systemd user unit (`cria remote systemd`).
 - **No daemon** (`docs/cria.md`, principle 3). cria spawns servers detached, in their
   own session: cria may exit at any moment, and the next invocation re-attaches by
   reading its state records back. Closing the TUI stops nothing. A cria that stays —
@@ -34,7 +35,7 @@ the backup view's delete, and reads the hub cache, which it does not own:
 | tree | who writes it | what is in it |
 | --- | --- | --- |
 | `~/.config/cria/` | people and coding agents; cria creates the root, `models/` and `AGENTS.md` when missing | `config.toml`, one `models/<id>.toml` per launchable entry, one `engines/<engine>.toml` per engine |
-| `~/.local/state/cria/` | cria alone | `servers/<id>.json` state records, `logs/<id>-<stamp>.log` (newest `logs_kept` per entry, default 3), `choices.json` picks, `engines/<engine>/` for state that belongs to an engine rather than an entry, `ui.json` UI memory, `backup/` for the one backup job: `job.json` its record, `job.lock` held for as long as it runs — and held shared by a delete from the backup while it writes — `delete.lock` held by that delete, `job.log` what it wrote to stderr; `remote/token` what a request to `cria remote` has to carry, mode 0600, and `remote/remote.log` what the listener writes under its launchd agent |
+| `~/.local/state/cria/` | cria alone | `servers/<id>.json` state records, `logs/<id>-<stamp>.log` (newest `logs_kept` per entry, default 3), `choices.json` picks, `engines/<engine>/` for state that belongs to an engine rather than an entry, `ui.json` UI memory, `backup/` for the one backup job: `job.json` its record, `job.lock` held for as long as it runs — and held shared by a delete from the backup while it writes — `delete.lock` held by that delete, `job.log` what it wrote to stderr; `remote/token` what a request to `cria remote` has to carry, mode 0600, and `remote/remote.log` what the listener writes under its launchd agent or systemd unit |
 | `~/.cache/huggingface/hub/` | `hf` and the servers; cria only through a delete plan or a restore | every model byte on the host — the single source of truth |
 | the folder `backup_dir` names | cria's backup jobs, the backup view's delete, and the backup script it took over from; nothing reads it as a cache | one `models--<org>--<name>/` per repository: `manifest.json` and `manifest.json.prev`, a second copy of it, `files/<rev>/<path>`, `partial/` (`specs/BACKUP.md`) |
 
@@ -68,7 +69,7 @@ named can collide with it:
 ├── ui.json                          the TUI's own memory
 ├── remote/
 │   ├── token                        this host's token for `cria remote`, mode 0600
-│   └── remote.log                   what the listener writes under its launchd agent
+│   └── remote.log                   what the listener writes when launchd or systemd runs it
 └── engines/router/                  the one engine that has state of its own
     ├── models.json                  which entries it holds, and under what
     ├── preset.ini                   composed at every start, never edited

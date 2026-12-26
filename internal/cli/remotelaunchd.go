@@ -95,7 +95,11 @@ Uninstall; the model servers it started stay up:
 // remoteLaunchd runs `cria remote launchd`: the agent to stdout, so a redirect
 // yields a clean file, and the steps to stderr.
 func (a *app) remoteLaunchd() int {
-	if a.platform != "darwin" {
+	switch a.platform {
+	case "darwin":
+	case "linux":
+		return a.fail("remote launchd: launchd is macOS's; this host runs linux, where `cria remote systemd` prints the unit that does the same")
+	default:
 		return a.fail("remote launchd: launchd is macOS's; this host runs %s", a.platform)
 	}
 	setup, err := a.listenerSetup()
