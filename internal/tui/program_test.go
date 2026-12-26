@@ -40,7 +40,9 @@ func TestDetailShowsWhyAnEntrysProgramCannotRun(t *testing.T) {
 	qwen, gemma := world.tree.Entries[2], world.tree.Entries[0]
 
 	rows := list(frame, 10)
-	if !slices.ContainsFunc(rows, func(row string) bool { return strings.Contains(row, " "+qwen.ID+" ") && strings.Contains(row, qwen.Repo) }) {
+	if !slices.ContainsFunc(rows, func(row string) bool {
+		return strings.Contains(row, " "+qwen.ID+" ") && strings.Contains(row, qwen.Repo)
+	}) {
 		t.Errorf("the list draws %q, want a row for %s", rows, qwen.ID)
 	}
 	shown, refused := frame.composedCommand(qwen, nil)
