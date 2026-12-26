@@ -3,6 +3,7 @@ package serve
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -378,6 +379,52 @@ func TestARestoreWhoseScriptExitsDuringTheWaitFailed(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "cannot put cluster back") || !strings.Contains(err.Error(), "exited during the start") {
 		t.Errorf("the restore answered %+v, %v, want its script's exit", record, err)
 	}
+}
+
+// Only a definite answer takes a restore back: a `ps` that fails once is asked again,
+// and one that never answers leaves the start as it was.
+func TestARestoreOutlastsAProcessTableThatFails(t *testing.T) {
+	for name, failures := range map[string]int{"once": 1, "for good": math.MaxInt} {
+		t.Run(name, func(t *testing.T) {
+			host := &fakeHost{}
+			failing := &failingHost{fakeHost: host, answers: 1, failures: failures} // the start's own look answers
+			manager := newManager(t, host)
+			manager.host = failing
+			manager.answers = func(string) portState { return portQuiet }
+			path := filepath.Join(t.TempDir(), "serve-cluster")
+			program(t, path, "exit")
+			entry := scriptEntry(path)
+			host.alive = map[int]procs.Identity{4242: identityOf(path)}
+			manager.spawn = (&fakeSpawner{pid: 4242}).launch
+			held := Record{EntryID: entry.ID, Backend: entry.Backend, Repo: entry.Repo, Host: entry.Host, Port: entry.Port}
+
+			record, err := manager.Restore(&config.Tree{Entries: []config.Entry{entry}}, held, tools.Report{})
+
+			if err != nil || record.PID != 4242 {
+				t.Errorf("the restore answered %+v, %v, want the script it started", record, err)
+			}
+			if failing.failed == 0 {
+				t.Error("the restore never asked about the script it started")
+			}
+		})
+	}
+}
+
+// failingHost is a process table whose identity question answers a few times, then fails
+// a few times, then answers again.
+type failingHost struct {
+	*fakeHost
+	answers, failures, failed int
+}
+
+func (h *failingHost) Identify(pid int) (procs.Identity, bool, error) {
+	if h.answers > 0 {
+		h.answers--
+	} else if h.failed < h.failures {
+		h.failed++
+		return procs.Identity{}, false, errors.New("ps did not answer")
+	}
+	return h.fakeHost.Identify(pid)
 }
 
 // Only a script's start asks whether its port answers, and a quiet one is asked once.

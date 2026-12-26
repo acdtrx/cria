@@ -121,20 +121,23 @@ func (m *Manager) Restore(tree *config.Tree, held Record, report tools.Report) (
 	return record, nil
 }
 
-// refuseExited is why a script just started is not running, or nil when it is.
+// refuseExited is why a script just started is not running, or nil when nothing says it
+// is not: a `ps` that fails is asked again for as long as a fresh pid's identity is
+// (captureIdentity), and one that never answers takes nothing back from the start.
 func (m *Manager) refuseExited(record Record) error {
 	served, err := engine.For(record.Backend)
 	if err != nil || served.SpawnedIsServer() {
 		return err
 	}
-	live, err := m.Live(record)
-	if err != nil {
-		return err
+	for deadline := time.Now().Add(m.settle); ; time.Sleep(m.settlePoll) {
+		live, err := m.Live(record)
+		switch {
+		case err == nil && !live:
+			return fmt.Errorf("its script exited during the start (log: %s)", record.LogPath)
+		case err == nil, !time.Now().Before(deadline):
+			return nil
+		}
 	}
-	if !live {
-		return fmt.Errorf("its script exited during the start (log: %s)", record.LogPath)
-	}
-	return nil
 }
 
 // replay starts what a held record names, asking its program first what every
