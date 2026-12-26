@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"cria/internal/config"
+	"cria/internal/picks"
 	"cria/internal/tools"
 )
 
@@ -86,5 +87,52 @@ func TestStartNeedsOnlyTheProgramItsEntryNames(t *testing.T) {
 	}
 	if len(fake.started) != 1 || fake.started[0].ID != "qwen-pr" {
 		t.Errorf("cria started %+v, want the entry that names its program alone", fake.started)
+	}
+}
+
+// A start is judged by the program of the combination it was asked for: the pick
+// typed, else the stored one, else the default.
+func TestStartUsesTheProgramOfThePickedOption(t *testing.T) {
+	entry := testTree().Entries[0]
+	entry.Choices = []config.Choice{{Name: "build", Options: []config.ChoiceOption{
+		{Name: "host"},
+		{Name: "pr", Program: printing(t, "version: 9000 (8c7957ca3)")},
+		{Name: "gone", Program: "/nowhere/llama-server"},
+	}}}
+	tree := &config.Tree{Root: "/home/u/.config/cria", Entries: []config.Entry{entry}}
+
+	for _, test := range []struct {
+		name   string
+		args   []string
+		stored config.Selection
+		option string // the option the start carries; empty when it is refused
+		refuse string
+	}{
+		{name: "the pick typed", args: []string{"qwen", "build=pr"}, option: "pr"},
+		{name: "the stored pick", args: []string{"qwen"}, stored: config.Selection{"build": "pr"}, option: "pr"},
+		{name: "the default", args: []string{"qwen"}, refuse: "llama-server is missing"},
+		{name: "a pick whose program is not there", args: []string{"qwen", "build=gone"}, stored: config.Selection{"build": "pr"}, refuse: "/nowhere/llama-server is missing"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fake := &fakeServers{record: testRecord()}
+			app, _, errOut := newTestApp(tree, fake)
+			app.picksStore = func() (picks.Picks, error) { return picks.Picks{"qwen": test.stored}, nil }
+			// With the host's own missing, only a combination that names a program starts.
+			app.tools = func(config.Settings) tools.Report {
+				return tools.Report{LlamaServer: tools.Tool{Name: tools.LlamaServer, Status: tools.StatusMissing}}
+			}
+
+			code := app.start(test.args)
+
+			if test.refuse != "" {
+				if code != exitFailure || !strings.Contains(errOut.String(), test.refuse) || len(fake.started) != 0 {
+					t.Errorf("the start exited %d saying %q and started %d, want it refused over %q", code, errOut, len(fake.started), test.refuse)
+				}
+				return
+			}
+			if code != exitOK || len(fake.picked) != 1 || fake.picked[0]["build"] != test.option {
+				t.Errorf("the start exited %d (%s) carrying %v, want build=%s", code, errOut, fake.picked, test.option)
+			}
+		})
 	}
 }

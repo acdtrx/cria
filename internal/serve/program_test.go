@@ -228,3 +228,78 @@ func including(ids ...string) picks.Router {
 	}
 	return held
 }
+
+// buildsEntry is an entry with a choice between the host's own build and one its
+// option names.
+func buildsEntry(program string) config.Entry {
+	entry := llamaEntry()
+	entry.Choices = []config.Choice{{Name: "build", Options: []config.ChoiceOption{{Name: "host"}, {Name: "pr", Program: program}}}}
+	return entry
+}
+
+// The picked option decides which program a start spawns, and nothing else in the
+// line changes with it.
+func TestThePickedOptionsProgramIsWhatAStartSpawns(t *testing.T) {
+	entry := buildsEntry(naming(t, llamaEntry(), fitVersion).Program)
+	own := composedFor(t, entry, config.Selection{"build": "host"})
+
+	host := &fakeHost{}
+	record, spawner := startPicked(t, newManager(t, host), host, entry, config.Selection{"build": "pr"}, 4242)
+	want := append([]string{entry.Choices[0].Options[1].Program}, own[1:]...)
+	if !slices.Equal(spawner.last().Command, want) || !slices.Equal(record.Command, want) {
+		t.Errorf("the start ran\n  %v\nand recorded\n  %v\nwant\n  %v", spawner.last().Command, record.Command, want)
+	}
+
+	host = &fakeHost{}
+	if _, spawner = startOne(t, newManager(t, host), host, entry, 4242); !slices.Equal(spawner.last().Command, own) {
+		t.Errorf("a start under the default ran\n  %v\nwant the host's own program\n  %v", spawner.last().Command, own)
+	}
+}
+
+// A path cria cannot run costs the combination that picks it, and no other.
+func TestAnOptionsMissingProgramRefusesItsCombinationAlone(t *testing.T) {
+	entry := buildsEntry("/nowhere/llama-server")
+	host := &fakeHost{alive: map[int]procs.Identity{4242: identityOf("/opt/homebrew/bin/llama-server")}}
+	manager := newManager(t, host)
+	spawner := &fakeSpawner{pid: 4242}
+	manager.spawn = spawner.launch
+	pr, own := config.Selection{"build": "pr"}, config.Selection{"build": "host"}
+
+	var refused *engine.ToolError
+	if _, err := StartEntry(manager, entry, pr, noCheck(t), nil); !errors.As(err, &refused) || refused.Tool.Status != tools.StatusMissing {
+		t.Errorf("the start of the combination naming it answered %v, want the program missing", err)
+	}
+	if err := Startable(entry, pr, noCheck(t)); !errors.As(err, new(*engine.ToolError)) {
+		t.Errorf("before a stop that combination answered %v, want it refused", err)
+	}
+	if len(spawner.launches) != 0 {
+		t.Fatalf("the refused start spawned %d servers", len(spawner.launches))
+	}
+
+	if err := Startable(entry, own, usableReport); err != nil {
+		t.Errorf("before a stop the other combination was refused: %v", err)
+	}
+	if _, err := StartEntry(manager, entry, own, usableReport, nil); err != nil || len(spawner.launches) != 1 {
+		t.Errorf("the other combination answered %v and spawned %d servers, want it started", err, len(spawner.launches))
+	}
+}
+
+// What the router skips is the combination it holds an entry under, so the same
+// entry is served under the option that names no program.
+func TestTheRouterSkipsOnlyTheCombinationThatNamesAProgram(t *testing.T) {
+	manager := newManager(t, &fakeHost{})
+	entry := buildsEntry("/src/llama.cpp-pr/build/bin/llama-server")
+	for option, skipped := range map[string]bool{"host": false, "pr": true} {
+		held := picks.Router{}
+		held.Include(entry.ID, config.Selection{"build": option})
+		routerStore(t, manager, held)
+
+		models, err := manager.RouterModels(routerTree(routerConfig(), entry))
+		if err != nil {
+			t.Fatalf("reading what the router serves: %v", err)
+		}
+		if got := len(models.Skipped) == 1; got != skipped || (len(models.Served) == 1) == skipped {
+			t.Errorf("held under %s the router serves %v and skips %+v", option, servedIDs(models), models.Skipped)
+		}
+	}
+}
