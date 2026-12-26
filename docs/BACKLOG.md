@@ -330,6 +330,15 @@ Group entries under headings as themes emerge.
   progress, serve, logs, stop). Still short of *supported*: CI runs only the
   short suite there and nobody lives on it. Revisit trigger: a Linux machine
   runs cria daily, or a linux-specific bug arrives.
+- **The listener's first spawn after `cria update` exited on code signing,
+  once.** On a macOS host, restarting the launchd agent right after an update
+  from 0.13.0 to 0.14.0 left no listener for about ten seconds: launchd showed
+  `last exit reason = OS_REASON_CODESIGNING`, then respawned it and it has
+  answered since. `codesign --verify` on the new binary was clean, and the
+  update swaps the binary by rename, so the old process kept its own file.
+  Whether the exit was the old process or a first spawn of the new one was
+  not found. (noted 2026-12-26.) Revisit trigger: it happens again, or a
+  listener stays down after an update.
 - **Homebrew tap / browser-download story.** GitHub Releases + the curl
   installer cover distribution (curl sets no quarantine xattr); a binary saved
   through a *browser* still carries it and needs `xattr -d`, which a tap or
