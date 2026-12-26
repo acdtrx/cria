@@ -431,7 +431,12 @@ What this host's config tree declares, and how much of it is ready to serve.
     login a Mac is given.
   - **A value is written so that systemd reads back the same string**: a
     path with a space, a quote or a percent sign is quoted and escaped by
-    systemd's rules, not printed raw.
+    systemd's rules, not printed raw. The one value systemd cannot carry is
+    refused, naming it: a binary path holding a quote, a backslash or a
+    dollar sign, which `ExecStart=` runs under no escaping (read in systemd's
+    source, v249 to v259), as the launchd command refuses what a plist cannot
+    hold. Rejected: starting such a binary through `/bin/sh -c` — a second
+    form of the unit, for a path nobody installs cria under.
   Off Linux it refuses, naming the platform, and on macOS names
   `cria remote launchd`. First run by hand on a four-node cluster's head
   (2026-12-27): with those lines a start and a stop through the listener

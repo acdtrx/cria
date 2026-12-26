@@ -34,9 +34,10 @@ Linux job; the live criterion is run on the Linux host by its user.
   (`~/.config/systemd/user/cria-remote.service`), how to load, enable and
   start it, `loginctl enable-linger` and what it is for, how to check it, how
   to remove it, when to print it again, and that `HF_TOKEN` is not in it.
-- A binary path, a home or a `PATH` holding a space, a double quote, a
-  backslash or a percent sign is written so that systemd reads back the same
-  string.
+- A binary path, a home or a `PATH` holding a space or a percent sign, and a
+  home or a `PATH` holding a double quote or a backslash, is written so that
+  systemd reads back the same string; a binary path holding a quote, a
+  backslash or a dollar sign is refused, naming the path.
 - Off Linux `cria remote systemd` exits as `cria remote launchd` does off
   macOS, naming the platform; on macOS it names `cria remote launchd`, and
   `cria remote launchd` on Linux names `cria remote systemd`.
