@@ -596,8 +596,8 @@ nobody holds means nothing to displace and nothing to restore — start, prove, 
 
 - **Displacement is port-scoped** (settled 2026-08-25). The one server validate may
   stop is the live record holding the target's *resolved* port (the entry's port,
-  else `default_port` — no pick can move it, an option replaces a quant, a repo or
-  flags). The target entry carries that fact by itself, so the caller needs to know
+  else `default_port` — no pick can move it, an option replaces a quant, a repo, a
+  program or flags). The target entry carries that fact by itself, so the caller needs to know
   nothing about what else runs here, and a server on any other port is structurally
   untouchable. On the shared-port machine the config doctrine describes — one
   `default_port`, swap by stop-one-start-another — the port's holder *is* the
