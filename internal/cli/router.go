@@ -179,7 +179,9 @@ func (a *app) routerStop() int {
 	if !found {
 		return a.fail("router stop: cria has no record of a router on this host; nothing to stop")
 	}
-	if _, err := manager.Stop(server.Record); err != nil {
+	killed, err := manager.Stop(server.Record)
+	a.noteKilled(server.Record, killed)
+	if err != nil {
 		return a.fail("router stop: %v", err)
 	}
 
