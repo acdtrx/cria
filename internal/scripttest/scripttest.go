@@ -4,6 +4,7 @@
 package scripttest
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -42,7 +44,8 @@ const lifetime = time.Minute
 // was not. A package whose tests write scripts calls it first in its TestMain.
 //
 // The server answers /v1/models with its pid, and completions of its --model alone, on
-// the --host and --port it is given.
+// the --host and --port it is given. It shares its port with another of its kind, so that
+// a script can have one take over from the other with no gap between them.
 func ServeIfAsked() {
 	where := Where(os.Getenv(role))
 	if where == "" {
@@ -61,8 +64,28 @@ func ServeIfAsked() {
 	})
 	http.HandleFunc("/v1/completions", completing(flags["--model"]))
 	http.HandleFunc("/v1/chat/completions", completing(flags["--model"]))
-	fmt.Fprintln(os.Stderr, http.ListenAndServe(net.JoinHostPort(flags["--host"], flags["--port"]), nil))
+	shared := net.ListenConfig{Control: sharePort}
+	socket, err := shared.Listen(context.Background(), "tcp", net.JoinHostPort(flags["--host"], flags["--port"]))
+	if err == nil {
+		err = http.Serve(socket, nil)
+	}
+	fmt.Fprintln(os.Stderr, err)
 	os.Exit(1)
+}
+
+// sharePort sets SO_REUSEPORT, which syscall does not name on linux/amd64.
+func sharePort(_, _ string, socket syscall.RawConn) error {
+	option := 0x200 // darwin
+	if runtime.GOOS == "linux" {
+		option = 0xf
+	}
+	var failed error
+	if err := socket.Control(func(fd uintptr) {
+		failed = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, option, 1)
+	}); err != nil {
+		return err
+	}
+	return failed
 }
 
 // completing answers a completion of one model, streamed when it is asked to be, and

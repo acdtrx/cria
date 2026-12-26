@@ -184,9 +184,11 @@ THE SCRIPT CONTRACT
     has 60 seconds; after them cria kills the script, and what it had not ended yet
     may go on running.
   - A start first removes what an earlier run left behind, before it starts a server:
-    a kill cannot be trapped, and nothing else will remove it. Over a port that still
-    answers, cria waits those 60 seconds for it to refuse a connection, and then ends
-    the script and refuses the start.
+    a kill cannot be trapped, and nothing else will remove it. Having removed a server
+    that held its port, it waits a second before it starts its own: cria tells the old
+    server from the new one by seeing the port refuse a connection between them. Over a
+    port that still answers, cria waits those 60 seconds for that, and then ends the
+    script and refuses the start.
   - Its server answers /v1/models, /v1/completions and /v1/chat/completions on that
     host and port, and names the model by its repo. A 2xx from /v1/models is what cria
     reads as serving; a cached model has 30 minutes to get there.

@@ -61,6 +61,7 @@ func TestDocsPrintsTheScriptEntryItsEngineFileAndTheContract(t *testing.T) {
 		"stays in the foreground",
 		"On SIGTERM it ends everything it started",
 		"A start first removes what an earlier run left behind",
+		"Having removed a server that held its port, it waits a second before it starts its own",
 		"/v1/models, /v1/completions and /v1/chat/completions",
 		"names the model by its repo",
 		"Hugging Face hub cache",

@@ -192,11 +192,12 @@ func TestTheStopGraceIsTheEngines(t *testing.T) {
 	}
 }
 
-// frees is a script that takes the old server down, loads for a while and serves.
+// frees is a script that takes the old server down, leaves the port quiet for the second
+// its contract asks and serves.
 const frees = `trap 'kill $server; exit' TERM
 sleep 0.3
 kill $(cat "$0.old")
-sleep 0.5
+sleep 1
 serve
 wait`
 
@@ -314,6 +315,38 @@ func TestAStartIsRefusedOverAPortThatNeverGoesQuiet(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A script whose server takes the port over with no gap leaves cria nothing to tell it
+// from the old one by: the start is refused, and says what the contract asks.
+func TestAStartIsRefusedWhenTheScriptServesAtOnce(t *testing.T) {
+	manager, entry := fakeScript(t, `trap 'kill $server; exit' TERM
+serve
+sleep 1
+kill $(cat "$0.old")
+wait`)
+	manager.Grace = func(engine.Engine) time.Duration { return 4 * time.Second }
+	old := scripttest.OldServer(t, entry)
+
+	started := make(chan error, 1)
+	go func() {
+		_, err := manager.Start(entry, nil, tools.Report{})
+		started <- err
+	}()
+	scripttest.Eventually(t, "the new server answers", func() bool {
+		answered := scripttest.AnsweredBy(entry.Port)
+		return answered != "" && answered != old
+	})
+	err := <-started
+
+	var refused *StartRefusal
+	if !errors.As(err, &refused) || refused.Unseen == nil {
+		t.Fatalf("the start answered %v, want a refusal", err)
+	}
+	if !strings.Contains(err.Error(), "without leaving it quiet for the second its contract asks") {
+		t.Errorf("the refusal says %q, want the second the contract asks", err)
+	}
+	scripttest.Eventually(t, "the refused script's server is gone", func() bool { return scripttest.AnsweredBy(entry.Port) == "" })
 }
 
 // A script that exits while its start waits has crashed like any other: the start

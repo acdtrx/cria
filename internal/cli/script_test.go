@@ -127,7 +127,7 @@ func TestAWaitedStartOverAnOldServerReportsTheNewOne(t *testing.T) {
 	app, manager, errOut := scripted(t, scripttest.Unlisted{}, scripttest.Apart, `trap 'kill $server; exit' TERM
 sleep 0.3
 kill $(cat "$0.old")
-sleep 0.5
+sleep 1
 serve
 wait`)
 	entry, _ := onlyEntry(t, app)

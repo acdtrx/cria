@@ -22,8 +22,9 @@ type StartRefusal struct {
 	Unseen  *Unseen // what a script's start learnt of a port no holder can be named for; nil otherwise
 }
 
-// Unseen is a port that went on answering through a whole start of a script, held
-// by something cria can neither name nor end. The script is ended by then, unless
+// Unseen is a port that went on answering through a whole start of a script: held by
+// something cria can neither name nor end, or taken over by the script's own server with
+// no gap cria could see. The script is ended by then, unless
 // EndErr says otherwise.
 type Unseen struct {
 	Within time.Duration // how long the port was given to go quiet
@@ -57,7 +58,7 @@ func (r *StartRefusal) Error() string {
 	case r.Use.Router != nil:
 		return RouterHolds(r.Port, r.Use.Router.Record)
 	case r.Unseen != nil:
-		held := fmt.Sprintf("port %d is held by something cria cannot see: it answered before the start and had not gone quiet %s later",
+		held := fmt.Sprintf("port %d is held by something cria cannot see, or the script served again without leaving it quiet for the second its contract asks: it answered before the start and had not gone quiet %s later",
 			r.Port, r.Unseen.Within)
 		if r.Unseen.EndErr != nil {
 			return fmt.Sprintf("%s, and the script could not be ended (log: %s): %v",
