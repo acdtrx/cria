@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"cria/internal/config"
+	"cria/internal/picks"
 	"cria/internal/serve"
 	"cria/internal/tools"
 )
@@ -195,5 +196,42 @@ func TestARestartChecksTheHostsToolsAtMostOnce(t *testing.T) {
 	built(t, program)
 	if asked := restarted(t, frame, world, fake); asked != 0 {
 		t.Errorf("the restart of an entry with its own program checked the host's tools %d times, want none", asked)
+	}
+}
+
+// Every option's program has been looked at by the time it is picked: the pane
+// refuses the combination whose file is gone from the first frame that shows it,
+// and composes the others.
+func TestDetailJudgesTheProgramOfThePickedOption(t *testing.T) {
+	frame, world, _ := testFrameOn(t, newTestHost(&fakeServers{}))
+	world.tree, world.cache = testTree(), cachedQwen()
+	dir := t.TempDir()
+	usable, gone := filepath.Join(dir, "usable"), filepath.Join(dir, "gone")
+	built(t, usable)
+	entry := &world.tree.Entries[2]
+	entry.Choices = []config.Choice{{Name: "build", Options: []config.ChoiceOption{
+		{Name: "host"}, {Name: "usable", Program: usable}, {Name: "gone", Program: gone},
+	}}}
+	frame = load(t, frame).reselect(1)
+
+	for option, test := range map[string]struct {
+		program string
+		refused bool
+		shown   string
+	}{
+		"host":   {"", false, "/opt/homebrew/bin/llama-server -hf "},
+		"usable": {usable, false, usable + " -hf "},
+		"gone":   {gone, true, gone + " is missing"},
+	} {
+		frame.stored = picks.Picks{"qwen": {"build": option}}
+		shown, refused := frame.composedCommand(*entry, frame.picks(*entry))
+		if refused != test.refused || !strings.HasPrefix(shown, test.shown) {
+			t.Errorf("under %s the pane shows %q (refused: %v), want %q", option, shown, refused, test.shown)
+		}
+		detail := strings.Join(frame.detailLines(600, 30), "\n")
+		row := labelStyle.Render(fit("program", detailLabelWidth)) + pickedFactStyle.Render(test.program)
+		if test.program != "" && !strings.Contains(detail, row) {
+			t.Errorf("under %s the pane does not show the option's program as picked:\n%s", option, plain(detail))
+		}
 	}
 }

@@ -855,14 +855,23 @@ func (m model) readEntries() tea.Msg {
 	return msg
 }
 
-// namedPrograms looks at every program the tree's entries name, once each.
+// namedPrograms looks at every program the tree's entries and their options name,
+// once each: whichever option is picked next, its program has been looked at.
 func namedPrograms(tree *config.Tree) map[string]error {
 	programs := map[string]error{}
-	for _, entry := range tree.Entries {
-		if _, looked := programs[entry.Program]; looked || entry.Program == "" {
-			continue
+	look := func(program string) {
+		if _, looked := programs[program]; looked || program == "" {
+			return
 		}
-		programs[entry.Program] = tools.Runnable(entry.Program)
+		programs[program] = tools.Runnable(program)
+	}
+	for _, entry := range tree.Entries {
+		look(entry.Program)
+		for _, choice := range entry.Choices {
+			for _, option := range choice.Options {
+				look(option.Program)
+			}
+		}
 	}
 	return programs
 }

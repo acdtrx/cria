@@ -385,17 +385,15 @@ func (m model) entryDetail(entry config.Entry, inner int) (facts, command []stri
 	add("name", entry.Name, factStyle)
 	add("file", entry.Path, factStyle)
 	add("backend", string(entry.Backend), backendTone(entry.Backend))
-	if entry.Program != "" {
-		add("program", entry.Program, factStyle)
-	}
-	// Repo and quant are the launch's, not the file's: an axis may replace
-	// either (docs/specs/CONFIG.md), and a pane showing the declared pair — or,
-	// for a quant that lives only in options, no quant at all — would document
-	// a launch nobody is about to start. A replaced value rides the pick's ink,
-	// like the args below; a selection that does not resolve falls back to the
-	// declared pair, and the command line spells the refusal.
+	// Program, repo and quant are the launch's, not the file's: an axis may replace
+	// each (docs/specs/CONFIG.md), and a pane showing the declared ones — or, for a
+	// quant that lives only in options, no quant at all — would document a launch
+	// nobody is about to start. A replaced value rides the pick's ink, like the args
+	// below; a selection that does not resolve falls back to the declared ones, and
+	// the command line spells the refusal.
 	repoValue, repoStyle := entry.Repo, factStyle
 	quantValue, quantStyle := entry.Quant, factStyle
+	programValue, programStyle := entry.Program, factStyle
 	if launched, ok := launchedModel(entry, selection); ok {
 		if launched.Repo != entry.Repo {
 			repoValue, repoStyle = launched.Repo, pickedFactStyle
@@ -403,6 +401,12 @@ func (m model) entryDetail(entry config.Entry, inner int) (facts, command []stri
 		if launched.Quant != entry.Quant {
 			quantValue, quantStyle = launched.Quant, pickedFactStyle
 		}
+		if launched.Program != entry.Program {
+			programValue, programStyle = launched.Program, pickedFactStyle
+		}
+	}
+	if programValue != "" {
+		add("program", programValue, programStyle)
 	}
 	add("repo", repoValue, repoStyle)
 	if quantValue != "" {
@@ -519,11 +523,11 @@ func (m model) cachedWord(entry config.Entry, selection config.Selection) string
 	return "no — starting it downloads first"
 }
 
-// launchedModel is the entry as the cache is asked about it: the same entry
-// carrying the repo and quant this selection settles on, since an option may
-// replace either (docs/specs/CONFIG.md). Asking with the entry's declared pair
-// would answer for a model nobody is about to start — an entry whose quant lives
-// in its options would read as whatever else the repo holds.
+// launchedModel is the entry as one selection launches it: the same entry carrying
+// the repo, quant and program the picks settle on, since an option may replace each
+// (docs/specs/CONFIG.md). It is what the cache is asked about: the entry's declared
+// pair would answer for a model nobody is about to start — an entry whose quant
+// lives in its options would read as whatever else the repo holds.
 //
 // A selection that does not resolve names no model at all, and nothing here
 // guesses one: the pane's command line is where that refusal is spelled out
@@ -533,7 +537,7 @@ func launchedModel(entry config.Entry, selection config.Selection) (config.Entry
 	if err != nil {
 		return config.Entry{}, false
 	}
-	entry.Repo, entry.Quant = launch.Repo, launch.Quant
+	entry.Repo, entry.Quant, entry.Program = launch.Repo, launch.Quant, launch.Program
 	return entry, true
 }
 
