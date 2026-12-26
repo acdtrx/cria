@@ -58,6 +58,11 @@ func heldModels() serve.RouterModels {
 			ID:     "typo",
 			Reason: "--ctx-size is written more than once, and a preset key holds one value; write it once",
 		}},
+		Held: picks.Router{Models: map[string]config.Selection{
+			"qwen":  {"quant": "q6", "layout": "chat"},
+			"gemma": {},
+			"typo":  {},
+		}},
 	}
 }
 
@@ -576,7 +581,7 @@ func TestAnExcludedProfileTheRouterStillServesShowsItsState(t *testing.T) {
 func TestAnExcludedProfileThatNamesItsProgramSaysItWouldBeSkipped(t *testing.T) {
 	frame, world, _ := routerFrame(t, &fakeServers{routerModels: heldModels()})
 	frame = frame.reselect(2) // smol: a profile the router does not hold
-	const promise, skip = "restart it to serve the change", "the router would skip it"
+	const promise, skip = "restart it to serve the change", "under these defaults the router would skip it"
 
 	pane := plain(strings.Join(frame.routerDetail(400, 20), "\n"))
 	if !strings.Contains(pane, promise) || strings.Contains(pane, skip) {
@@ -620,6 +625,79 @@ func TestPicksAreOfferedOnlyOnAnIncludedProfile(t *testing.T) {
 	bar = plain(renderKeybar(200, frame.groups()...))
 	if !strings.Contains(bar, "p picks") || !strings.Contains(bar, "␣ exclude") {
 		t.Errorf("the bar reads %q on an included profile, want its picks and the way out", bar)
+	}
+}
+
+// buildsRouterFrame is the router's view over a tree whose one llama entry chooses
+// between builds, those named getting a program of their own, with the entry held.
+func buildsRouterFrame(t *testing.T, selection config.Selection, options ...config.ChoiceOption) (model, string) {
+	t.Helper()
+	frame, world, root := routerFrame(t, &fakeServers{storeBacked: true})
+	entry := world.tree.Entries[2]
+	entry.Choices = []config.Choice{{Name: "build", Options: options}}
+	world.tree.Entries = []config.Entry{entry}
+	dir := serve.RouterStateDir(root)
+	if err := picks.SaveRouter(dir, picks.Router{Models: map[string]config.Selection{entry.ID: selection}}); err != nil {
+		t.Fatalf("writing the router's store: %v", err)
+	}
+	return ticked(load(t, frame)), dir
+}
+
+// ticked is the frame after one more refresh and one more read of the tree, the
+// two readings that could close a picker.
+func ticked(frame model) model {
+	return frame.observed(frame.refresh().(snapshotMsg)).closeStalePicker()
+}
+
+// A pick that costs the model its section is undone with the key that made it:
+// the picker stays over a skipped row, and the options past it stay in reach.
+func TestThePickerStaysOverAModelThePickMadeTheRouterSkip(t *testing.T) {
+	frame, dir := buildsRouterFrame(t, config.Selection{"build": "host"},
+		config.ChoiceOption{Name: "host"}, config.ChoiceOption{Name: "pr", Program: "/src/pr/llama-server"}, config.ChoiceOption{Name: "alt"})
+
+	frame, _ = press(t, frame, typed('p'))
+	for _, want := range []struct {
+		option  string
+		skipped bool
+	}{{"pr", true}, {"alt", false}} {
+		frame, _ = press(t, frame, right)
+		frame = ticked(frame)
+		if frame.picker == nil {
+			t.Fatalf("the picker closed on the way to %s", want.option)
+		}
+		held, err := picks.LoadRouter(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, _ := frame.selectedRouterRow()
+		if got := held.Picks("qwen")["build"]; got != want.option || row.skipped() != want.skipped {
+			t.Errorf("the router holds the model under %s (skipped: %v), want %s (%v)", got, row.skipped(), want.option, want.skipped)
+		}
+	}
+}
+
+// An entry whose default names a program is skipped the moment it is included,
+// and p is how it is given a combination the router can serve.
+func TestThePickerOpensOnAModelSkippedUnderItsDefaults(t *testing.T) {
+	frame, dir := buildsRouterFrame(t, config.Selection{},
+		config.ChoiceOption{Name: "pr", Program: "/src/pr/llama-server"}, config.ChoiceOption{Name: "host"})
+
+	if row, _ := frame.selectedRouterRow(); !row.skipped() {
+		t.Fatalf("the row reads %+v, want it skipped under the defaults", row)
+	}
+	if bar := plain(renderKeybar(200, frame.groups()...)); !strings.Contains(bar, "p picks") {
+		t.Errorf("the bar reads %q on a skipped model, want its picks", bar)
+	}
+	frame, _ = press(t, frame, typed('p'))
+	if frame.picker == nil {
+		t.Fatal("p did not open the picker on a skipped model")
+	}
+	frame, _ = press(t, frame, right)
+	if held, err := picks.LoadRouter(dir); err != nil || held.Picks("qwen")["build"] != "host" {
+		t.Errorf("the router holds the model under %v (%v), want build=host", held.Picks("qwen"), err)
+	}
+	if row, _ := ticked(frame).selectedRouterRow(); row.skipped() {
+		t.Errorf("the row still reads skipped (%s) under the host's own build", row.reason)
 	}
 }
 

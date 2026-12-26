@@ -694,7 +694,7 @@ func (m model) rebindContext() model {
 	// request about memory whose refusal needs an override this screen has no
 	// vocabulary for (docs/specs/CLI.md).
 	onRouterList := m.onRouter() && hasModel
-	pickableModel := onRouterList && model.included && !model.skipped() && m.entryHasChoices(model.id)
+	pickableModel := onRouterList && model.included && m.entryHasChoices(model.id)
 
 	m.keys.up.SetEnabled(onEntryList || onCacheList || onRouterList || onBackupList)
 	m.keys.down.SetEnabled(onEntryList || onCacheList || onRouterList || onBackupList)

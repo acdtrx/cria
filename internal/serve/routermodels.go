@@ -49,6 +49,7 @@ type RouterModels struct {
 	Preset  string           // the composed preset, exactly as it is written at a start
 	Served  []ServedModel    // ordered by entry id
 	Skipped []engine.Skipped // ordered by entry id
+	Held    picks.Router     // the store this was composed from: the picks of every model, a skipped one's too
 }
 
 // ServedModel is one entry the router serves: the id clients address it by — the
@@ -134,7 +135,7 @@ func (m *Manager) RouterModels(tree *config.Tree) (RouterModels, error) {
 		refused[skipped.ID] = skipped.Reason
 	}
 
-	serving := RouterModels{Preset: composed.Preset}
+	serving := RouterModels{Preset: composed.Preset, Held: held}
 	for _, id := range held.IDs() {
 		if reason, skipped := refused[id]; skipped {
 			serving.Skipped = append(serving.Skipped, engine.Skipped{ID: id, Reason: reason})

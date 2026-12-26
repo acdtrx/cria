@@ -125,7 +125,7 @@ func (f *fakeServers) RouterModels(tree *config.Tree) (serve.RouterModels, error
 	if err != nil {
 		return serve.RouterModels{}, err
 	}
-	var models serve.RouterModels
+	models := serve.RouterModels{Held: held}
 	for _, id := range held.IDs() {
 		entry, found := tree.Entry(id)
 		if !found || entry.Backend != config.BackendLlama {
@@ -133,6 +133,18 @@ func (f *fakeServers) RouterModels(tree *config.Tree) (serve.RouterModels, error
 				ID:     id,
 				Reason: "the tree declares no llama entry named " + id + " any more",
 			})
+			continue
+		}
+		selection, err := picks.Merge(entry, held.Picks(id), nil)
+		if err != nil {
+			return serve.RouterModels{}, err
+		}
+		launch, err := config.Resolve(entry, selection)
+		if err != nil {
+			return serve.RouterModels{}, err
+		}
+		if err := engine.RouterCarries(launch); err != nil {
+			models.Skipped = append(models.Skipped, engine.Skipped{ID: id, Reason: err.Error()})
 			continue
 		}
 		models.Served = append(models.Served, serve.ServedModel{

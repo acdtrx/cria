@@ -87,10 +87,11 @@ func (m model) openPicker() model {
 // so picking on a profile the router does not hold would have to include it as a
 // side effect of a key that means "edit the picks" — the write nobody asked this
 // key for. The row's own key is the one that includes it, and the bar draws that
-// one there instead (tui.go, rebindContext).
+// one there instead (tui.go, rebindContext). A model the preset skips is an
+// inclusion too, and another option is often what would get it carried.
 func (m model) openRouterPicker() model {
 	row, ok := m.selectedRouterRow()
-	if !ok || !row.included || row.skipped() {
+	if !ok || !row.included {
 		return m
 	}
 	entry, found := m.entryNamed(row.id)
@@ -178,21 +179,22 @@ func (m model) rollPick(entry config.Entry, by int) model {
 // composes can never disagree.
 func (m model) pickerSelection(entry config.Entry) config.Selection {
 	if m.picker != nil && m.picker.router {
-		return m.routerPicks(entry.ID)
+		return m.routerPicks(entry)
 	}
 	return m.picks(entry)
 }
 
-// routerPicks is the combination the router holds one entry under, as the last
-// composition resolved it. A model the router does not hold has none — the
-// picker is not opened on one (openRouterPicker).
-func (m model) routerPicks(id string) config.Selection {
-	for _, model := range m.router.models.Served {
-		if model.ID == id {
-			return model.Selection
-		}
+// routerPicks is the combination the router's store holds one entry under, as the
+// last composition read it, the config defaults under it. A model the router does
+// not hold has none — the picker is not opened on one (openRouterPicker).
+func (m model) routerPicks(entry config.Entry) config.Selection {
+	held := m.router.models.Held
+	if !held.Holds(entry.ID) {
+		return nil
 	}
-	return nil
+	// Only an explicit pick can fail a merge, and there is none here.
+	selection, _ := picks.Merge(entry, held.Picks(entry.ID), nil)
+	return selection
 }
 
 // recordRouterPick writes one pick into the store of models the router holds
@@ -316,21 +318,10 @@ func (m model) pickedEntry() (config.Entry, bool) {
 	// dropped from another terminal while it is open (docs/specs/CLI.md,
 	// `cria router exclude`). There is nothing to pick for a model the router no
 	// longer holds.
-	if m.picker.router && m.routerPicks(entry.ID) == nil && !m.holdsRouterModel(entry.ID) {
+	if m.picker.router && !m.router.models.Held.Holds(entry.ID) {
 		return config.Entry{}, false
 	}
 	return entry, true
-}
-
-// holdsRouterModel reports whether the last composition put this entry among the
-// models the router serves.
-func (m model) holdsRouterModel(id string) bool {
-	for _, model := range m.router.models.Served {
-		if model.ID == id {
-			return true
-		}
-	}
-	return false
 }
 
 // pickedChoice is the axis the cursor stands on right now.

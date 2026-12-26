@@ -470,7 +470,7 @@ func (m model) excludedDetail(row routerRow, inner int) []string {
 	including := "including it holds it under these defaults, and the router composes its preset at every start — restart it to serve the change"
 	if launch, err := config.Resolve(entry, selection); err == nil {
 		if err := engine.RouterCarries(launch); err != nil {
-			including = fmt.Sprintf("the router would skip it if it did: %v", err)
+			including = fmt.Sprintf("under these defaults the router would skip it: %v", err)
 		}
 	}
 	lines = append(lines, detailBlock("", wrapped(

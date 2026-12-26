@@ -301,5 +301,8 @@ func TestTheRouterSkipsOnlyTheCombinationThatNamesAProgram(t *testing.T) {
 		if got := len(models.Skipped) == 1; got != skipped || (len(models.Served) == 1) == skipped {
 			t.Errorf("held under %s the router serves %v and skips %+v", option, servedIDs(models), models.Skipped)
 		}
+		if got := models.Held.Picks(entry.ID)["build"]; got != option {
+			t.Errorf("the reading carries the pick %q, want the %s it is held under", got, option)
+		}
 	}
 }
