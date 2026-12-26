@@ -148,41 +148,10 @@ func checkLlamaServer(override string, version probeRunner) Tool {
 		return tool
 	}
 
-	// A program that printed its version and still exited badly has answered the
-	// question, so the exec error only matters when nothing could be parsed.
-	output, err := version(found.path, versionFlag)
-	build, parsed := parseBuild(output)
-	// One immediate retry, and only for a probe that could not run at all: a
-	// binary revalidating its signatures or a machine busy serving a model has
-	// been seen losing this exec, and a single failed probe is not evidence about
-	// the build. An answer — parsed, or printed in a shape cria does not read — is
-	// the tool's own reply and is never asked for twice.
-	if !parsed && err != nil {
-		output, err = version(found.path, versionFlag)
-		build, parsed = parseBuild(output)
-	}
-	switch {
-	case !parsed && err != nil:
-		// The probe failed, twice: cria knows nothing about this build, which is
-		// not the same as knowing it is old. The fix is to run it again, not to
-		// upgrade a llama.cpp that may well be current.
-		tool.Status = StatusUnverified
-		tool.Disables = unstartable(llamaServing, fmt.Sprintf("`llama-server --version` could not be run (%v), twice in a row, so cria could not read this build's version", err))
-		tool.Fix = retryFix
-		return tool
-	case !parsed:
-		tool.Status = StatusUnverified
-		tool.Disables = unstartable(llamaServing, "`llama-server --version` reported no build number, so cria cannot confirm this build downloads into the Hugging Face hub cache")
-		tool.Fix = unreadableVersionFix
-		return tool
-	case build < hubCacheBuild:
-		tool.Status = StatusOutdated
-		tool.Build = build
-		tool.Disables = unstartable(llamaServing, fmt.Sprintf("build %d downloads models into a private ~/.cache/llama.cpp instead of the Hugging Face hub cache", build))
-		tool.Fix = upgradeFix
+	tool = judgeBuild(tool, hostBuild, version)
+	if !tool.Usable() {
 		return tool
 	}
-	tool.Build = build
 
 	// Which modes this build serves in is asked only of a binary cria may
 	// actually use: one whose verdict is already a refusal is refused for the
@@ -253,23 +222,6 @@ func checkHF(override string) Tool {
 	return tool
 }
 
-// The three answers to a llama-server cria will not use, one per verdict. Only
-// a build cria actually read and found too old is told to upgrade: advising an
-// upgrade after a probe that never ran sends the reader after a version that may
-// already be current.
-var (
-	// upgradeFix answers a build cria read and judged too old.
-	upgradeFix = fmt.Sprintf("upgrade llama.cpp to build %d or newer", hubCacheBuild)
-
-	// retryFix answers a probe that could not run: nothing was learned about the
-	// build, and the next invocation may well learn it.
-	retryFix = "the probe could not run; run cria again, and check the llama-server binary itself if it keeps failing"
-
-	// unreadableVersionFix answers a banner in a shape cria does not read: the
-	// build is on screen, so the reader can judge it where cria could not.
-	unreadableVersionFix = fmt.Sprintf("run `llama-server --version` yourself: upgrade llama.cpp if it names a build below %d, and report the banner if it names none", hubCacheBuild)
-)
-
 // llamaServing is what an unusable llama-server costs: the engine that runs one
 // server per entry and the router that runs one for the host are the same
 // program, so a binary cria cannot use disables both at once.
@@ -284,8 +236,11 @@ func unstartable(what, because string) string {
 	if because == "" {
 		return line
 	}
-	return line + " (" + because + ")"
+	return withCause(line, because)
 }
+
+// withCause puts why a present tool is unfit behind what that costs.
+func withCause(disables, because string) string { return disables + " (" + because + ")" }
 
 // resolution is one tool's lookup: where cria would exec it from, and why an
 // override was refused.
@@ -322,7 +277,7 @@ const backendsGuide = "https://github.com/acdtrx/cria/blob/main/docs/BACKENDS.md
 // silently resolved elsewhere would look like a working configuration.
 func resolve(name Name, override string) resolution {
 	if override != "" {
-		if err := executable(override); err != nil {
+		if err := Runnable(override); err != nil {
 			return resolution{override: override, err: err}
 		}
 		return resolution{path: override, override: override}
@@ -334,9 +289,9 @@ func resolve(name Name, override string) resolution {
 	return resolution{path: path}
 }
 
-// executable reports why path is not a program cria could run, so a bad override
-// is caught by the tool check rather than at the moment of a refused start.
-func executable(path string) error {
+// Runnable reports why path is not a program cria could run: the test a [tools]
+// override gets, and a program an entry names. It costs one stat.
+func Runnable(path string) error {
 	info, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return errors.New("no such file")
