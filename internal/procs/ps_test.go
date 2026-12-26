@@ -1,6 +1,7 @@
 package procs
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -182,6 +183,30 @@ func TestParseProcesses(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The scan is one user's: another's server is not listed whatever it runs, root's in a
+// container included, and neither is a process that is no server.
+func TestTheScanListsOneUsersServers(t *testing.T) {
+	const listing = "    0     1 Ss   Thu Jul 30 00:25:55 2026     /sbin/launchd\n" +
+		"    0 41207 Ssl  Sat Dec 26 14:02:11 2026     /usr/bin/python3 /usr/local/bin/vllm serve --model org/repo\n" +
+		"  501 79189 S+   Tue Aug 18 14:57:30 2026     /opt/homebrew/bin/llama-server --port 8080\n" +
+		"  501 79190 S    Tue Aug 18 14:57:31 2026     /bin/zsh -i\n" +
+		"  501 79191 Z    Tue Aug 18 14:57:32 2026     llama-server\n" +
+		" 5011 79192 S    Tue Aug 18 14:57:33 2026     /usr/bin/llama-server --port 8081\n"
+
+	for uid, want := range map[int][]int{501: {79189}, 0: {41207}, 5011: {79192}, 502: nil} {
+		var found []int
+		for _, server := range serversOf(listing, uid) {
+			found = append(found, server.PID)
+		}
+		if !slices.Equal(found, want) {
+			t.Errorf("the scan of uid %d lists %v, want %v", uid, found, want)
+		}
+	}
+	if server := serversOf(listing, 501)[0]; server.Command != "/opt/homebrew/bin/llama-server --port 8080" || server.StartedAt != "Tue Aug 18 14:57:30 2026" {
+		t.Errorf("the listed server is %+v, want its command and start time as `ps` gave them", server)
 	}
 }
 

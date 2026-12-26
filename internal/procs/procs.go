@@ -103,8 +103,8 @@ type Host interface {
 	Identify(pid int) (identity Identity, found bool, err error)
 	// Stats reports what a pid costs. found is false when the pid is gone.
 	Stats(pid int) (stats Stats, found bool, err error)
-	// Servers lists every llama-server and mlx_lm.server process on the host,
-	// the ones cria started included; serve filters its own records out.
+	// Servers lists the processes of the user running cria that run a server cria
+	// manages, the ones cria started included; serve filters its own records out.
 	Servers() ([]Process, error)
 	// WorkingDir reports the directory a pid runs in. found is false when the
 	// pid is gone or its working directory cannot be read.

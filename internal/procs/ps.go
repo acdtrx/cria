@@ -2,6 +2,7 @@ package procs
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -16,7 +17,7 @@ import (
 // host cria runs on (docs/TECH-STACK.md).
 const psProgram = "ps"
 
-// Every `ps` here selects its columns explicitly and puts pid first, so each row
+// Every `ps` here selects its columns explicitly and leads with who, so each row
 // is attributable and nothing depends on the default table. The flags are the
 // set macOS and Linux `ps` share:
 //
@@ -35,6 +36,10 @@ const (
 // it started, and what it runs. command stays last — it is the one column that can
 // contain spaces.
 const psIdentityColumns = "pid=,stat=,lstart=,command="
+
+// psScanColumns is that row with its owner ahead of it. uid is the effective user id
+// on macOS and Linux alike, and a number where a user name could be cut or padded.
+const psScanColumns = "uid=," + psIdentityColumns
 
 // defunct is the state column's first letter, on macOS and Linux alike, for a
 // process that has exited and that its parent has not collected. The row keeps the
@@ -81,24 +86,39 @@ func (System) Stats(pid int) (Stats, bool, error) {
 	return Stats{}, false, nil
 }
 
-// Servers walks the whole process table for the servers cria manages:
+// Servers walks the process table for the servers cria manages that the user running
+// cria owns:
 //
-//	ps -A -ww -o pid=,stat=,lstart=,command=
+//	ps -A -ww -o uid=,pid=,stat=,lstart=,command=
+//
+// The owner is judged here rather than asked of `ps`, whose flags for it differ
+// between macOS and Linux.
 //
 // A `ps` that could not run gives back no servers and the reason: the caller
 // loses foreign-server detection, not its own records (docs/specs/SERVE.md).
 func (System) Servers() ([]Process, error) {
-	out, err := run(psProgram, psAllProcesses, psWide, psColumns, psIdentityColumns)
+	out, err := run(psProgram, psAllProcesses, psWide, psColumns, psScanColumns)
 	if !answered(err) {
 		return nil, fmt.Errorf("scanning the process table for servers: %w", err)
 	}
+	return serversOf(out, os.Geteuid()), nil
+}
+
+// serversOf reads a scan for the managed servers one user owns. Another user's are
+// left out: cria can end none of them, and a container's server is one, root's,
+// that a script entry may have started itself (docs/specs/SERVE.md, Foreign servers).
+func serversOf(out string, uid int) []Process {
 	var servers []Process
-	for _, process := range parseProcesses(out) {
-		if isManagedServer(process.Command) {
+	for _, line := range strings.Split(out, "\n") {
+		owner, row, ok := cutFields(line, 1)
+		if !ok || owner[0] != strconv.Itoa(uid) {
+			continue
+		}
+		if process, ok := parseProcessRow(row); ok && isManagedServer(process.Command) {
 			servers = append(servers, process)
 		}
 	}
-	return servers, nil
+	return servers
 }
 
 // parseProcesses reads every row of a `pid=,stat=,lstart=,command=` listing. A line
