@@ -151,8 +151,8 @@ In projects with a web UI: `FRONTEND-RULES.md`.
 
 ## 13. Prompts and Model-Facing Text
 
-Coding agents read two texts cria writes: the config root's `AGENTS.md` (embedded from
-`internal/config/agents.md`) and the `cria docs` output.
+Coding agents read two texts cria writes: the `cria docs` output, and the lines
+`cria --help` addresses to them.
 
 - **Prompt fixes generalize.** When a prompt, skill or fragment produces a wrong output in
   a tested case, improve the general definition or accept the variance; never add an

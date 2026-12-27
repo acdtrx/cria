@@ -44,8 +44,8 @@ each host, before it is updated:
   `docs/specs/REMOTE.md` shows for a server, an entry and an option.
 - Every refusal about the table — a value that is not flat, two choices
   setting one key — names `meta`.
-- `cria docs`, the example entry, what `cria new` scaffolds, the `AGENTS.md`
-  cria writes into a new config root and the README say `meta`.
+- `cria docs`, the example entry, what `cria new` scaffolds and the README say
+  `meta`.
 
 ### 2. The defined keys
 

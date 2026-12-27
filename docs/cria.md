@@ -57,7 +57,7 @@ don't own.
    gets written is asking a coding agent to derive one from the model provider's
    recommended parameters. So the binary documents itself: `cria docs` prints the
    config schema from the same definitions the parser uses — the docs cannot drift
-   from the binary — plus a complete commented example config per backend, and the
+   from the binary — plus a complete commented example config per backend, and
    `cria --help` points agents at it. Lifecycle is scriptable
    for the same reason (settled 2026-08-18): `cria start/stop/status` work without
    the TUI. An agent proves an entry it just wrote with `cria validate <id>`, and the

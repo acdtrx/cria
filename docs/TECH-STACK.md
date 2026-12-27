@@ -14,7 +14,7 @@
   (the same single-binary result, slower iteration, nothing this project needs that Go
   lacks); **Node, Ink or a webapp** (a runtime on every host defeats copy-a-binary
   distribution; the predecessor, llama-runner, was a Node webapp).
-- **Standard library first**: `net/http`, `encoding/json`, `flag`, `embed`.
+- **Standard library first**: `net/http`, `encoding/json`, `flag`.
 - The binary carries its version: `var version = "dev"` in `main`, stamped at build with
   `-ldflags "-X main.version=…"`.
 - **Platforms**: `darwin/arm64` is the one lived on. `linux/amd64` and `linux/arm64`

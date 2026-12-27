@@ -14,6 +14,8 @@ never overwrites a file. cria stops writing it.
   agent-facing page, and `cria --help` points at it.
 - `docs/specs/SERVE.md`, Validate: the busy bypass stays out of `cria docs`.
 - `AGENTS.md`, Project Facts: the hard constraint on what cria writes.
+- `docs/CODING-RULES.md` §13: the texts coding agents read.
+- `docs/TECH-STACK.md`: nothing is embedded in the binary.
 
 `docs/ARCHITECTURE.md` and the README name the page too: update them in the
 same change. `docs/BACKLOG.md` holds an entry on the embedded page (The embedded
@@ -27,10 +29,12 @@ same change. `docs/BACKLOG.md` holds an entry on the embedded page (The embedded
   else.
 - A root that holds an `AGENTS.md` is left as it is: cria does not read it,
   change it or remove it.
-- `cria docs` shows no `AGENTS.md` in the layout and names none among cria's
-  writes.
-- `cria docs` says that which entries the router serves is in no file, and
-  names `cria router include`.
-- Whatever else the page told an agent that `cria docs` does not, `cria docs`
-  now says: the builder lists those before building.
-- The binary carries no copy of the page.
+- `cria docs` shows the layout `docs/specs/CONFIG.md` shows, and names the
+  root, `models/` and what `cria new` scaffolds as cria's writes.
+- `cria docs` says that which entries the router serves is in no file, names
+  `cria router include`, `exclude` and `models`, and says that a client asks
+  for an included entry by its id.
+- `cria docs` names `cria new <id>` as the way to scaffold an entry file.
+- `cria docs` says to take a model's parameters from its provider's
+  recommendation and to note the source in a comment.
+- `cria docs` says, under validate, to read the log the last line names.
