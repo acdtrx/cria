@@ -144,8 +144,8 @@ ENGINE KEYS — engines/<engine>.toml
   "cria router include <id> [choice=option ...]" adds a llama entry under the
   combination you name, which may differ from the one a bare "cria start" uses;
   "cria router exclude <id>" drops it, and "cria router models" lists what it holds.
-  Clients ask for it by its entry id. "cria router start", "stop" and "status" drive
-  the process.
+  Clients ask for an included entry by its id. "cria router start", "stop" and
+  "status" drive the process.
 
 TREE KEYS — config.toml
 
@@ -248,8 +248,7 @@ VALIDATE WHAT YOU WROTE
      program, or a port held by something it must not stop
   3  the swap was left half done; the last line says what is serving now
 
-  Where the last line names a log, read it: it is the server's own output, and it
-  stays after the validation.
+  Where the last line names a log, read it: it is the server's own output.
 
   The manual verbs are still there: cria start <id> [--wait] starts one and leaves it
   running, cria status --json reports pid, port, phase, health and log path, and
@@ -423,8 +422,8 @@ func exampleEngine(engine Backend) string {
 }
 
 // enginePreamble opens one engine's example. The router's says something else
-// because the file is something else: no entry declares the router, so this file
-// is the whole of its configuration, and without it there is no router at all.
+// because the file is something else: no entry declares the router, so without this
+// file there is no router at all. Which entries it serves is cria's own state.
 func enginePreamble(engine Backend) string {
 	if engine == BackendRouter {
 		return exampleRouterPreamble
@@ -437,8 +436,8 @@ const (
 		"The file is optional and so is every key in it — without one, entries carry their own args alone."
 
 	exampleRouterPreamble = "A complete engines/router.toml: the one router process this host runs. No entry " +
-		"declares the router — it serves the models included in it, each of which is an ordinary entry — so " +
-		"this file is all of its configuration, and without a port there is no router to start."
+		"declares the router, and this file names none: the models it serves are ordinary entries, included " +
+		"with `cria router include`. Without a port there is no router to start."
 )
 
 // exampleSettings renders a complete config.toml. Scalar keys come before any

@@ -407,14 +407,14 @@ func TestDocsTeachesWhatIsNotAKey(t *testing.T) {
 			"Which entries the router serves is in no file here: cria keeps it as its own state.",
 			`"cria router include <id> [choice=option ...]" adds a llama entry under the combination you name, which may differ from the one a bare "cria start" uses`,
 			`"cria router exclude <id>" drops it, and "cria router models" lists what it holds.`,
-			"Clients ask for it by its entry id.",
+			"Clients ask for an included entry by its id.",
 			`"cria router start", "stop" and "status" drive the process.`,
 		}},
 		{"ARGS ARE THE SERVER'S OWN FLAGS", "THE SCRIPT CONTRACT", []string{
 			"Take a model's parameters from its provider's own recommendation, and note the source in a comment.",
 		}},
 		{"VALIDATE WHAT YOU WROTE", "", []string{
-			"Where the last line names a log, read it: it is the server's own output, and it stays after the validation.",
+			"Where the last line names a log, read it: it is the server's own output.",
 		}},
 	} {
 		_, section, found := strings.Cut(Docs(), "\n"+test.heading)
