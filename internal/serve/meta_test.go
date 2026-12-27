@@ -76,6 +76,17 @@ func TestARecordsMetaIntegerIsReadAsTheEntryWroteIt(t *testing.T) {
 	}
 }
 
+// A number no int64 holds, which a record edited by hand can carry, is not read as the
+// nearest one that fits.
+func TestARecordsMetaIntegerOutOfRangeIsNone(t *testing.T) {
+	for _, written := range []string{"99999999999999999999", "-99999999999999999999"} {
+		record := Record{Meta: map[string]any{config.MetaSlots: json.Number(written)}}
+		if number, set := record.MetaInteger(config.MetaSlots); set || number != 0 {
+			t.Errorf("%s reads as %d (%v), want 0 and not set", written, number, set)
+		}
+	}
+}
+
 // A start of an entry that declares none writes no key, and a record without one
 // — an older cria's too — reads as an empty table and is not refused.
 func TestARecordWithoutAMetaTableReadsAsEmpty(t *testing.T) {

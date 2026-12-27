@@ -106,11 +106,11 @@ func TestTheContextWindowIsShownInThousands(t *testing.T) {
 	}
 }
 
-// A number below 1 is no window and no slot count, whoever wrote it into the record:
-// the box is drawn as for a table that sets neither.
-func TestABoxShowsNoWindowOrSlotsBelowOne(t *testing.T) {
+// A number below 1, or past what cria can hold, is no window and no slot count, whoever
+// wrote it into the record: the box is drawn as for a table that sets neither.
+func TestABoxShowsNoWindowOrSlotsOutOfRange(t *testing.T) {
 	want := box(serve.StatusListing{Servers: []serve.Status{serving("qwen", nil)}}, nil, defaultPrefs())
-	for _, number := range []string{"0", "-5"} {
+	for _, number := range []string{"0", "-5", "99999999999999999999"} {
 		table := map[string]any{"context_window": json.Number(number), "slots": json.Number(number)}
 		if lines := box(serve.StatusListing{Servers: []serve.Status{serving("qwen", table)}}, nil, defaultPrefs()); !reflect.DeepEqual(lines, want) {
 			t.Errorf("with both at %s the box is\n%q\nwant\n%q", number, lines, want)

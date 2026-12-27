@@ -68,15 +68,17 @@ type Record struct {
 }
 
 // MetaInteger is the integer the record's meta table holds under a key, and whether
-// it holds one. A record read back spells its numbers as JSON does; the one a start
-// returns has them as the config tree read them.
+// it holds one; the integer is 0 when it does not. A record read back spells its
+// numbers as JSON does; the one a start returns has them as the config tree read them.
 func (r Record) MetaInteger(key string) (int64, bool) {
 	switch value := r.Meta[key].(type) {
 	case int64:
 		return value, true
 	case json.Number:
-		number, err := value.Int64()
-		return number, err == nil
+		// Out of range, Int64 answers the nearest int64 beside its error.
+		if number, err := value.Int64(); err == nil {
+			return number, true
+		}
 	}
 	return 0, false
 }
