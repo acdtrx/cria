@@ -91,6 +91,12 @@ Group entries under headings as themes emerge.
   totals of a gated repo's download and nothing else: servers get the token read
   at their own spawn. (noted 2026-12-22, at review.) Revisit trigger: a gated
   model's download showing no total under a long-running listener.
+- **A float with no fraction reaches a reader of the listener as an integer.** An
+  entry whose `meta` table holds `1.0` under a key cria does not define is answered
+  with `1`, in `/v1/entries` and in `/v1/status` alike: Go's JSON encoder writes a
+  whole float without its fraction. `docs/specs/CONFIG.md` says each value keeps its
+  type on the way. None of the keys cria defines is a float. Revisit trigger: a
+  reader that needs to tell the two apart.
 - **Splash's draft repo in cache presence.** Splash fetches a draft model from
   a repo of its own (`incoai/<model>-DFlash2`) beside every model it serves. An
   entry's presence and download progress count the entry's repo alone, so a
