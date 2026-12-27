@@ -43,6 +43,19 @@ keybinds get detailed as they are built.
   the last-started server (from UI preferences, so across sessions too) in a
   `stopped` display state — the server-group keys keep a target: restart-last
   always acts on what the box shows.
+- **The defined `meta` keys show in two places** (`docs/specs/CONFIG.md`, The
+  meta table). The status box carries, on a live server's row, the context
+  window and the slots its launch was resolved with, from the record: the two
+  that say what the running server takes right now.
+  The detail pane carries all six for the highlighted entry, as its current
+  picks resolve them — what a start would give — and a value a pick sourced is
+  drawn in the pick's ink, as its args are. A key the table does not set shows
+  nothing in either place, and a box column no server fills collapses. Both
+  show what the entry declares, never what the server reports: cria asks the
+  server for neither. Rejected: every defined key on the box row — the
+  reasoning levels are long, and with the output limit and the two booleans
+  they describe the model, which is the pane's job; the row is for what is
+  running. Keys cria does not define are shown nowhere.
 - **Stop is global, start is scoped.** Stop/kill keybinds act on the running server
   no matter what is selected; only starting requires selecting an entry. A
   restart-last keybind covers the one-keypress swap-back. The one start with no

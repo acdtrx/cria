@@ -31,7 +31,13 @@ built from it.
   for a cached llama model and up to fifteen minutes for vLLM.
 - **It reports what cria knows and interprets nothing more.** Args stay verbatim
   tokens (`docs/specs/CONFIG.md`), and what a client needs to know about a model
-  is the entry's `client` table, passed through unread.
+  is the entry's `meta` table, handed on as it was written.
+- **The defined `meta` keys are part of this contract**: `context_window`,
+  `max_output_tokens`, `slots`, `reasoning`, `reasoning_levels` and `vision`
+  keep the name, the type and the meaning `docs/specs/CONFIG.md` gives them
+  (The meta table), wherever a `meta` table appears in an answer. A reader may rely on that for a key that is there; none
+  is promised to be there. The answers' shape does not change for it: the keys
+  sit in the table they always sat in.
 
 ## The process
 
@@ -150,7 +156,7 @@ is worth and a person's glance at a terminal is not.
       "repo": "org/Qwen4-35B-GGUF",
       "quant": "Q8_0",
       "picks": { "effort": "xhigh", "context": "128k" },
-      "client": { "context_window": 131072, "reasoning": true },
+      "meta": { "context_window": 131072, "slots": 2, "reasoning": true },
       "host": "0.0.0.0",
       "port": 8080,
       "pid": 4242,
@@ -212,8 +218,8 @@ is worth and a person's glance at a terminal is not.
   the program printed nothing or did not answer in time, and for a server an
   older cria launched. It comes from the server's record, so a program upgraded
   under a running server does not change it.
-- `client` (*added*) is the entry's client table as the launch resolved it, from
-  the record (`docs/specs/CONFIG.md`, The client table); `{}` when the entry
+- `meta` (*added*) is the entry's meta table as the launch resolved it, from
+  the record (`docs/specs/CONFIG.md`, The meta table); `{}` when the entry
   declared none.
 - `busy` (*added*) is `busy`, `idle` or `unverifiable`: whether the server is
   answering a request right now, by the signal `cria validate` reads
@@ -262,15 +268,15 @@ What this host's config tree declares, and how much of it is ready to serve.
       "port": 8080,
       "args": ["--idle-release", "0"],
       "program": "",
-      "client": { "reasoning": true },
+      "meta": { "reasoning": true },
       "choices": [
         {
           "name": "effort",
           "default": "high",
           "pick": "xhigh",
           "options": [
-            { "name": "high", "repo": "", "quant": "", "args": ["--effort", "high"], "program": "", "client": {} },
-            { "name": "xhigh", "repo": "", "quant": "", "args": ["--effort", "xhigh"], "program": "", "client": {} }
+            { "name": "high", "repo": "", "quant": "", "args": ["--effort", "high"], "program": "", "meta": {} },
+            { "name": "xhigh", "repo": "", "quant": "", "args": ["--effort", "xhigh"], "program": "", "meta": {} }
           ]
         }
       ],
@@ -295,8 +301,10 @@ What this host's config tree declares, and how much of it is ready to serve.
 - A choice's `default` is its first option. `pick` is the option a start that
   names nothing for this choice would take: the pick stored on the host, else
   the default.
-- `client` on the entry and on each option is the table as the file wrote it,
-  unmerged (`docs/specs/CONFIG.md`, The client table).
+- `meta` on the entry and on each option is the table as the file wrote it,
+  unmerged (`docs/specs/CONFIG.md`, The meta table). What a start would
+  resolve is the entry's table with the table of each option it takes laid
+  over it, key by key.
 - **`models` is every model the entry can be started to serve**: one row for
   each repo and quant some combination of its options resolves to. The entry's
   own repo and quant are a row only when a combination leaves them standing. An

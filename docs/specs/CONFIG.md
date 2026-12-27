@@ -51,7 +51,7 @@ carries the reality.
 | `name`    | string   | optional display name; defaults to the id                                 |
 | `args`    | string[] | optional; the server's own flags, token for token, passed verbatim        |
 | `program` | string   | optional; an absolute path to the program that serves this entry, in place of the backend's own (The program an entry names, below) |
-| `client`  | table    | optional; what a client of this model needs to know, passed through unread (The client table, below) |
+| `meta`    | table    | optional; facts about the model this entry serves, for whoever uses it (The meta table, below) |
 
 **Args are passthrough, not schema** (settled 2026-08-18). cria types only what it
 must understand to do its job — backend, repo, quant, port — and hands `args` to the
@@ -162,7 +162,7 @@ next to the options, where fit measurements already live.
 | `[[choice.option]]` `repo`   | string   | optional; replaces the entry's `repo` (an MLX or vLLM quant is its own repo) |
 | `[[choice.option]]` `args`   | string[] | optional; merged over the entry's args when the option is picked |
 | `[[choice.option]]` `program` | string  | optional; replaces the entry's `program`, or the backend's own, when the option is picked |
-| `[[choice.option]]` `client` | table    | optional; laid over the entry's `client` table when the option is picked |
+| `[[choice.option]]` `meta`   | table    | optional; laid over the entry's `meta` table when the option is picked |
 
 - A choice needs at least one option, and the **first option is the config
   default**. A one-option choice is legal: a named, always-on block of args.
@@ -257,42 +257,75 @@ program = "/Users/x/src/llama.cpp-pr/build/bin/llama-server"
   a quantized model is not a thing cria can know for a server it has no engine
   for.
 
-## The client table (settled 2026-12-22, user)
+## The meta table
 
 A program that uses a served model — a coding agent in a benchmark build, above
 all — has to be configured with facts no server flag states for it: the context
 window it may fill, the most tokens it may ask for, whether the model reasons and
 how thinking is passed. Those are true of the model in this entry, so they are
-written in the entry, as data cria carries and does not read. A model installed in
-cria is then usable from a coordinator with nothing written anywhere else.
+written in the entry, as data cria carries. A model installed in cria is then
+usable from a coordinator, or picked from a coding agent, with nothing written
+anywhere else.
 
 ```toml
-[client]
+[meta]
 context_window = 131072
 max_output_tokens = 32768
+slots = 2
 reasoning = true
+reasoning_levels = ["low", "medium", "high"]
 
 [[choice]]
 name = "context"
 
 [[choice.option]]
 name = "128k"
-args = ["-c", "131072"]
+args = ["-c", "262144"]
 
 [[choice.option]]
 name = "256k"
-args = ["-c", "262144"]
-client = { context_window = 262144 }
+args = ["-c", "524288"]
+meta = { context_window = 262144 }
 ```
 
-- **cria reads no key in it.** Any key is accepted: it is the one place in an
-  entry where an unknown key is not an error, because every key in it is unknown
-  to cria by design. Which keys mean something is the contract of whoever reads
-  the table, and is documented there.
-- **The table is flat** (settled 2026-12-22, user). A value is a string, an
-  integer, a float, a boolean, or a list of those. Anything else — a table
-  inside it, a list of tables or of lists, a date or a time, `inf` or `nan` —
-  is refused at load, naming the key, and disables its entry alone. Every fact
+- **Six keys are defined**: each has a name, a type and a meaning that stay, so
+  that every reader — the TUI, a coordinator, an extension that lists this
+  host's models in a coding agent — finds the same fact under the same key.
+
+  | key                 | type            | meaning                                                             |
+  | ------------------- | --------------- | ------------------------------------------------------------------- |
+  | `context_window`    | integer above 0 | the most tokens one conversation may hold, prompt and answer together |
+  | `max_output_tokens` | integer above 0 | the most tokens one answer may be asked for                          |
+  | `slots`             | integer above 0 | how many conversations the server answers at once                    |
+  | `reasoning`         | boolean         | the model reasons before it answers                                  |
+  | `reasoning_levels`  | list of strings | the efforts a request may name, spelled as the server takes them; when absent, a request cannot choose one |
+  | `vision`            | boolean         | the model takes images                                               |
+
+  - `context_window` is one conversation's share, not the pool: llama's `-c` is
+    split across its `--parallel` slots, so `-c 262144` over two slots is a
+    `context_window` of 131072.
+  - **Each is optional.** What is promised is that a defined key, when it is
+    there, has this type and this meaning — never that it is there.
+  - **A defined key of another type is refused at load**, naming the key and
+    the type it takes, and disables its entry alone — in an option's table as
+    in the entry's.
+  - **cria checks each key alone.** It does not check that two of them agree
+    (`reasoning = false` beside `reasoning_levels`), and it checks none of
+    them against `args` (The cost, below).
+  - **They change no launch.** cria reads them to check their type and to show
+    them (`docs/specs/TUI.md`); what the server is started with is `args`, as
+    before.
+  - Rejected: a defined `quant`. The entry's `quant` and `repo` already say
+    it, resolved for the picks, in every answer and on every screen; a second
+    home would be one more fact stated twice.
+- **Any other key is accepted, and cria reads none of those.** It is the one
+  place in an entry where an unknown key is not an error. Which of them mean
+  something is the contract of whoever reads the table, and is documented
+  there.
+- **The table is flat.** A value is a string, an integer, a float, a boolean,
+  or a list of those. Anything else — a table inside it, a list of tables or
+  of lists, a date or a time, `inf` or `nan` — is refused at load, naming the
+  key, and disables its entry alone. Every fact
   a client was known to need at the time is one of those shapes, and a flat
   table is one a record and an answer can always carry. Rejected: nesting to
   any depth — nothing needed it, and a table nested thousands of levels deep
@@ -306,28 +339,30 @@ client = { context_window = 262144 }
   naming the key and both options: both are picked at once, so there is no
   winner. It is the rule flags follow (Choices, above). Options of the same
   choice share keys freely.
-- It reaches a reader two ways, both through `cria remote`
+- It reaches a reader outside cria two ways, both through `cria remote`
   (`docs/specs/REMOTE.md`): as written, on the entry and on each option, in
   `/v1/entries`; and resolved for the picks a server was launched with, in
   `/v1/status`, from that server's record (`docs/specs/SERVE.md`, State
   records). Each value keeps its type on the way: a number stays the number
   that was written.
-- **A key written below `[client]` belongs to it.** That is TOML's rule for any
+- **A key written below `[meta]` belongs to it.** That is TOML's rule for any
   table header, not one of cria's, and an entry with `[[choice]]` already lives
   with it. It is noted here because this is the one table where the mistake is
   silent: a `port` written under a `[[choice.option]]` is refused as an unknown
-  key, while under `[client]` every key is accepted. `cria docs` and the config
+  key, while under `[meta]` every key is accepted. `cria docs` and the config
   root's `AGENTS.md` say so in a sentence.
 - The example and the scaffold show the table commented out: an example value
   left standing would tell a coordinator something untrue about a model.
 - **The cost is stating a fact twice.** A context size written in `args` and in
-  `client` can drift apart, and cria cannot notice: it reads neither. Rejected:
-  cria deriving `client` values from `args` — that is interpreting the flags
-  (Args are passthrough, above); and cria reading them from the running server —
-  llama-server's `/props` knows the context and the slots, another engine
-  publishes something else or nothing, and none of them knows the output limit
-  or how thinking is passed.
-- Nothing else uses it: the TUI, `cria list` and `cria status` do not show it.
+  `meta` can drift apart, and cria cannot notice: it reads `args` not at all,
+  and `meta` only for its types. The TUI shows the number `meta` declares, so a
+  drift shows there as a wrong number. Rejected: cria deriving `meta` values
+  from `args` — that is interpreting the flags (Args are passthrough, above);
+  and cria reading them from the running server — llama-server's `/props` knows
+  the context and the slots, another engine publishes something else or
+  nothing, and none of them knows the output limit or how thinking is passed.
+- The TUI shows the defined keys (`docs/specs/TUI.md`). `cria list` and
+  `cria status` do not show the table.
 
 ## engines/&lt;engine&gt;.toml — what this machine serves a backend with (settled 2026-08-31)
 

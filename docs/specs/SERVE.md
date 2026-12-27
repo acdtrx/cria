@@ -54,8 +54,8 @@ sent the repo; Splash lists its model exactly as `--model` was written,
 - **A record carries two facts for whoever asks later what served** (settled
   2026-12-22, `docs/specs/REMOTE.md`): what the backend's program printed for
   `--version` just before the spawn (`docs/specs/TOOLS.md`, The version a launch
-  records), and the entry's `client` table as the launch resolved it
-  (`docs/specs/CONFIG.md`, The client table). Both are the launch's, so neither a
+  records), and the entry's `meta` table as the launch resolved it
+  (`docs/specs/CONFIG.md`, The meta table). Both are the launch's, so neither a
   program upgraded under a running server nor an entry edited after the start
   changes what the record says. Every start records them, whichever face asked
   for it, and the router's start records its version too. A record without
@@ -525,7 +525,7 @@ server:
   (`docs/specs/REMOTE.md`) read this host's cache, as for every entry.
 
 Everything else is every entry's: the record, the log, the phases, picks,
-`client`, validate, bench. The record and every answer built from it say
+`meta`, validate, bench. The record and every answer built from it say
 `script` for the backend. A coordinator that wants to know what really serves
 keeps that fact itself: cria reports what it was asked to run (user,
 2026-12-26). Rejected, with it: keeping the served engine's backend and marking
