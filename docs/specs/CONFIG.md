@@ -298,7 +298,7 @@ meta = { context_window = 262144 }
   | `max_output_tokens` | integer above 0 | the most tokens one answer may be asked for                          |
   | `slots`             | integer above 0 | how many conversations the server answers at once                    |
   | `reasoning`         | boolean         | the model reasons before it answers                                  |
-  | `reasoning_levels`  | list of strings | the efforts a request may name, spelled as the server takes them; when absent, a request cannot choose one |
+  | `reasoning_levels`  | list of strings | the efforts a request may name, spelled as the server takes them; when absent or empty, a request cannot choose one |
   | `vision`            | boolean         | the model takes images                                               |
 
   - `context_window` is one conversation's share, not the pool: llama's `-c` is
