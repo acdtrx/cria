@@ -133,7 +133,7 @@ func (m *Manager) Start(entry config.Entry, selection config.Selection, report t
 		LaunchedAt: launchedAt,
 
 		BackendVersion: version,
-		Client:         resolved.Client,
+		Meta:           resolved.Meta,
 	}
 	if err := m.writeRecord(record); err != nil {
 		return record, fmt.Errorf("%s was started as pid %d (log: %s), but cria could not record it: %w",

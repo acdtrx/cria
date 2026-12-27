@@ -59,11 +59,11 @@ type Record struct {
 	// the program printed nothing usable, and in a record an older cria wrote.
 	BackendVersion string `json:"backend_version,omitempty"`
 
-	// Client is the entry's client table as this launch resolved it, carried and
-	// never read (docs/specs/CONFIG.md, The client table). It is absent when the
+	// Meta is the entry's meta table as this launch resolved it, carried and
+	// never read (docs/specs/CONFIG.md, The meta table). It is absent when the
 	// entry declared none, in the router's record, which serves no one entry, and
 	// in a record an older cria wrote.
-	Client map[string]any `json:"client,omitempty"`
+	Meta map[string]any `json:"meta,omitempty"`
 }
 
 // picksOf is the selection as a record holds it: a copy, so nothing a caller does
@@ -180,7 +180,7 @@ func readRecord(path, id string) (Record, error) {
 	// longer exists — both are the author's to fix (CODING-RULES §16).
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	// A number in the client table comes back as it was written: read as a float, an
+	// A number in the meta table comes back as it was written: read as a float, an
 	// integer past 2^53 would be another one.
 	decoder.UseNumber()
 	var record Record

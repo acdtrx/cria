@@ -15,7 +15,7 @@ type Selection map[string]string
 // Launch is what an entry actually runs under one selection: the repo and quant
 // after the picked options replaced them, the args the levels merged to, the
 // program the entry or a picked option names in place of the backend's own, and the
-// client table with the picked options' tables laid over the entry's. cria reads
+// meta table with the picked options' tables laid over the entry's. cria reads
 // none of those args — it pairs each flag with the tokens after it, so a level can
 // replace a flag the level under it set, and passes every token on as written — and
 // no key of that table (docs/specs/CONFIG.md).
@@ -24,7 +24,7 @@ type Launch struct {
 	Quant   string
 	Args    []string
 	Program string // empty: the backend's own program serves it
-	Client  map[string]any
+	Meta    map[string]any
 }
 
 // DefaultSelection is the entry's config default: each choice's first option
@@ -69,9 +69,9 @@ func ResolveUnder(entry Entry, selection Selection, engineArgs []string) (Launch
 		return Launch{}, err
 	}
 
-	launch := Launch{Repo: entry.Repo, Quant: entry.Quant, Program: entry.Program, Client: entry.Client}
+	launch := Launch{Repo: entry.Repo, Quant: entry.Quant, Program: entry.Program, Meta: entry.Meta}
 	// The picked options are one level between them: two axes may not set the
-	// same flag, the same client key or the program (load.go, refuseCollisions), so
+	// same flag, the same meta key or the program (load.go, refuseCollisions), so
 	// nothing here has to decide which of two picks wins.
 	var picked []string
 	for _, choice := range entry.Choices {
@@ -91,7 +91,7 @@ func ResolveUnder(entry Entry, selection Selection, engineArgs []string) (Launch
 			launch.Program = option.Program
 		}
 		picked = append(picked, option.Args...)
-		launch.Client = laidOver(launch.Client, option.Client)
+		launch.Meta = laidOver(launch.Meta, option.Meta)
 	}
 	launch.Args = mergeArgs(engineArgs, entry.Args, picked)
 	return launch, nil

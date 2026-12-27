@@ -46,7 +46,7 @@ func TestStatusIsTheDocumentTheContractSpells(t *testing.T) {
 	record := h.record(func(r *serve.Record) {
 		r.Host, r.Port = address, port
 		r.Selection = config.Selection{"effort": "xhigh", "context": "128k"}
-		r.Client = map[string]any{"context_window": 131072, "levels": []string{"high"}}
+		r.Meta = map[string]any{"context_window": 131072, "levels": []string{"high"}}
 	})
 	h.write(h.state, "logs/qwen.log", "main: server is listening\n")
 
@@ -70,7 +70,7 @@ func TestStatusIsTheDocumentTheContractSpells(t *testing.T) {
 			"entry": "qwen", "backend": "llama", "backend_version": "version: 9000 (abc)",
 			"repo": "org/Qwen4-35B-GGUF", "quant": "Q8_0",
 			"picks": {"effort": "xhigh", "context": "128k"},
-			"client": {"context_window": 131072, "levels": ["high"]},
+			"meta": {"context_window": 131072, "levels": ["high"]},
 			"host": %q, "port": %d, "pid": 4242, "phase": "running",
 			"launched_at": "2026-12-22T18:04:11Z",
 			"uptime_seconds": 0, "rss_bytes": 431288320, "cpu_percent": 0.3,
@@ -101,7 +101,7 @@ func TestStatusOfAScriptServer(t *testing.T) {
 		r.BackendVersion = "vllm 0.12.0 on four nodes"
 		r.Command = []string{"/home/u/serve-cluster", "--model", "org/Cluster-FP8", "--nodes", "4"}
 		r.Selection = config.Selection{"nodes": "four"}
-		r.Client = map[string]any{"context_window": 131072}
+		r.Meta = map[string]any{"context_window": 131072}
 	})
 
 	_, document := h.ask(http.MethodGet, "/v1/status")
@@ -113,7 +113,7 @@ func TestStatusOfAScriptServer(t *testing.T) {
 		"phase":           "running",
 		"command":         []any{"/home/u/serve-cluster", "--model", "org/Cluster-FP8", "--nodes", "4"},
 		"picks":           map[string]any{"nodes": "four"},
-		"client":          map[string]any{"context_window": 131072.0},
+		"meta":            map[string]any{"context_window": 131072.0},
 		"busy":            "unverifiable",
 		"cache": map[string]any{"revision": revision, "whole": true, "detail": "",
 			"files": []any{map[string]any{"name": "model.safetensors", "bytes": 11.0, "oid": modelBlob}}},
@@ -345,7 +345,7 @@ func TestStatusSaysWhyTheCacheNamesNoFiles(t *testing.T) {
 
 // A flat entry's server has no combination, so `picks` is absent, as in `cria
 // status --json`; a record cria refuses is listed with its reason; and a record
-// an older cria wrote has no version and no client table.
+// an older cria wrote has no version and no meta table.
 func TestStatusReportsFlatOldAndBrokenRecords(t *testing.T) {
 	h := newTestHost(t)
 	h.cached(modelRepo, modelFile, modelBlob, "the weights")
@@ -361,8 +361,8 @@ func TestStatusReportsFlatOldAndBrokenRecords(t *testing.T) {
 	if server["backend_version"] != "" {
 		t.Errorf("backend_version is %v, want empty", server["backend_version"])
 	}
-	if client, ok := server["client"].(map[string]any); !ok || len(client) != 0 {
-		t.Errorf("client is %v, want {}", server["client"])
+	if meta, ok := server["meta"].(map[string]any); !ok || len(meta) != 0 {
+		t.Errorf("meta is %v, want {}", server["meta"])
 	}
 	broken := document["broken"].([]any)
 	if len(broken) != 1 {

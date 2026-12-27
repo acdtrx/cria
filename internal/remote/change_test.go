@@ -61,7 +61,7 @@ const qwen = `backend = "llama"
 repo = "org/Qwen4-35B-GGUF"
 host = "127.0.0.1"
 port = %d
-client = { context_window = 131072, levels = ["low", "high"] }
+meta = { context_window = 131072, levels = ["low", "high"] }
 
 [[choice]]
 name = "quant"
@@ -80,7 +80,7 @@ name = "effort"
   [[choice.option]]
   name = "xhigh"
   args = ["--effort", "xhigh"]
-  client = { levels = ["xhigh"], max_output_tokens = 32768 }
+  meta = { levels = ["xhigh"], max_output_tokens = 32768 }
 `
 
 // startable is a host that could start qwen, under a scripted lifecycle.
@@ -159,15 +159,15 @@ func TestAStartSpawnsTheEntryAndAStopEndsIt(t *testing.T) {
 		t.Errorf("the start left a picks store behind (%v), want nothing stored", err)
 	}
 
-	// The client table is the launch's: the entry's with the picked option's laid
+	// The meta table is the launch's: the entry's with the picked option's laid
 	// over it, whatever the file says afterwards.
-	client := map[string]any{"context_window": 131072.0, "levels": []any{"xhigh"}, "max_output_tokens": 32768.0}
-	if !reflect.DeepEqual(listed[0]["client"], client) {
-		t.Errorf("the started server's client is %v, want %v", listed[0]["client"], client)
+	meta := map[string]any{"context_window": 131072.0, "levels": []any{"xhigh"}, "max_output_tokens": 32768.0}
+	if !reflect.DeepEqual(listed[0]["meta"], meta) {
+		t.Errorf("the started server's meta is %v, want %v", listed[0]["meta"], meta)
 	}
 	h.write(h.config, "models/qwen.toml", strings.ReplaceAll(fmt.Sprintf(qwen, port), "131072", "4096"))
-	if _, document = h.ask(http.MethodGet, "/v1/status"); !reflect.DeepEqual(servers(t, document)[0]["client"], client) {
-		t.Errorf("once the entry is edited the server's client is %v, want the launch's %v", servers(t, document)[0]["client"], client)
+	if _, document = h.ask(http.MethodGet, "/v1/status"); !reflect.DeepEqual(servers(t, document)[0]["meta"], meta) {
+		t.Errorf("once the entry is edited the server's meta is %v, want the launch's %v", servers(t, document)[0]["meta"], meta)
 	}
 
 	if status, answered = h.post("/v1/start", `{"id": "qwen", "picks": {"effort": "xhigh"}}`); status != http.StatusConflict || answered["error"] != "already_running" {

@@ -121,7 +121,7 @@ type Entry struct {
 	Name       string         // display name; the id when the file sets none
 	Args       []string       // the entry's own args tokens, in file order
 	Program    string         // absolute path to the program that serves this entry; empty means the host's own for the backend, and never is for script
-	Client     map[string]any // what a client of this model needs to know, unread; nil when the file sets none
+	Meta       map[string]any // facts about the model this entry serves, for whoever uses it, unread; nil when the file sets none
 	EngineArgs []string       // resolved: engines/<backend>.toml's args, the level this entry's own args override
 	Choices    []Choice       // the axes this entry varies on, in file order; none for a flat entry
 	LogsKept   int            // resolved: config.toml logs_kept, else 3 — how many launch logs this entry keeps
@@ -144,7 +144,7 @@ type ChoiceOption struct {
 	Repo    string         // replaces the entry's repo when set
 	Args    []string       // merged over the entry's args when this option is picked
 	Program string         // replaces the entry's program, or the backend's own, when set
-	Client  map[string]any // laid over the entry's client table when this option is picked
+	Meta    map[string]any // laid over the entry's meta table when this option is picked
 }
 
 // Settings is config.toml: the defaults entries fall back to and the tool paths

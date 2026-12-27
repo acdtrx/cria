@@ -40,7 +40,7 @@ type hostDocument struct {
 type serverDocument struct {
 	statusdoc.Server
 	BackendVersion string           `json:"backend_version"`
-	Client         map[string]any   `json:"client"`
+	Meta           map[string]any   `json:"meta"`
 	Busy           string           `json:"busy"`
 	BusyDetail     string           `json:"busy_detail"`
 	Endpoint       endpointDocument `json:"endpoint"`
@@ -138,7 +138,7 @@ func serverOf(status serve.Status, busy serve.Generation, models serve.ServedMod
 	document := serverDocument{
 		Server:         statusdoc.ServerOf(status),
 		BackendVersion: status.BackendVersion,
-		Client:         orEmptyTable(status.Client),
+		Meta:           orEmptyTable(status.Meta),
 		Busy:           busyWord(busy.Busy),
 		BusyDetail:     busy.Detail,
 		Endpoint: endpointDocument{
@@ -230,7 +230,7 @@ func orEmpty(list []string) []string {
 	return list
 }
 
-// orEmptyTable is a client table a document may hold: an entry that declares
+// orEmptyTable is a meta table a document may hold: an entry that declares
 // none has an empty one.
 func orEmptyTable(table map[string]any) map[string]any {
 	if table == nil {

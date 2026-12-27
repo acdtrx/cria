@@ -50,11 +50,11 @@ learn the schema from this page.
   and clients address it by its entry id.
 - What a program using the model has to know and no server flag tells it — the
   context window it may fill, its output limit, whether it reasons — goes in the
-  entry's `client` table, and a picked option's `client` is laid over it. cria reads
+  entry's `meta` table, and a picked option's `meta` is laid over it. cria reads
   no key in it: which ones to write is up to the program that reads them, over
   `cria remote`. Each value is a string, a number, a boolean or a list of those.
   Keep it true to `args` when you change them. As in any TOML table, a key written
-  below a `[client]` header belongs to it, here with no error to say so, so write
+  below a `[meta]` header belongs to it, here with no error to say so, so write
   that header after the entry's other keys.
 - Take parameters from the model provider's own recommendation and note the source
   in a comment.

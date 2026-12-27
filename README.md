@@ -121,11 +121,11 @@ never downloads: a model that is not in the cache is refused, and so is a port t
 taken.
 
 What a program needs to know to use a model — its context window, its output limit,
-whether it reasons — goes in the entry's `client` table. cria reads none of it and
+whether it reasons — goes in the entry's `meta` table. cria reads none of it and
 hands it on, in the entries and in the status of the server it started:
 
 ```toml
-client = { context_window = 16384, reasoning = true }
+meta = { context_window = 16384, reasoning = true }
 ```
 
 To keep the listener running, have cria print the file for the host's own service

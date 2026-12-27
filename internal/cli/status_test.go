@@ -467,17 +467,17 @@ func TestStatusJSONHasNoRouterWithoutOne(t *testing.T) {
 	}
 }
 
-// The client table is for whoever asks `cria remote`: a record and an entry that
+// The meta table is for whoever asks `cria remote`: a record and an entry that
 // carry one change neither face of the status, nor the listing
-// (docs/specs/CONFIG.md, The client table).
-func TestAClientTableChangesNoReport(t *testing.T) {
-	client := map[string]any{"context_window": 131072}
+// (docs/specs/CONFIG.md, The meta table).
+func TestAMetaTableChangesNoReport(t *testing.T) {
+	meta := map[string]any{"context_window": 131072}
 	reported := func(carried map[string]any, run func(*app) int) string {
 		t.Helper()
 		status := runningStatus()
-		status.Client = carried
+		status.Meta = carried
 		tree := listedTree()
-		tree.Entries[0].Client = carried
+		tree.Entries[0].Meta = carried
 		app, out, errOut := newTestApp(tree, &fakeServers{snapshots: serve.StatusListing{Servers: []serve.Status{status}}})
 		if code := run(app); code != exitOK {
 			t.Fatalf("exit code %d, want %d (stderr: %s)", code, exitOK, errOut)
@@ -490,8 +490,8 @@ func TestAClientTableChangesNoReport(t *testing.T) {
 		"cria status":        func(a *app) int { return a.status(nil) },
 		"cria list":          func(a *app) int { return a.list(nil) },
 	} {
-		if with, without := reported(client, run), reported(nil, run); with != without {
-			t.Errorf("%s prints\n%s\nwith a client table, want what it prints without one:\n%s", name, with, without)
+		if with, without := reported(meta, run), reported(nil, run); with != without {
+			t.Errorf("%s prints\n%s\nwith a meta table, want what it prints without one:\n%s", name, with, without)
 		}
 	}
 }

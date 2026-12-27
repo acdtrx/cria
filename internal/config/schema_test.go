@@ -635,6 +635,34 @@ func TestEntryRulesReject(t *testing.T) {
 	}
 }
 
+// An unknown key is refused with the keys allowed where it was written, and those
+// are the ones docs/specs/CONFIG.md lists for an entry and for an option.
+func TestAnUnknownKeyIsRefusedWithTheKeysAllowedThere(t *testing.T) {
+	for name, test := range map[string]struct{ entry, key, allowed string }{
+		"on the entry": {
+			entry:   entryWith("ctx = 16384\n"),
+			key:     "ctx",
+			allowed: "backend, repo, quant, port, host, name, args, program, meta, choice",
+		},
+		"on an option": {
+			entry:   entryWith("[[choice]]\nname = \"quant\"\n  [[choice.option]]\n  name = \"q4\"\n  ctx = 16384\n"),
+			key:     "choice.option.ctx",
+			allowed: "name, quant, repo, args, program, meta",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := loadOne(t, "", test.entry)
+			var refused *KeyError
+			if !errors.As(err, &refused) || refused.Key != test.key {
+				t.Fatalf("it was answered with %v, want %s refused", err, test.key)
+			}
+			if want := "unknown key; the keys allowed here are " + test.allowed; refused.Reason != want {
+				t.Errorf("the refusal says %q, want %q", refused.Reason, want)
+			}
+		})
+	}
+}
+
 // A collision is about two places at once, so the refusal names both: the flag
 // and each option that sets it, which is what the author has to go and edit.
 // The comparison is by flag token, so the two spellings of one flag are the

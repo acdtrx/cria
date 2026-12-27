@@ -204,7 +204,7 @@ HOW THE TREE IS READ
 
   - Unknown keys and wrong types are errors, never silent defaults: a typo fails
     loudly instead of behaving like something you did not write. The one place
-    an unknown key is accepted is a client table, whose keys are its reader's.
+    an unknown key is accepted is a meta table, whose keys are its reader's.
   - An entry file cria refuses disables only itself; the report names the file and
     the offending key. config.toml and the engine files are read by every entry
     they govern, so a broken one is reported and nothing loads until it is fixed.
@@ -329,7 +329,7 @@ const exampleEntryPreamble = "A complete models/<id>.toml for the %q backend: ev
 
 // writeExampleCommented writes a key commented out, because its example value would
 // be wrong in the entry it is copied into. A program that is not on this host would
-// keep the entry from starting. A client table would state another model's facts,
+// keep the entry from starting. A meta table would state another model's facts,
 // and cria, which reads none of them, could not warn about it.
 func writeExampleCommented(file *strings.Builder, k key, backend Backend) {
 	file.WriteString("\n")

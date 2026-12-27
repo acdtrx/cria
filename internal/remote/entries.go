@@ -27,7 +27,7 @@ type entryDocument struct {
 	Port    int              `json:"port"`
 	Args    []string         `json:"args"`
 	Program string           `json:"program"`
-	Client  map[string]any   `json:"client"`
+	Meta    map[string]any   `json:"meta"`
 	Choices []choiceDocument `json:"choices"`
 	Models  []modelDocument  `json:"models"`
 }
@@ -45,7 +45,7 @@ type optionDocument struct {
 	Quant   string         `json:"quant"`
 	Args    []string       `json:"args"`
 	Program string         `json:"program"`
-	Client  map[string]any `json:"client"`
+	Meta    map[string]any `json:"meta"`
 }
 
 type modelDocument struct {
@@ -125,7 +125,7 @@ func entryOf(entry config.Entry, stored config.Selection, cache *hubcache.Cache)
 		Port:    entry.Port,
 		Args:    orEmpty(entry.Args),
 		Program: entry.Program,
-		Client:  orEmptyTable(entry.Client),
+		Meta:    orEmptyTable(entry.Meta),
 		Choices: make([]choiceDocument, 0, len(entry.Choices)),
 		Models:  models,
 	}
@@ -139,7 +139,7 @@ func entryOf(entry config.Entry, stored config.Selection, cache *hubcache.Cache)
 		}
 		for _, option := range choice.Options {
 			described.Options = append(described.Options, optionDocument{
-				Name: option.Name, Repo: option.Repo, Quant: option.Quant, Args: orEmpty(option.Args), Program: option.Program, Client: orEmptyTable(option.Client),
+				Name: option.Name, Repo: option.Repo, Quant: option.Quant, Args: orEmpty(option.Args), Program: option.Program, Meta: orEmptyTable(option.Meta),
 			})
 		}
 		document.Choices = append(document.Choices, described)

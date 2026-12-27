@@ -13,7 +13,7 @@ import (
 )
 
 // The whole document of a tree with an entry that has choices, a flat one and a
-// broken one, key for key (docs/specs/REMOTE.md, GET /v1/entries). Each client
+// broken one, key for key (docs/specs/REMOTE.md, GET /v1/entries). Each meta
 // table is as the file wrote it: the stored pick's is not laid over the entry's.
 // So is the program, whether or not this host has it.
 func TestEntriesIsTheDocumentTheContractSpells(t *testing.T) {
@@ -29,7 +29,7 @@ host = "127.0.0.1"
 args = ["--jinja", "-c", "4096"]
 program = "/src/llama.cpp-pr/build/bin/llama-server"
 
-[client]
+[meta]
 context_window = 4096
 reasoning = true
 flag = "--effort"
@@ -43,7 +43,7 @@ name = "effort"
   [[choice.option]]
   name = "xhigh"
   args = ["--effort", "xhigh"]
-  client = { context_window = 2048, levels = ["xhigh"] }
+  meta = { context_window = 2048, levels = ["xhigh"] }
 
 [[choice]]
 name = "quant"
@@ -77,23 +77,23 @@ name = "quant"
 	want := asJSON(t, `{"entries": [
 		{
 			"id": "plain", "name": "plain", "backend": "splash", "repo": "org/Plain-MLX", "quant": "",
-			"host": "0.0.0.0", "port": 8090, "args": [], "program": "", "client": {}, "choices": [],
+			"host": "0.0.0.0", "port": 8090, "args": [], "program": "", "meta": {}, "choices": [],
 			"models": [{"repo": "org/Plain-MLX", "quant": "", "cached": false, "bytes": 0}]
 		},
 		{
 			"id": "qwen", "name": "Qwen4 35B", "backend": "llama", "repo": "org/Qwen4-35B-GGUF", "quant": "Q8_0",
 			"host": "127.0.0.1", "port": 8080, "args": ["--jinja", "-c", "4096"],
 			"program": "/src/llama.cpp-pr/build/bin/llama-server",
-			"client": {"context_window": 4096, "reasoning": true, "flag": "--effort", "levels": ["high", "xhigh"]},
+			"meta": {"context_window": 4096, "reasoning": true, "flag": "--effort", "levels": ["high", "xhigh"]},
 			"choices": [
 				{"name": "effort", "default": "high", "pick": "xhigh", "options": [
-					{"name": "high", "repo": "", "quant": "", "args": ["--effort", "high"], "program": "", "client": {}},
-					{"name": "xhigh", "repo": "", "quant": "", "args": ["--effort", "xhigh"], "program": "", "client": {"context_window": 2048, "levels": ["xhigh"]}}
+					{"name": "high", "repo": "", "quant": "", "args": ["--effort", "high"], "program": "", "meta": {}},
+					{"name": "xhigh", "repo": "", "quant": "", "args": ["--effort", "xhigh"], "program": "", "meta": {"context_window": 2048, "levels": ["xhigh"]}}
 				]},
 				{"name": "quant", "default": "as-is", "pick": "as-is", "options": [
-					{"name": "as-is", "repo": "", "quant": "", "args": [], "program": "", "client": {}},
-					{"name": "small", "repo": "", "quant": "Q4_K_M", "args": [], "program": "/src/fork/llama-server", "client": {}},
-					{"name": "same", "repo": "", "quant": "Q8_0", "args": [], "program": "", "client": {}}
+					{"name": "as-is", "repo": "", "quant": "", "args": [], "program": "", "meta": {}},
+					{"name": "small", "repo": "", "quant": "Q4_K_M", "args": [], "program": "/src/fork/llama-server", "meta": {}},
+					{"name": "same", "repo": "", "quant": "Q8_0", "args": [], "program": "", "meta": {}}
 				]}
 			],
 			"models": [

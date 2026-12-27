@@ -226,7 +226,7 @@ func resolveEntry(id, path string, table map[string]any, settings Settings, engi
 		Name:    optString(table, "name"),
 		Args:    optStrings(table, "args"),
 		Program: optString(table, "program"),
-		Client:  optTable(table, "client"),
+		Meta:    optTable(table, "meta"),
 	}
 
 	if err := refuseOtherBackendKeys(entrySchema, table, "", entry.Backend); err != nil {
@@ -345,7 +345,7 @@ func resolveChoices(table map[string]any, backend Backend) ([]Choice, error) {
 				Repo:    optString(optionTable, "repo"),
 				Args:    optStrings(optionTable, "args"),
 				Program: optString(optionTable, "program"),
-				Client:  optTable(optionTable, "client"),
+				Meta:    optTable(optionTable, "meta"),
 			}
 			if optionNames[option.Name] {
 				return nil, &KeyError{
@@ -378,7 +378,7 @@ func resolveChoices(table map[string]any, backend Backend) ([]Choice, error) {
 	if err := refuseCollisions(choices, "args", func(option ChoiceOption) []string { return flagTokens(option.Args) }); err != nil {
 		return nil, err
 	}
-	if err := refuseCollisions(choices, "client", quotedClientKeys); err != nil {
+	if err := refuseCollisions(choices, "meta", quotedMetaKeys); err != nil {
 		return nil, err
 	}
 	// Two different paths collide as much as one path twice: a launch runs one
@@ -401,7 +401,7 @@ func replacedTwice(first, second string) string {
 }
 
 // refuseCollisions refuses a name two options of different axes both set under one
-// key: a flag in their args, a key of their client tables, or the program. Options
+// key: a flag in their args, a key of their meta tables, or the program. Options
 // of the same choice are alternatives — they never compose together, so they share
 // names freely; options of two different choices are both picked at once, and a
 // name in both of them has no value to take (docs/specs/CONFIG.md).

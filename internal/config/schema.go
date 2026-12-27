@@ -272,9 +272,9 @@ var entrySchema = schema{
 		check:     checkAbsPath,
 	},
 	{
-		name:  "client",
+		name:  "meta",
 		kind:  kindUnreadTable,
-		rules: "what a program using this model has to know and no server flag tells it: the context window it may fill, the most tokens it may ask for, whether the model reasons. cria reads no key in it, so any key is accepted; a value is a string, an integer, a float, a boolean or a list of those. It hands the table to whoever asks `cria remote`, and what a key means is that reader's to say. A fact args state too is written twice: when you change args, keep it true. As in any TOML table, a key written below a [client] header belongs to it, here with no error to say so, so write that header after the entry's other keys",
+		rules: "what a program using this model has to know and no server flag tells it: the context window it may fill, the most tokens it may ask for, whether the model reasons. cria reads no key in it, so any key is accepted; a value is a string, an integer, a float, a boolean or a list of those. It hands the table to whoever asks `cria remote`, and what a key means is that reader's to say. A fact args state too is written twice: when you change args, keep it true. As in any TOML table, a key written below a [meta] header belongs to it, here with no error to say so, so write that header after the entry's other keys",
 		examples: map[Backend]string{
 			BackendLlama:  `{ context_window = 16384, max_output_tokens = 8192, reasoning = true }`,
 			BackendMLX:    `{ context_window = 40960, max_output_tokens = 32768, reasoning = true }`,
@@ -283,7 +283,7 @@ var entrySchema = schema{
 			BackendScript: `{ context_window = 65536, max_output_tokens = 32768, reasoning = true }`,
 		},
 		uncomment: "Uncomment the line below and put this model's own facts in it.",
-		check:     checkClient,
+		check:     checkMeta,
 	},
 	{
 		name:  "choice",
@@ -299,7 +299,7 @@ const uncommentProgram = "Uncomment the line below and name the program there."
 
 // choiceSchema is one [[choice]]: a named axis and the options to pick between.
 // Rules that span options — names unique within the axis, a typed key, a flag, a
-// client key or a program two parts of a launch would fight over — live in
+// meta key or a program two parts of a launch would fight over — live in
 // resolveChoices, the only place that sees a whole entry's axes at once.
 var choiceSchema = schema{
 	{
@@ -382,9 +382,9 @@ var choiceOptionSchema = schema{
 		check:     checkAbsPath,
 	},
 	{
-		name:  "client",
+		name:  "meta",
 		kind:  kindUnreadTable,
-		rules: "laid over the entry's client table when this option is picked: a key set here replaces the entry's value for it, whole; another choice's options may not set the same key, since both are picked at once",
+		rules: "laid over the entry's meta table when this option is picked: a key set here replaces the entry's value for it, whole; another choice's options may not set the same key, since both are picked at once",
 		// The fact the option's own args example changes: a context size, but for
 		// mlx_lm.server, which has no flag for one.
 		examples: map[Backend]string{
@@ -394,7 +394,7 @@ var choiceOptionSchema = schema{
 			BackendSplash: `{ context_window = 262144 }`,
 			BackendScript: `{ context_window = 131072 }`,
 		},
-		check: checkClient,
+		check: checkMeta,
 	},
 }
 
