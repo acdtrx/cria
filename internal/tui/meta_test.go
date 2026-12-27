@@ -106,6 +106,18 @@ func TestTheContextWindowIsShownInThousands(t *testing.T) {
 	}
 }
 
+// A number below 1 is no window and no slot count, whoever wrote it into the record:
+// the box is drawn as for a table that sets neither.
+func TestABoxShowsNoWindowOrSlotsBelowOne(t *testing.T) {
+	want := box(serve.StatusListing{Servers: []serve.Status{serving("qwen", nil)}}, nil, defaultPrefs())
+	for _, number := range []string{"0", "-5"} {
+		table := map[string]any{"context_window": json.Number(number), "slots": json.Number(number)}
+		if lines := box(serve.StatusListing{Servers: []serve.Status{serving("qwen", table)}}, nil, defaultPrefs()); !reflect.DeepEqual(lines, want) {
+			t.Errorf("with both at %s the box is\n%q\nwant\n%q", number, lines, want)
+		}
+	}
+}
+
 // describedFrame is the choices fixture with a meta table on its entry, and options
 // of the first axis that replace some of its keys.
 func describedFrame(t *testing.T) model {
@@ -167,6 +179,22 @@ func TestTheDetailPaneHasNoLineForAKeyTheTableDoesNotSet(t *testing.T) {
 		if block, _ := metaBlock(t, frame); block != want {
 			t.Errorf("under %v the pane reads\n%s\nwant\n%s", table, block, want)
 		}
+	}
+}
+
+// A value too long for the pane goes on under the value column, whole.
+func TestALongMetaValueWrapsInANarrowPane(t *testing.T) {
+	frame := describedFrame(t)
+	frame.tree.Entries[2].Meta = map[string]any{
+		"reasoning_levels": []any{"minimal", "low", "medium", "high", "maximum"}, "vision": true,
+	}
+	const width = 40
+	drawn := plain(strings.Join(frame.detailLines(width, 60), "\n"))
+	want := "\nmeta     reasoning_levels minimal, low,\n" +
+		"         medium, high, maximum\n" +
+		"         vision true\n"
+	if !strings.Contains(drawn, want) {
+		t.Errorf("a pane %d cells wide reads\n%s\nwant in it\n%s", width, drawn, want)
 	}
 }
 

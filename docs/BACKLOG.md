@@ -292,6 +292,12 @@ Group entries under headings as themes emerge.
   idea not fully framed by the user's own account.) Revisit trigger: a profile
   actually gets exchanged between people or machines and re-creating it via
   agent/docs feels like friction.
+- **An empty string in `reasoning_levels` is drawn as a blank.**
+  `reasoning_levels = [""]` loads, reaches `cria remote`, and draws in the detail
+  pane as the key with nothing after it: the check behind the key asks for a list of
+  strings and does not look at them, and `docs/specs/CONFIG.md` says "list of
+  strings" without ruling an empty one out. Revisit trigger: an entry that writes
+  one, or the next change to the checks of the defined meta keys.
 
 ## Cache view
 

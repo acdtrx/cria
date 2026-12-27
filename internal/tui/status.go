@@ -209,11 +209,13 @@ func statusRow(status serve.Status, verb string, paint rowPaint) serverRow {
 }
 
 // contextWindow is the most tokens one conversation may hold, in thousands rounded
-// down: the row is read at a glance, and the detail pane has the number in full.
+// down: the row is read at a glance, and the detail pane has the number in full. A
+// record edited by hand can hold a number below 1, which says nothing: the cell stays
+// empty, as for a table that sets none.
 func contextWindow(record serve.Record) string {
-	tokens, set := record.MetaInteger(config.MetaContextWindow)
+	tokens, _ := record.MetaInteger(config.MetaContextWindow)
 	switch {
-	case !set:
+	case tokens < 1:
 		return ""
 	case tokens < 1000:
 		return fmt.Sprintf("%d ctx", tokens)
@@ -221,11 +223,12 @@ func contextWindow(record serve.Record) string {
 	return fmt.Sprintf("%dk ctx", tokens/1000)
 }
 
-// slots is how many conversations the server answers at once.
+// slots is how many conversations the server answers at once, and empty below 1 as
+// contextWindow is.
 func slots(record serve.Record) string {
-	count, set := record.MetaInteger(config.MetaSlots)
+	count, _ := record.MetaInteger(config.MetaSlots)
 	switch {
-	case !set:
+	case count < 1:
 		return ""
 	case count == 1:
 		return "1 slot"

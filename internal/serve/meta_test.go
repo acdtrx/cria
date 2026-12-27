@@ -57,7 +57,7 @@ func TestARecordsMetaIntegerIsReadAsTheEntryWroteIt(t *testing.T) {
 	host := &fakeHost{}
 	manager := newManager(t, host)
 	entry := metaEntry()
-	entry.Meta["slots"] = "two"
+	entry.Meta["slots"], entry.Meta["temperature"] = "two", 1.5
 	started, _ := startPicked(t, manager, host, entry, config.Selection{"quant": "q4", "context": "long"}, 4242)
 	read, _, err := manager.loadRecord(entry.ID)
 	if err != nil {
@@ -68,7 +68,7 @@ func TestARecordsMetaIntegerIsReadAsTheEntryWroteIt(t *testing.T) {
 		if tokens, set := record.MetaInteger(config.MetaContextWindow); !set || tokens != 9007199254740993 {
 			t.Errorf("%s: the context window is %d (%v)", name, tokens, set)
 		}
-		for _, key := range []string{config.MetaSlots, "nothing"} {
+		for _, key := range []string{config.MetaSlots, "temperature", "nothing"} {
 			if number, set := record.MetaInteger(key); set {
 				t.Errorf("%s: %s reads as the integer %d", name, key, number)
 			}

@@ -517,21 +517,19 @@ func laidOut(pieces []string, width int) []string {
 // the pick's own ink. A key cria does not define is its reader's and is not shown
 // (docs/specs/TUI.md).
 //
-// A selection that does not resolve leaves the entry's own table, as it leaves its
-// repo and quant (entryDetail).
+// The error is dropped because the pane's selection always resolves: it is the
+// entry's defaults under those stored picks the entry still holds (picks.Merge).
 func metaRows(entry config.Entry, selection config.Selection, inner int) []string {
-	table, picked := entry.Meta, map[string]any{}
-	if launch, err := config.Resolve(entry, selection); err == nil {
-		table = launch.Meta
-		for _, option := range pickedOptions(entry, selection) {
-			maps.Copy(picked, option.Meta)
-		}
+	launch, _ := config.Resolve(entry, selection)
+	picked := map[string]any{}
+	for _, option := range pickedOptions(entry, selection) {
+		maps.Copy(picked, option.Meta)
 	}
 
 	room := max(inner-detailLabelWidth, 1)
 	var values []string
 	for _, key := range config.MetaKeys() {
-		value, set := table[key]
+		value, set := launch.Meta[key]
 		if !set {
 			continue
 		}
