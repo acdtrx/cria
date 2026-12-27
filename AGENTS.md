@@ -36,8 +36,8 @@ long prose. Use plain English, not niche or trendy terminology.
   `docs/specs/REMOTE.md`); daemonless — managed servers are detached processes that
   outlive the TUI and need no cria process to run; the Hugging Face cache is the single
   source of truth for models; the config tree (`~/.config/cria/`) is the interface —
-  cria reads and drives it, and writes there only the root, `models/` and `AGENTS.md`
-  when missing, and the create-only entry files `cria new` scaffolds; server logs are
+  cria reads and drives it, and writes there only the root and `models/` when
+  missing, and the create-only entry files `cria new` scaffolds; server logs are
   never parsed for data.
 
 ## Small work

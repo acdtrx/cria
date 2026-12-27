@@ -650,8 +650,7 @@ nobody holds means nothing to displace and nothing to restore — start, prove, 
   does not name the flag**: the agent reading that line is the one whose request
   would be cut off, and a bypass printed on the line it reads is a bypass it will
   take. The flag is documented in `cria --help`, where the person deciding reads,
-  and not in `cria docs` or `AGENTS.md` — the agent-facing surfaces stay
-  bypass-free.
+  and not in `cria docs` — the agent-facing surface stays bypass-free.
 - **Restore is unconditional.** Whatever the target's verdict — it never started,
   never went green, never answered, or the operator pressed Ctrl-C — the displaced
   server goes back before validate says anything about the entry it was asked

@@ -10,7 +10,6 @@ construction.
 
 ```
 ~/.config/cria/
-├── AGENTS.md          # scaffolded on first run when missing; points agents at `cria docs`
 ├── config.toml        # tree-wide settings (file itself optional)
 ├── engines/
 │   └── <engine>.toml  # what this machine serves every model of one engine with (optional);
@@ -20,7 +19,7 @@ construction.
 ```
 
 - cria's writes into the tree are create-only and never touch an existing file:
-  the root, `models/` and `AGENTS.md` on first run when missing, and the entry
+  the root and `models/` on first run when missing, and the entry
   file `cria new <id>` scaffolds (settled 2026-08-18, reinstated from the
   backlog) — whose content is the schema-rendered example `cria docs` prints,
   from the same definitions the parser uses, so the scaffold cannot drift from
@@ -349,8 +348,8 @@ meta = { context_window = 262144 }
   table header, not one of cria's, and an entry with `[[choice]]` already lives
   with it. It is noted here because this is the one table where the mistake is
   silent: a `port` written under a `[[choice.option]]` is refused as an unknown
-  key, while under `[meta]` every key is accepted. `cria docs` and the config
-  root's `AGENTS.md` say so in a sentence.
+  key, while under `[meta]` every key is accepted. `cria docs` says so in a
+  sentence.
 - The example and the scaffold show the table commented out: an example value
   left standing would tell a coordinator something untrue about a model.
 - **The cost is stating a fact twice.** A context size written in `args` and in
@@ -421,7 +420,7 @@ there rather than repeated in fifteen profiles.
   `cria router include` / `exclude`, and the same entry can be held by the router
   under a different combination than the one a bare `cria start` composes
   (`docs/specs/SERVE.md`, The models under the router). An agent looking for a
-  config key here will not find one, and `~/.config/cria/AGENTS.md` says so.
+  config key here will not find one, and `cria docs` says so.
 - **A router section carries the entry's args and the picked options', never the
   engine's** (settled 2026-08-31). The three-level merge below is the entry's own
   engine file, then the entry, then the picks; the router composes each model's
