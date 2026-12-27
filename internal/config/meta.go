@@ -8,10 +8,10 @@ import (
 )
 
 // The meta table: facts about the model an entry serves, for whoever uses it
-// (docs/specs/CONFIG.md, The meta table). It is flat, so that
-// JSON can always spell it: it leaves cria in a state record, written once the server
-// is up, and in what `cria remote` answers about the whole host, and neither is a
-// place to find out that it cannot be.
+// (docs/specs/CONFIG.md, The meta table). It is flat, so that JSON can always spell
+// it: it leaves cria in a state record, written once the server is up, and in what
+// `cria remote` answers about the whole host, and neither is a place to find out
+// that it cannot be.
 
 // metaKeys are the keys of the table cria defines: the type and the meaning a
 // reader outside cria may rely on where the key is there. Each is checked alone,
@@ -43,7 +43,7 @@ var metaKeys = schema{
 	{
 		name:  "reasoning_levels",
 		kind:  kindStringList,
-		rules: "the efforts a request may name, spelled as the server takes them; without this key a request cannot choose one",
+		rules: "the efforts a request may name, spelled as the server takes them; when absent or empty, a request cannot choose one",
 	},
 	{
 		name:  "vision",

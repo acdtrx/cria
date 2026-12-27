@@ -15,8 +15,8 @@ const metaEntry = "backend = \"llama\"\nrepo = \"org/name\"\nport = 8080\n"
 // metaOption opens an option for a meta key to be written in.
 const metaOption = "[[choice]]\nname = \"ctx\"\n  [[choice.option]]\n  name = \"long\"\n  "
 
-// Under a key cria does not define every plain value loads as the file wrote it, on the entry and on
-// an option alike (docs/specs/CONFIG.md, The meta table).
+// Under a key cria does not define every plain value loads as the file wrote it, on
+// the entry and on an option alike (docs/specs/CONFIG.md, The meta table).
 func TestAMetaTableHoldsPlainValuesUnderAnyKey(t *testing.T) {
 	for spelled, want := range map[string]map[string]any{
 		`{ context_window = 131072 }`:           {"context_window": int64(131072)},
@@ -324,6 +324,19 @@ name = "effort"
 	}
 }
 
+// An empty list is a value like any other: it is how a pick says that its launch
+// takes no level.
+func TestAnEmptyListOfLevelsReplacesTheEntrys(t *testing.T) {
+	entry, err := loadOne(t, "", metaEntry+"meta = { reasoning_levels = [\"low\", \"high\"] }\n"+metaOption+"meta = { reasoning_levels = [] }\n")
+	if err != nil {
+		t.Fatalf("the entry was refused: %v", err)
+	}
+	launch, err := Resolve(entry, Selection{"ctx": "long"})
+	if want := map[string]any{"reasoning_levels": []any{}}; err != nil || !reflect.DeepEqual(launch.Meta, want) {
+		t.Errorf("the launch's table is %#v (%v), want %#v", launch.Meta, err, want)
+	}
+}
+
 // A key below the [meta] header is the table's, and cria, which accepts any key
 // there, cannot say so: both pages an author reads have to.
 func TestTheDocsSayWhoseAKeyBelowTheMetaHeaderIs(t *testing.T) {
@@ -407,6 +420,11 @@ func TestTheMetaKeysTableGivesEachKeyItsType(t *testing.T) {
 			return len(cells) > 3 && cells[0] == key && cells[1] == kind
 		}) {
 			t.Errorf("the table has no row giving %s as %s:\n%s", key, kind, strings.Join(rows, "\n"))
+		}
+	}
+	for _, k := range metaKeys {
+		if k.kind == kindInteger && k.accepts(int64(0)) != nil && !strings.HasPrefix(k.rules, "above 0;") {
+			t.Errorf("%s refuses 0 and its row does not say so: %s", k.name, k.rules)
 		}
 	}
 }
