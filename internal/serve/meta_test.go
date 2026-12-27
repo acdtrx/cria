@@ -51,6 +51,31 @@ func TestAStartRecordsTheMetaTableOfItsPicks(t *testing.T) {
 	}
 }
 
+// A number is read the same off the record a start returns and off the file, and what
+// is not an integer is not one.
+func TestARecordsMetaIntegerIsReadAsTheEntryWroteIt(t *testing.T) {
+	host := &fakeHost{}
+	manager := newManager(t, host)
+	entry := metaEntry()
+	entry.Meta["slots"] = "two"
+	started, _ := startPicked(t, manager, host, entry, config.Selection{"quant": "q4", "context": "long"}, 4242)
+	read, _, err := manager.loadRecord(entry.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, record := range map[string]Record{"started": started, "read back": read} {
+		if tokens, set := record.MetaInteger(config.MetaContextWindow); !set || tokens != 9007199254740993 {
+			t.Errorf("%s: the context window is %d (%v)", name, tokens, set)
+		}
+		for _, key := range []string{config.MetaSlots, "nothing"} {
+			if number, set := record.MetaInteger(key); set {
+				t.Errorf("%s: %s reads as the integer %d", name, key, number)
+			}
+		}
+	}
+}
+
 // A start of an entry that declares none writes no key, and a record without one
 // — an older cria's too — reads as an empty table and is not refused.
 func TestARecordWithoutAMetaTableReadsAsEmpty(t *testing.T) {

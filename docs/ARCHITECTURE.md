@@ -267,9 +267,10 @@ and coding agents; `config.Load` reads it into resolved entries (port and host
 already folded in from `config.toml`) and reports the files it refused. `serve`
 composes one command line per entry and spawns it; the TUI re-reads the tree every
 tick, because an agent writing a new entry while cria is open is the expected flow.
-An entry's `meta` table rides along: the load checks the type of the keys cria
-defines and nothing else reads them, the table is resolved with the picks, written
-into the server's record at the launch, and handed on by `cria remote` alone
+An entry's `meta` table rides along, resolved with the picks and written into the
+server's record at the launch. The load checks the type of the keys cria defines, the
+TUI shows them (the detail pane from the tree, the status box from the record), and
+`cria remote` hands the whole table on. No launch depends on it
 (`docs/specs/CONFIG.md`, The meta table).
 Nothing writes back — `cria docs` prints the schema from the same definitions the
 parser uses, so the documentation an agent writes against cannot drift from the

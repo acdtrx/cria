@@ -130,8 +130,8 @@ meta = { context_window = 16384, reasoning = true }
 
 `context_window`, `max_output_tokens`, `slots`, `reasoning`, `reasoning_levels` and
 `vision` each have a type and a meaning a reader can rely on, which `cria docs` gives;
-cria checks the type and reads no more of them. Any other key is accepted and handed on
-as it is.
+cria checks the type, and the TUI shows them. Any other key is accepted and handed on as
+it is.
 
 To keep the listener running, have cria print the file for the host's own service
 manager. The file is on stdout, and the steps to install, check and remove it are on

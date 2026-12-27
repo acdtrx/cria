@@ -13,12 +13,18 @@ import (
 // `cria remote` answers about the whole host, and neither is a place to find out
 // that it cannot be.
 
+// The defined keys the status box reads from a record's table by name.
+const (
+	MetaContextWindow = "context_window"
+	MetaSlots         = "slots"
+)
+
 // metaKeys are the keys of the table cria defines: the type and the meaning a
 // reader outside cria may rely on where the key is there. Each is checked alone,
 // against neither another of them nor args.
 var metaKeys = schema{
 	{
-		name:  "context_window",
+		name:  MetaContextWindow,
 		kind:  kindInteger,
 		rules: "above 0; the most tokens one conversation may hold, prompt and answer together: its share of the context the server splits over its slots, not the whole of it",
 		check: checkAboveZero,
@@ -30,7 +36,7 @@ var metaKeys = schema{
 		check: checkAboveZero,
 	},
 	{
-		name:  "slots",
+		name:  MetaSlots,
 		kind:  kindInteger,
 		rules: "above 0; how many conversations the server answers at once",
 		check: checkAboveZero,
@@ -50,6 +56,15 @@ var metaKeys = schema{
 		kind:  kindBoolean,
 		rules: "the model takes images",
 	},
+}
+
+// MetaKeys names the keys cria defines, in the order it shows them.
+func MetaKeys() []string {
+	names := make([]string, len(metaKeys))
+	for i, k := range metaKeys {
+		names[i] = k.name
+	}
+	return names
 }
 
 func checkAboveZero(value any) error {

@@ -59,11 +59,26 @@ type Record struct {
 	// the program printed nothing usable, and in a record an older cria wrote.
 	BackendVersion string `json:"backend_version,omitempty"`
 
-	// Meta is the entry's meta table as this launch resolved it, carried and
-	// never read (docs/specs/CONFIG.md, The meta table). It is absent when the
+	// Meta is the entry's meta table as this launch resolved it: what the entry
+	// declares, never what the server reports (docs/specs/CONFIG.md, The meta table).
+	// MetaInteger reads one of its numbers. It is absent when the
 	// entry declared none, in the router's record, which serves no one entry, and
 	// in a record an older cria wrote.
 	Meta map[string]any `json:"meta,omitempty"`
+}
+
+// MetaInteger is the integer the record's meta table holds under a key, and whether
+// it holds one. A record read back spells its numbers as JSON does; the one a start
+// returns has them as the config tree read them.
+func (r Record) MetaInteger(key string) (int64, bool) {
+	switch value := r.Meta[key].(type) {
+	case int64:
+		return value, true
+	case json.Number:
+		number, err := value.Int64()
+		return number, err == nil
+	}
+	return 0, false
 }
 
 // picksOf is the selection as a record holds it: a copy, so nothing a caller does

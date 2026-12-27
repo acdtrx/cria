@@ -9,6 +9,7 @@ import (
 	"charm.land/bubbles/v2/progress"
 	"charm.land/lipgloss/v2"
 
+	"cria/internal/config"
 	"cria/internal/format"
 	"cria/internal/serve"
 )
@@ -140,6 +141,9 @@ type cell struct {
 // its cell is empty and the column collapses out of a box where no server has
 // picks (line).
 //
+// What the launch was declared to take follows it: the context window and the slots,
+// from the record's meta table, each empty where the table does not set it.
+//
 // statusRow is a server's place in the box. The phase word carries the colour,
 // so every other fact is spelled in the same weight whatever the phase — a
 // probe that says "connection refused" is normal during a start and alarming
@@ -180,6 +184,8 @@ func statusRow(status serve.Status, verb string, paint rowPaint) serverRow {
 		{string(status.Backend), paint.quiet()},
 		{format.HubReference(status.Repo, status.Quant), paint.fact()},
 		{format.Picks(status.Selection), paint.fact()},
+		{contextWindow(status.Record), paint.fact()},
+		{slots(status.Record), paint.fact()},
 		{fmt.Sprintf("pid %d", status.PID), paint.quiet()},
 		{fmt.Sprintf(":%d", status.Port), paint.quiet()},
 		{"up " + status.Uptime.Round(time.Second).String(), paint.quiet()},
@@ -200,6 +206,31 @@ func statusRow(status serve.Status, verb string, paint rowPaint) serverRow {
 		row.tail = paint.quiet().Render(status.Health.Detail)
 	}
 	return row
+}
+
+// contextWindow is the most tokens one conversation may hold, in thousands rounded
+// down: the row is read at a glance, and the detail pane has the number in full.
+func contextWindow(record serve.Record) string {
+	tokens, set := record.MetaInteger(config.MetaContextWindow)
+	switch {
+	case !set:
+		return ""
+	case tokens < 1000:
+		return fmt.Sprintf("%d ctx", tokens)
+	}
+	return fmt.Sprintf("%dk ctx", tokens/1000)
+}
+
+// slots is how many conversations the server answers at once.
+func slots(record serve.Record) string {
+	count, set := record.MetaInteger(config.MetaSlots)
+	switch {
+	case !set:
+		return ""
+	case count == 1:
+		return "1 slot"
+	}
+	return fmt.Sprintf("%d slots", count)
 }
 
 // pendingRow is an entry cria is acting on that has no record to draw: the
@@ -230,10 +261,10 @@ func columnWidths(rows []serverRow) []int {
 
 // line draws one row on the grid: each cell padded to its column, the tail as
 // it is. A column no row has anything for collapses rather than leaving a gap —
-// the cost `ps` did not answer for, the picks a box of flat servers has none of
-// — and one another row does fill is padded here, so the grid holds. The row's
-// own paint carries the separators and the padding, so a row on the band reads
-// as one lit line rather than as lit words.
+// the cost `ps` did not answer for, the picks a box of flat servers has none of,
+// the context window no table sets — and one another row does fill is padded
+// here, so the grid holds. The row's own paint carries the separators and the
+// padding, so a row on the band reads as one lit line rather than as lit words.
 func (r serverRow) line(widths []int) string {
 	var facts []string
 	for i, c := range r.cells {

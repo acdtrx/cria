@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -436,6 +437,7 @@ func (m model) entryDetail(entry config.Entry, inner int) (facts, command []stri
 	for _, group := range config.FlagGroups(pickedArgs(entry, selection)) {
 		argRow(group.String(), pickedFactStyle)
 	}
+	lines = append(lines, metaRows(entry, selection, inner)...)
 	add("cached", m.cachedWord(entry, selection), factStyle)
 	lines = append(lines, choiceRows(entry, selection, inner)...)
 
@@ -508,6 +510,61 @@ func laidOut(pieces []string, width int) []string {
 	return lines
 }
 
+// metaRows is what the entry declares about its model under the current picks: one
+// block laid out as the axes are, one line per key cria defines and the table sets,
+// key and value as the file spells them. The status box abbreviates; the pane's
+// numbers stand under the args they have to agree with. A value a pick sourced is on
+// the pick's own ink. A key cria does not define is its reader's and is not shown
+// (docs/specs/TUI.md).
+//
+// A selection that does not resolve leaves the entry's own table, as it leaves its
+// repo and quant (entryDetail).
+func metaRows(entry config.Entry, selection config.Selection, inner int) []string {
+	table, picked := entry.Meta, map[string]any{}
+	if launch, err := config.Resolve(entry, selection); err == nil {
+		table = launch.Meta
+		for _, option := range pickedOptions(entry, selection) {
+			maps.Copy(picked, option.Meta)
+		}
+	}
+
+	room := max(inner-detailLabelWidth, 1)
+	var values []string
+	for _, key := range config.MetaKeys() {
+		value, set := table[key]
+		if !set {
+			continue
+		}
+		style := factStyle
+		if _, sourced := picked[key]; sourced {
+			style = pickedFactStyle
+		}
+		pieces := []string{quietStyle.Render(key)}
+		for _, word := range strings.Fields(metaValue(value)) {
+			pieces = append(pieces, style.Render(word))
+		}
+		values = append(values, laidOut(pieces, room)...)
+	}
+	return detailBlock("meta", values)
+}
+
+// metaValue spells one value: a list as its elements, and `none` for an empty one,
+// which is a pick's way to say there are none.
+func metaValue(value any) string {
+	list, isList := value.([]any)
+	switch {
+	case !isList:
+		return fmt.Sprint(value)
+	case len(list) == 0:
+		return "none"
+	}
+	elements := make([]string, len(list))
+	for i, element := range list {
+		elements[i] = fmt.Sprint(element)
+	}
+	return strings.Join(elements, ", ")
+}
+
 // cachedWord is the dot spelled out, for the pane that has room for words. It
 // is asked about the same launch the dot is, so the two always agree.
 func (m model) cachedWord(entry config.Entry, selection config.Selection) string {
@@ -576,14 +633,23 @@ func (m model) composedCommand(entry config.Entry, selection config.Selection) (
 // the command line is where that refusal is spelled out (choiceRows).
 func pickedArgs(entry config.Entry, selection config.Selection) []string {
 	var args []string
+	for _, option := range pickedOptions(entry, selection) {
+		args = append(args, option.Args...)
+	}
+	return args
+}
+
+// pickedOptions is the option picked on each axis, choices in file order.
+func pickedOptions(entry config.Entry, selection config.Selection) []config.ChoiceOption {
+	var picked []config.ChoiceOption
 	for _, choice := range entry.Choices {
 		for _, option := range choice.Options {
 			if option.Name == selection[choice.Name] {
-				args = append(args, option.Args...)
+				picked = append(picked, option)
 			}
 		}
 	}
-	return args
+	return picked
 }
 
 // brokenDetail is an entry file cria refused: which file, which key, and the one
