@@ -136,10 +136,10 @@ Group entries under headings as themes emerge.
 - **A failed proof names no log.** When `cria validate` starts an entry that serves
   and then does not answer the completion, its last line is "<id> did not answer a
   completion: …" (`Manager.Prove`, `internal/serve/validate.go`) and names no log,
-  unlike the failures of the wait before it. The record is gone by then, so nothing
+  unlike most failures of the wait before it. The record is gone by then, so nothing
   else cria prints names the log either, though the file stays in
   `~/.local/state/cria/logs/`. Sketch: end the reason with the record's log path, as
-  the others do. Revisit trigger: a proof fails for a reason its one line does not
+  those do. Revisit trigger: a proof fails for a reason its one line does not
   explain, or the next change to validate.
 - **Router-aware `cria validate`.** `cria validate <id>` proves an entry serves
   under the **llama** engine: it displaces whatever holds the entry's own port,
