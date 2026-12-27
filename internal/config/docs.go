@@ -119,6 +119,10 @@ LAYOUT
   one launchable thing: another model is another entry, while one model run in
   variations declares them as [[choice]] axes inside its own file.
 
+  "cria new <id> [--<backend>]" writes a new entry file holding the example below for
+  that backend, llama when none is named, and opens it in $VISUAL or $EDITOR when one
+  is set. Writing the file yourself is the same thing.
+
 ENTRY KEYS — models/<id>.toml
 
 %s
@@ -133,10 +137,16 @@ ENGINE KEYS — engines/<engine>.toml
 %s
   An entry names the engine that serves it — "llama", "mlx", "vllm", "splash" or
   "script", one server per entry. The router is an engine no entry declares: one
-  llama-server per host, serving many models behind one port, so engines/router.toml
-  is the whole of its configuration. Its args are what every model it serves starts
-  from, and its own flags — how many models may be resident, and the rest — go in
-  router_args.
+  llama-server per host, serving many models behind one port, and engines/router.toml
+  configures it. Its args are what every model it serves starts from, and its own
+  flags — how many models may be resident, and the rest — go in router_args.
+
+  Which entries the router serves is in no file here: cria keeps it as its own state.
+  "cria router include <id> [choice=option ...]" adds a llama entry under the
+  combination you name, which may differ from the one a bare "cria start" uses;
+  "cria router exclude <id>" drops it, and "cria router models" lists what it holds.
+  Clients ask for it by its entry id. "cria router start", "stop" and "status" drive
+  the process.
 
 TREE KEYS — config.toml
 
@@ -146,6 +156,8 @@ ARGS ARE THE SERVER'S OWN FLAGS
   - An args list is the command line the server takes, token for token: what you
     would type after the program name, as TOML strings. Copy the flags out of the
     server's own --help — cria reads none of them and reformats nothing.
+  - Take a model's parameters from its provider's own recommendation, and note the
+    source in a comment.
   - Write one flag to a line when a value deserves a comment:
 
       args = [
@@ -236,6 +248,9 @@ VALIDATE WHAT YOU WROTE
   2  cria refused and touched nothing — unknown entry or pick, a missing tool or
      program, or a port held by something it must not stop
   3  the swap was left half done; the last line says what is serving now
+
+  Where the last line names a log, read it: it is the server's own output, and it
+  stays after the validation.
 
   The manual verbs are still there: cria start <id> [--wait] starts one and leaves it
   running, cria status --json reports pid, port, phase, health and log path, and
