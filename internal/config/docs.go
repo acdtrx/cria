@@ -100,13 +100,12 @@ func composedFlagsNote() string {
 const docsPage = `cria config — the tree at ~/.config/cria
 
 You write this tree; cria reads it and drives what it declares. cria never edits a
-file here: its only writes are creating the root, models/ and AGENTS.md when they
-are missing.
+file here: its only writes are creating the root and models/ when they are missing,
+and the new entry files "cria new" scaffolds.
 
 LAYOUT
 
   ~/.config/cria/
-  ├── AGENTS.md            created on first run when missing
   ├── config.toml          tree-wide settings; the file itself is optional
   ├── engines/
   │   └── <engine>.toml    what this machine serves every model of one engine

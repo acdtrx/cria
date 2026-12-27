@@ -338,18 +338,15 @@ func TestAnEmptyListOfLevelsReplacesTheEntrys(t *testing.T) {
 }
 
 // A key below the [meta] header is the table's, and cria, which accepts any key
-// there, cannot say so: both pages an author reads have to.
+// there, cannot say so: the page an author reads has to.
 func TestTheDocsSayWhoseAKeyBelowTheMetaHeaderIs(t *testing.T) {
 	entry, err := loadOne(t, "default_port = 9090\n", "backend = \"llama\"\nrepo = \"org/name\"\n[meta]\nreasoning = true\nport = 8080\n")
 	if err != nil || entry.Port != 9090 || entry.Meta["port"] != int64(8080) {
 		t.Fatalf("a port below [meta] loaded as port %d and meta %v (%v), want it in the table", entry.Port, entry.Meta, err)
 	}
 
-	for name, page := range map[string]string{"cria docs": Docs(), "AGENTS.md": string(agentsPage)} {
-		words := strings.Join(strings.Fields(strings.ReplaceAll(page, "`", "")), " ")
-		if !strings.Contains(words, "a key written below a [meta] header belongs to it") {
-			t.Errorf("%s does not say whose a key below [meta] is", name)
-		}
+	if words := strings.Join(strings.Fields(Docs()), " "); !strings.Contains(words, "a key written below a [meta] header belongs to it") {
+		t.Error("`cria docs` does not say whose a key below [meta] is")
 	}
 }
 
@@ -400,10 +397,6 @@ func TestDocsTeachesTheMetaTable(t *testing.T) {
 	}
 	if rules := choiceOptionSchema.lookup("meta").rules; !strings.HasPrefix(rules, "laid over the entry's meta table") {
 		t.Errorf("the option's row does not say what its table is laid over: %s", rules)
-	}
-	if words := strings.Join(strings.Fields(string(agentsPage)), " "); !strings.Contains(words,
-		"goes in the entry's `meta` table, and a picked option's `meta` is laid over it") {
-		t.Error("AGENTS.md does not say which tables a model's facts go in")
 	}
 }
 

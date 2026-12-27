@@ -366,6 +366,31 @@ func TestDocsTeachesValidateAsTheCheck(t *testing.T) {
 	}
 }
 
+// The page opens with what cria writes into the tree, and shows the tree
+// docs/specs/CONFIG.md lays out.
+func TestDocsOpensWithCriasWritesAndTheLayout(t *testing.T) {
+	const want = `cria config — the tree at ~/.config/cria
+
+You write this tree; cria reads it and drives what it declares. cria never edits a
+file here: its only writes are creating the root and models/ when they are missing,
+and the new entry files "cria new" scaffolds.
+
+LAYOUT
+
+  ~/.config/cria/
+  ├── config.toml          tree-wide settings; the file itself is optional
+  ├── engines/
+  │   └── <engine>.toml    what this machine serves every model of one engine
+  │                        with; optional, one file per engine
+  └── models/
+      └── <id>.toml        one launchable entry per file
+
+`
+	if page := Docs(); !strings.HasPrefix(page, want) {
+		t.Errorf("`cria docs` opens with\n%s\nwant\n%s", page[:min(len(page), len(want))], want)
+	}
+}
+
 // The page is the one text an agent learns the tree from, so it also teaches what no
 // key table can: how an entry file is scaffolded, where parameters come from, which
 // part of the router's configuration is in no file, and where a failed validation's

@@ -442,12 +442,6 @@ Group entries under headings as themes emerge.
   `internal/procs/procs.go` say the scan looks for llama-server and mlx_lm.server;
   it has looked for every engine's program since vLLM. (noted 2026-12-12.) Revisit
   trigger: the next change that touches `internal/procs`.
-- **The embedded `agents.md` next to nested-rules readers.** `internal/config/agents.md`
-  is the config root's `AGENTS.md`, kept lowercase so it doesn't read as rules for agents
-  working on cria. On a case-insensitive filesystem (macOS) a tool that loads nested
-  `AGENTS.md` files may still open it as rules for `internal/config/`. Renaming it is a
-  code change. Revisit trigger: an agent working on cria acts on the config-root page's
-  instructions.
 - **The detach test fails under `-race`.** `TestAServerOutlivesTheCriaThatStartedIt`
   (`internal/serve/detach_test.go`) passes under `go test ./...` but fails under
   `go test -race`, on main too: the server reports the launcher's pid as its parent

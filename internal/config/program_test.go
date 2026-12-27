@@ -92,14 +92,6 @@ func TestTheExampleProgramIsCommentedOut(t *testing.T) {
 	}
 }
 
-// The config root's page is what an agent reads first, so it says when an entry
-// needs a program of its own.
-func TestTheAgentsPageTeachesTheProgram(t *testing.T) {
-	if want := `program = "/absolute/path"`; !strings.Contains(string(agentsPage), want) {
-		t.Errorf("%s never mentions %q", agentsFile, want)
-	}
-}
-
 // builds is a choice between two builds of one server: the host's own, which its
 // option leaves unnamed, and one the option names.
 const builds = `[[choice]]

@@ -71,7 +71,4 @@ func TestDocsPrintsTheScriptEntryItsEngineFileAndTheContract(t *testing.T) {
 			t.Errorf("`cria docs` does not hold %q", want)
 		}
 	}
-	if agents := string(agentsPage); !strings.Contains(agents, `backend = "script"`) || !strings.Contains(agents, "--script") {
-		t.Errorf("%s does not teach script entries", agentsFile)
-	}
 }

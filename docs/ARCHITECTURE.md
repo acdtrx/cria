@@ -34,7 +34,7 @@ the backup view's delete, and reads the hub cache, which it does not own:
 
 | tree | who writes it | what is in it |
 | --- | --- | --- |
-| `~/.config/cria/` | people and coding agents; cria creates the root, `models/` and `AGENTS.md` when missing | `config.toml`, one `models/<id>.toml` per launchable entry, one `engines/<engine>.toml` per engine |
+| `~/.config/cria/` | people and coding agents; cria creates the root and `models/` when missing, and the entry files `cria new` scaffolds | `config.toml`, one `models/<id>.toml` per launchable entry, one `engines/<engine>.toml` per engine |
 | `~/.local/state/cria/` | cria alone | `servers/<id>.json` state records, `logs/<id>-<stamp>.log` (newest `logs_kept` per entry, default 3), `choices.json` picks, `engines/<engine>/` for state that belongs to an engine rather than an entry, `ui.json` UI memory, `backup/` for the one backup job: `job.json` its record, `job.lock` held for as long as it runs — and held shared by a delete from the backup while it writes — `delete.lock` held by that delete, `job.log` what it wrote to stderr; `remote/token` what a request to `cria remote` has to carry, mode 0600, and `remote/remote.log` what the listener writes under its launchd agent or systemd unit |
 | `~/.cache/huggingface/hub/` | `hf` and the servers; cria only through a delete plan or a restore | every model byte on the host — the single source of truth |
 | the folder `backup_dir` names | cria's backup jobs, the backup view's delete, and the backup script it took over from; nothing reads it as a cache | one `models--<org>--<name>/` per repository: `manifest.json` and `manifest.json.prev`, a second copy of it, `files/<rev>/<path>`, `partial/` (`specs/BACKUP.md`) |

@@ -503,7 +503,7 @@ func TestLoadReadsOnlyTomlFiles(t *testing.T) {
 		"models/notes.md":        "# scratch notes, not an entry\n",
 		"models/demo.toml.bak":   "backend = \"nonsense\"\n",
 		"models/old/demo.toml":   "backend = \"nonsense\"\n",
-		"AGENTS.md":              "# points agents at cria docs\n",
+		"AGENTS.md":              "# notes, not a table\n",
 		"models/.demo.toml.swp":  "binary junk",
 		"models/README":          "not an entry either\n",
 		"models/.hidden.notoml":  "",

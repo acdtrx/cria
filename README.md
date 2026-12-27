@@ -74,8 +74,8 @@ The expected way a model entry gets written is asking an agent to derive one fro
 the model card. Everything supports that loop:
 
 - `cria docs` prints the schema and examples **from the same definitions the
-  parser uses** — it cannot drift from the binary; the config root carries an
-  `AGENTS.md` pointing agents at it
+  parser uses** — it cannot drift from the binary; `cria --help` points agents
+  at it
 - `cria start <id> --wait` exits 0 only when the server actually serves (for MLX
   that includes loading the weights); `cria status --json` is the stable machine
   contract; `cria list --paths` locates entry files
