@@ -121,12 +121,17 @@ never downloads: a model that is not in the cache is refused, and so is a port t
 taken.
 
 What a program needs to know to use a model — its context window, its output limit,
-whether it reasons — goes in the entry's `meta` table. cria reads none of it and
-hands it on, in the entries and in the status of the server it started:
+whether it reasons — goes in the entry's `meta` table. cria hands it on, in the
+entries and in the status of the server it started:
 
 ```toml
 meta = { context_window = 16384, reasoning = true }
 ```
+
+`context_window`, `max_output_tokens`, `slots`, `reasoning`, `reasoning_levels` and
+`vision` each have a type and a meaning a reader can rely on, which `cria docs` gives;
+cria checks the type and reads no more of them. Any other key is accepted and handed on
+as it is.
 
 To keep the listener running, have cria print the file for the host's own service
 manager. The file is on stdout, and the steps to install, check and remove it are on

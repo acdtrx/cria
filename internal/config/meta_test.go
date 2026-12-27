@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -13,7 +15,7 @@ const metaEntry = "backend = \"llama\"\nrepo = \"org/name\"\nport = 8080\n"
 // metaOption opens an option for a meta key to be written in.
 const metaOption = "[[choice]]\nname = \"ctx\"\n  [[choice.option]]\n  name = \"long\"\n  "
 
-// Every plain value loads as the file wrote it, under any key, on the entry and on
+// Under a key cria does not define every plain value loads as the file wrote it, on the entry and on
 // an option alike (docs/specs/CONFIG.md, The meta table).
 func TestAMetaTableHoldsPlainValuesUnderAnyKey(t *testing.T) {
 	for spelled, want := range map[string]map[string]any{
@@ -39,6 +41,116 @@ func TestAMetaTableHoldsPlainValuesUnderAnyKey(t *testing.T) {
 			t.Errorf("meta = %s changed the entry's port to %d", spelled, entry.Port)
 		}
 	}
+}
+
+// definedMeta is each key cria defines, at a value of its type as TOML spells it and
+// as it loads.
+var definedMeta = map[string]struct {
+	spelled string
+	loaded  any
+}{
+	"context_window":    {"131072", int64(131072)},
+	"max_output_tokens": {"32768", int64(32768)},
+	"slots":             {"1", int64(1)},
+	"reasoning":         {"false", false},
+	"reasoning_levels":  {`["low", "high"]`, []any{"low", "high"}},
+	"vision":            {"true", true},
+}
+
+func TestEachDefinedKeyLoadsWithAValueOfItsType(t *testing.T) {
+	if len(definedMeta) != len(metaKeys) {
+		t.Errorf("cria defines %s, and %d keys are tested", metaKeys.names(), len(definedMeta))
+	}
+	var together []string
+	all := map[string]any{}
+	for key, value := range definedMeta {
+		line := "meta = { " + key + " = " + value.spelled + " }\n"
+		entry, err := loadOne(t, "", metaEntry+line+metaOption+line)
+		if err != nil {
+			t.Errorf("%s = %s was refused: %v", key, value.spelled, err)
+			continue
+		}
+		want := map[string]any{key: value.loaded}
+		if option := entry.Choices[0].Options[0]; !reflect.DeepEqual(entry.Meta, want) || !reflect.DeepEqual(option.Meta, want) {
+			t.Errorf("%s = %s loads as %#v and on an option as %#v", key, value.spelled, entry.Meta, option.Meta)
+		}
+		together = append(together, key+" = "+value.spelled)
+		all[key] = value.loaded
+	}
+
+	// Each key is checked alone: levels beside a model that does not reason load.
+	entry, err := loadOne(t, "", metaEntry+"meta = { "+strings.Join(together, ", ")+" }\n")
+	if err != nil || !reflect.DeepEqual(entry.Meta, all) {
+		t.Errorf("the keys together load as %#v (%v), want %#v", entry.Meta, err, all)
+	}
+}
+
+func TestADefinedKeyOfAnotherTypeDisablesItsEntryAlone(t *testing.T) {
+	refused := map[string]map[string]string{
+		"reasoning_levels": {
+			`"high"`:       "want string[], got string",
+			`true`:         "want string[], got boolean",
+			`3`:            "want string[], got integer",
+			`{ a = "b" }`:  "want string[], got table",
+			`["high", 2]`:  "element 1: want string, got integer",
+			`[true]`:       "element 0: want string, got boolean",
+			`[["a"]]`:      "element 0: want string, got array",
+			`[{ a = "b"}]`: "element 0: want string, got table",
+		},
+	}
+	for _, key := range []string{"context_window", "max_output_tokens", "slots"} {
+		refused[key] = map[string]string{
+			`"131072"`:   "want integer, got string",
+			`131072.0`:   "want integer, got float",
+			`inf`:        "want integer, got float",
+			`true`:       "want integer, got boolean",
+			`[1]`:        "want integer, got array",
+			`0`:          "want an integer above 0, got 0",
+			`-1`:         "want an integer above 0, got -1",
+			`2026-12-22`: "want integer, got local date",
+		}
+	}
+	for _, key := range []string{"reasoning", "vision"} {
+		refused[key] = map[string]string{
+			`"true"`:     "want boolean, got string",
+			`1`:          "want boolean, got integer",
+			`1.0`:        "want boolean, got float",
+			`[true]`:     "want boolean, got array",
+			`{ a = 1 }`:  "want boolean, got table",
+			`2026-12-22`: "want boolean, got local date",
+		}
+	}
+	if len(refused) != len(metaKeys) {
+		t.Errorf("cria defines %s, and %d keys are tested", metaKeys.names(), len(refused))
+	}
+
+	for key, values := range refused {
+		for value, says := range values {
+			for at, opening := range map[string]string{"meta": "", "choice.option.meta": metaOption} {
+				t.Run(key+" = "+value+" in "+at, func(t *testing.T) {
+					err := refusedAlone(t, metaEntry+opening+"meta = { note = 1, "+key+" = "+value+" }\n")
+					var refused *KeyError
+					if want := strconv.Quote(key) + ": " + says; !errors.As(err, &refused) || refused.Key != at || refused.Reason != want {
+						t.Errorf("it was refused with %v, want key %q: %s", err, at, want)
+					}
+				})
+			}
+		}
+	}
+}
+
+// refusedAlone loads one entry cria refuses beside one it takes, and is the
+// refusal: the other entry has to load.
+func refusedAlone(t *testing.T, content string) error {
+	t.Helper()
+	tree, err := Load(writeTree(t, map[string]string{"models/bad.toml": content, "models/plain.toml": metaEntry}))
+	if err != nil {
+		t.Fatalf("it failed the whole tree: %v", err)
+	}
+	if len(tree.Entries) != 1 || tree.Entries[0].ID != "plain" || len(tree.Broken) != 1 {
+		t.Fatalf("it left the entries %v and the broken %v, want the other entry alone loaded", tree.Entries, tree.Broken)
+	}
+	return tree.Broken[0].Err
 }
 
 // The table is flat: any other shape disables its entry, and that entry alone,
@@ -70,19 +182,10 @@ func TestAMetaValueThatIsNotPlainDisablesItsEntryAlone(t *testing.T) {
 	} {
 		for key, opening := range map[string]string{"meta": "", "choice.option.meta": metaOption} {
 			t.Run(name+" in "+key, func(t *testing.T) {
-				tree, err := Load(writeTree(t, map[string]string{
-					"models/bad.toml":   metaEntry + opening + test.line + "\n",
-					"models/plain.toml": metaEntry,
-				}))
-				if err != nil {
-					t.Fatalf("it failed the whole tree: %v", err)
-				}
-				if len(tree.Entries) != 1 || tree.Entries[0].ID != "plain" || len(tree.Broken) != 1 {
-					t.Fatalf("it left the entries %v and the broken %v, want the other entry alone loaded", tree.Entries, tree.Broken)
-				}
+				err := refusedAlone(t, metaEntry+opening+test.line+"\n")
 				var refused *KeyError
-				if !errors.As(tree.Broken[0].Err, &refused) || refused.Key != key || refused.Reason != test.says {
-					t.Errorf("it was refused with %v, want key %q: %s", tree.Broken[0].Err, key, test.says)
+				if !errors.As(err, &refused) || refused.Key != key || refused.Reason != test.says {
+					t.Errorf("it was refused with %v, want key %q: %s", err, key, test.says)
 				}
 			})
 		}
@@ -221,8 +324,8 @@ name = "effort"
 	}
 }
 
-// A key below the [meta] header is the table's, and cria, which reads none of
-// them, cannot say so: both pages an author reads have to.
+// A key below the [meta] header is the table's, and cria, which accepts any key
+// there, cannot say so: both pages an author reads have to.
 func TestTheDocsSayWhoseAKeyBelowTheMetaHeaderIs(t *testing.T) {
 	entry, err := loadOne(t, "default_port = 9090\n", "backend = \"llama\"\nrepo = \"org/name\"\n[meta]\nreasoning = true\nport = 8080\n")
 	if err != nil || entry.Port != 9090 || entry.Meta["port"] != int64(8080) {
@@ -254,8 +357,9 @@ func TestTheExampleMetaTableIsCommentedOut(t *testing.T) {
 	}
 }
 
-// The page prints the key and its example for the entry and for the option, and
-// says that its keys are the exception to the unknown-key rule.
+// The page prints the key and its example for the entry and for the option, points
+// both at the table of the keys cria defines, and says that the others are the
+// exception to the unknown-key rule.
 func TestDocsTeachesTheMetaTable(t *testing.T) {
 	page := Docs()
 	for _, s := range []schema{entrySchema, choiceOptionSchema} {
@@ -270,11 +374,45 @@ func TestDocsTeachesTheMetaTable(t *testing.T) {
 		}
 	}
 	if !strings.Contains(page, "choice.option.meta") || !strings.Contains(page, "an unknown key is accepted is a meta table") {
-		t.Error("`cria docs` does not document the option's meta, or that its keys are not cria's")
+		t.Error("`cria docs` does not document the option's meta, or that it takes other keys")
+	}
+	defined := "META KEYS — the meta table of an entry and of an option\n\n" + keyTable(metaKeys)
+	if !strings.Contains(page, defined) {
+		t.Errorf("`cria docs` does not hold\n%s", defined)
+	}
+	for _, s := range []schema{entrySchema, choiceOptionSchema} {
+		if rules := s.lookup("meta").rules; !strings.Contains(rules, "META KEYS in `cria docs`") {
+			t.Errorf("a meta row does not point at the defined keys: %s", rules)
+		}
+	}
+	if rules := choiceOptionSchema.lookup("meta").rules; !strings.HasPrefix(rules, "laid over the entry's meta table") {
+		t.Errorf("the option's row does not say what its table is laid over: %s", rules)
+	}
+	if words := strings.Join(strings.Fields(string(agentsPage)), " "); !strings.Contains(words,
+		"goes in the entry's `meta` table, and a picked option's `meta` is laid over it") {
+		t.Error("AGENTS.md does not say which tables a model's facts go in")
 	}
 }
 
-// The README shows the table as an entry writes it, and what it shows loads.
+// The table a reader looks a defined key up in: its name, its type as TOML names
+// it, and what it means.
+func TestTheMetaKeysTableGivesEachKeyItsType(t *testing.T) {
+	rows := strings.Split(keyTable(metaKeys), "\n")
+	for key, kind := range map[string]string{
+		"context_window": "integer", "max_output_tokens": "integer", "slots": "integer",
+		"reasoning": "boolean", "reasoning_levels": "string[]", "vision": "boolean",
+	} {
+		if !slices.ContainsFunc(rows, func(row string) bool {
+			cells := strings.Fields(row)
+			return len(cells) > 3 && cells[0] == key && cells[1] == kind
+		}) {
+			t.Errorf("the table has no row giving %s as %s:\n%s", key, kind, strings.Join(rows, "\n"))
+		}
+	}
+}
+
+// The README shows the table as an entry writes it, what it shows loads, and it
+// names every key cria defines.
 func TestTheReadmeShowsAMetaTableThatLoads(t *testing.T) {
 	page, err := os.ReadFile("../../README.md")
 	if err != nil {
@@ -288,5 +426,10 @@ func TestTheReadmeShowsAMetaTableThatLoads(t *testing.T) {
 	shown, _, _ := strings.Cut(after, "```")
 	if entry, err := loadOne(t, "", metaEntry+shown); err != nil || len(entry.Meta) == 0 {
 		t.Errorf("the README's example\n%s\nloaded with the meta table %v (%v), want one", shown, entry.Meta, err)
+	}
+	for _, k := range metaKeys {
+		if !strings.Contains(string(page), "`"+k.name+"`") {
+			t.Errorf("the README does not name %s", k.name)
+		}
 	}
 }

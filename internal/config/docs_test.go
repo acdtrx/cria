@@ -379,6 +379,7 @@ func definedKeyNames() []string {
 		}
 	}
 	walk(entrySchema, "")
+	walk(metaKeys, "")
 	walk(engineSchema, "")
 	walk(treeSchema, "")
 	return names

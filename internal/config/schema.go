@@ -18,12 +18,13 @@ type kind int
 const (
 	kindString kind = iota
 	kindInteger
+	kindBoolean
 	kindStringList
 	kindTable
 	kindTableArray
-	// kindUnreadTable is a table whose keys are its reader's and not cria's, so it
-	// declares none of its own and any key in it is accepted.
-	kindUnreadTable
+	// kindOpenTable is a table that takes keys cria does not define, so it is judged
+	// by its key's check and not by a sub-schema.
+	kindOpenTable
 )
 
 // String names the kind the way TOML and `cria docs` spell it.
@@ -33,9 +34,11 @@ func (k kind) String() string {
 		return "string"
 	case kindInteger:
 		return "integer"
+	case kindBoolean:
+		return "boolean"
 	case kindStringList:
 		return "string[]"
-	case kindTable, kindUnreadTable:
+	case kindTable, kindOpenTable:
 		return "table"
 	case kindTableArray:
 		return "table[]"
@@ -73,6 +76,17 @@ type key struct {
 	uncomment    string             // set, an example carries this key commented out where it may be left out, and this says what to put in it
 	keys         schema             // kindTable only: the sub-table's own keys
 	check        func(v any) error  // the value rules this key can judge on its own
+}
+
+// accepts reports whether a value is of this key's type and within its rules.
+func (k key) accepts(value any) error {
+	if err := k.kind.match(value); err != nil {
+		return err
+	}
+	if k.check == nil {
+		return nil
+	}
+	return k.check(value)
 }
 
 // takenBy reports whether an entry on this backend may set this key. A key that
@@ -273,8 +287,8 @@ var entrySchema = schema{
 	},
 	{
 		name:  "meta",
-		kind:  kindUnreadTable,
-		rules: "what a program using this model has to know and no server flag tells it: the context window it may fill, the most tokens it may ask for, whether the model reasons. cria reads no key in it, so any key is accepted; a value is a string, an integer, a float, a boolean or a list of those. It hands the table to whoever asks `cria remote`, and what a key means is that reader's to say. A fact args state too is written twice: when you change args, keep it true. As in any TOML table, a key written below a [meta] header belongs to it, here with no error to say so, so write that header after the entry's other keys",
+		kind:  kindOpenTable,
+		rules: "facts about the model this entry serves, for the program that uses it, which `cria remote` hands them to. The keys " + metaKeys.names() + " are defined: META KEYS in `cria docs` gives each its type and its meaning. Any other key is accepted, and what it means is its reader's to say; its value is a string, an integer, a float, a boolean or a list of those. cria checks the type of a defined key and starts nothing differently for it. A fact args state too is written twice: when you change args, keep it true. As in any TOML table, a key written below a [meta] header belongs to it, here with no error to say so, so write that header after the entry's other keys",
 		examples: map[Backend]string{
 			BackendLlama:  `{ context_window = 16384, max_output_tokens = 8192, reasoning = true }`,
 			BackendMLX:    `{ context_window = 40960, max_output_tokens = 32768, reasoning = true }`,
@@ -383,8 +397,8 @@ var choiceOptionSchema = schema{
 	},
 	{
 		name:  "meta",
-		kind:  kindUnreadTable,
-		rules: "laid over the entry's meta table when this option is picked: a key set here replaces the entry's value for it, whole; another choice's options may not set the same key, since both are picked at once",
+		kind:  kindOpenTable,
+		rules: "laid over the entry's meta table when this option is picked, and made of the same keys (META KEYS in `cria docs`): a key set here replaces the entry's value for it, whole; another choice's options may not set the same key, since both are picked at once",
 		// The fact the option's own args example changes: a context size, but for
 		// mlx_lm.server, which has no flag for one.
 		examples: map[Backend]string{
@@ -580,13 +594,8 @@ func (s schema) check(table map[string]any, prefix string) error {
 			}
 			continue
 		}
-		if err := k.kind.match(value); err != nil {
+		if err := k.accepts(value); err != nil {
 			return &KeyError{Key: prefix + k.name, Reason: err.Error()}
-		}
-		if k.check != nil {
-			if err := k.check(value); err != nil {
-				return &KeyError{Key: prefix + k.name, Reason: err.Error()}
-			}
 		}
 		switch k.kind {
 		case kindTable:
@@ -650,6 +659,10 @@ func (k kind) match(value any) error {
 		if _, ok := value.(int64); !ok {
 			return typeMismatch(k, value)
 		}
+	case kindBoolean:
+		if _, ok := value.(bool); !ok {
+			return typeMismatch(k, value)
+		}
 	case kindStringList:
 		list, ok := value.([]any)
 		if !ok {
@@ -660,7 +673,7 @@ func (k kind) match(value any) error {
 				return fmt.Errorf("element %d: want string, got %s", i, tomlType(element))
 			}
 		}
-	case kindTable, kindUnreadTable:
+	case kindTable, kindOpenTable:
 		if _, ok := value.(map[string]any); !ok {
 			return typeMismatch(k, value)
 		}

@@ -28,6 +28,7 @@ const (
 func Docs() string {
 	return fmt.Sprintf(docsPage,
 		keyTable(entrySchema),
+		keyTable(metaKeys),
 		keyTable(engineSchema),
 		keyTable(treeSchema),
 		composedFlagsNote(),
@@ -121,6 +122,12 @@ LAYOUT
 ENTRY KEYS — models/<id>.toml
 
 %s
+META KEYS — the meta table of an entry and of an option
+
+%s
+  Each is optional; where one is there, it has this type and this meaning, and a
+  value of another type disables the entry. A meta table takes any other key too.
+
 ENGINE KEYS — engines/<engine>.toml
 
 %s
@@ -204,7 +211,7 @@ HOW THE TREE IS READ
 
   - Unknown keys and wrong types are errors, never silent defaults: a typo fails
     loudly instead of behaving like something you did not write. The one place
-    an unknown key is accepted is a meta table, whose keys are its reader's.
+    an unknown key is accepted is a meta table, beside the keys META KEYS lists.
   - An entry file cria refuses disables only itself; the report names the file and
     the offending key. config.toml and the engine files are read by every entry
     they govern, so a broken one is reported and nothing loads until it is fixed.
@@ -330,7 +337,7 @@ const exampleEntryPreamble = "A complete models/<id>.toml for the %q backend: ev
 // writeExampleCommented writes a key commented out, because its example value would
 // be wrong in the entry it is copied into. A program that is not on this host would
 // keep the entry from starting. A meta table would state another model's facts,
-// and cria, which reads none of them, could not warn about it.
+// and cria, which checks them for their type alone, could not warn about it.
 func writeExampleCommented(file *strings.Builder, k key, backend Backend) {
 	file.WriteString("\n")
 	writeComment(file, k.rulesFor(backend)+". "+k.uncomment)

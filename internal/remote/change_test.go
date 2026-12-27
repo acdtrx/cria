@@ -108,22 +108,12 @@ func authorized(request *http.Request) *http.Request {
 	return request
 }
 
-// A whole start and stop over a real process: the start answers what it
-// launched, the status then shows that launch, and the stop answers once the
-// process and its record are gone. Each writes one line, without the body.
-func TestAStartSpawnsTheEntryAndAStopEndsIt(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts a real process")
-	}
+// spawning is a host whose starts spawn a real process, with qwen's default model in
+// its cache. What is still running when the test ends is killed.
+func spawning(t *testing.T) *testHost {
+	t.Helper()
 	h := newTestHost(t)
 	h.cached(modelRepo, modelFile, modelBlob, "the weights")
-	socket, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := socket.Addr().(*net.TCPAddr).Port
-	socket.Close()
-	h.write(h.config, "models/qwen.toml", fmt.Sprintf(qwen, port))
 	program := h.write(t.TempDir(), "llama-server", "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 9000; exit; fi\nsleep 60\nexit 1\n")
 	if err := os.Chmod(program, 0o755); err != nil {
 		t.Fatal(err)
@@ -139,6 +129,29 @@ func TestAStartSpawnsTheEntryAndAStopEndsIt(t *testing.T) {
 			_, _ = manager.Kill(server.Record)
 		}
 	})
+	return h
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	socket, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	return socket.Addr().(*net.TCPAddr).Port
+}
+
+// A whole start and stop over a real process: the start answers what it
+// launched, the status then shows that launch, and the stop answers once the
+// process and its record are gone. Each writes one line, without the body.
+func TestAStartSpawnsTheEntryAndAStopEndsIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a real process")
+	}
+	h := spawning(t)
+	port := freePort(t)
+	h.write(h.config, "models/qwen.toml", fmt.Sprintf(qwen, port))
 
 	status, answered := h.post("/v1/start", `{"id": "qwen", "picks": {"effort": "xhigh"}}`)
 
@@ -193,6 +206,60 @@ func TestAStartSpawnsTheEntryAndAStopEndsIt(t *testing.T) {
 		when, what, _ := strings.Cut(lines[i], " ")
 		if _, err := time.Parse(time.RFC3339, when); err != nil || what != want {
 			t.Errorf("line %d is %q, want when and %q", i, lines[i], want)
+		}
+	}
+}
+
+// Every key cria defines and every flat value under a key it does not reach the
+// record and both answers as the file wrote them, from the entry's own table and
+// from a picked option's.
+func TestAMetaTableReachesTheRecordAndBothAnswersUnchanged(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts real processes")
+	}
+	const written = `{ context_window = 131072, max_output_tokens = 32768, slots = 2, reasoning = false, reasoning_levels = ["low", "high"], vision = true, ` +
+		`flag = "--effort", order = 3, temperature = 0.7, streams = true, levels = ["low", 2, 0.5, false] }`
+	meta := asJSON(t, `{"context_window": 131072, "max_output_tokens": 32768, "slots": 2, "reasoning": false, "reasoning_levels": ["low", "high"], "vision": true,
+		"flag": "--effort", "order": 3, "temperature": 0.7, "streams": true, "levels": ["low", 2, 0.5, false]}`)
+	h := spawning(t)
+	const entry = "backend = \"llama\"\nrepo = \"org/Qwen4-35B-GGUF\"\nquant = \"Q8_0\"\nhost = \"127.0.0.1\"\nport = %d\n"
+	h.write(h.config, "models/own.toml", fmt.Sprintf(entry, freePort(t))+"meta = "+written+"\n")
+	h.write(h.config, "models/picked.toml", fmt.Sprintf(entry, freePort(t))+
+		"[[choice]]\nname = \"facts\"\n  [[choice.option]]\n  name = \"stated\"\n  meta = "+written+"\n")
+
+	_, document := h.ask(http.MethodGet, "/v1/entries")
+	declared := document["entries"].([]any)
+	if len(declared) != 2 {
+		t.Fatalf("the entries are\n%s\nwant both", inFull(document))
+	}
+	if own := declared[0].(map[string]any); !reflect.DeepEqual(own["meta"], any(meta)) {
+		t.Errorf("the entry's table is answered as %v, want %v", own["meta"], meta)
+	}
+	option := declared[1].(map[string]any)["choices"].([]any)[0].(map[string]any)["options"].([]any)[0].(map[string]any)
+	if !reflect.DeepEqual(option["meta"], any(meta)) {
+		t.Errorf("the option's table is answered as %v, want %v", option["meta"], meta)
+	}
+
+	for _, id := range []string{"own", "picked"} {
+		if status, answered := h.post("/v1/start", `{"id": "`+id+`"}`); status != http.StatusOK {
+			t.Fatalf("the start of %s answered %d %v", id, status, answered)
+		}
+		record, err := os.ReadFile(filepath.Join(h.state, "servers", id+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if held := asJSON(t, string(record))["meta"]; !reflect.DeepEqual(held, any(meta)) {
+			t.Errorf("the record of %s holds %v, want %v", id, held, meta)
+		}
+	}
+	_, document = h.ask(http.MethodGet, "/v1/status")
+	served := servers(t, document)
+	if len(served) != 2 {
+		t.Fatalf("the status is\n%s\nwant both servers", inFull(document))
+	}
+	for _, server := range served {
+		if !reflect.DeepEqual(server["meta"], any(meta)) {
+			t.Errorf("the server of %v is answered with %v, want %v", server["entry"], server["meta"], meta)
 		}
 	}
 }

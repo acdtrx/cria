@@ -1046,10 +1046,11 @@ func TestKindNames(t *testing.T) {
 	}{
 		{kindString, "string"},
 		{kindInteger, "integer"},
+		{kindBoolean, "boolean"},
 		{kindStringList, "string[]"},
 		{kindTable, "table"},
 		{kindTableArray, "table[]"},
-		{kindUnreadTable, "table"},
+		{kindOpenTable, "table"},
 	}
 	for _, test := range tests {
 		if got := test.kind.String(); got != test.want {
