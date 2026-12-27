@@ -23,19 +23,25 @@ coding agent — can rely on them.
 
 ### 1. `client` becomes `meta`
 
-cria keeps no knowledge of the old name. A server started before the update
-from an entry with a `client` table therefore has a record the new cria
-refuses, as it refuses any record holding a key it does not know: stop such a
-server before updating.
+cria keeps no knowledge of the old name, so three things are done by hand on
+each host, before it is updated:
+
+- A server started from an entry with a `client` table, running or exited, has
+  a record the new cria refuses, as it refuses any record holding a key it
+  does not know: stop the server, and dismiss the exited record.
+- An entry file that writes `client` is edited to write `meta`.
+- The config root's `AGENTS.md` still tells agents to write `client`: delete
+  it.
 
 - An entry that writes `[meta]`, and an option that writes `meta`, load. A
   start writes the table the picks resolve into the record, under `meta`.
   `GET /v1/status` answers it under `meta` on that server, and
   `GET /v1/entries` under `meta` on the entry and on each option, every value
   with the type it was written with.
-- An entry file that writes `client`, on the entry or on an option, is refused
-  as any unknown key is.
-- No answer of the listener holds a `client` key.
+- A key an entry or an option does not take is refused with the keys allowed
+  there, which are exactly those `docs/specs/CONFIG.md` lists for each.
+- `GET /v1/status` and `GET /v1/entries` answer exactly the keys
+  `docs/specs/REMOTE.md` shows for a server, an entry and an option.
 - Every refusal about the table — a value that is not flat, two choices
   setting one key — names `meta`.
 - `cria docs`, the example entry, what `cria new` scaffolds, the `AGENTS.md`
@@ -63,10 +69,10 @@ The labels, their order and the number format below are where the build
 starts; the live round may change them, and these criteria with it.
 
 - A live server whose record's table sets `context_window = 131072` and
-  `slots = 2` shows `128k ctx` and `2 slots` on its row in the status box,
+  `slots = 2` shows `131k ctx` and `2 slots` on its row in the status box,
   after its picks. One that sets only one of the two shows that one.
-- A context window that is not a multiple of 1024 shows its digits in full
-  (`100000 ctx`).
+- The context window is shown in thousands, rounded down (`128000` is
+  `128k ctx`, `262144` is `262k ctx`); one below 1000 shows its digits.
 - Beside a server whose table sets neither, the other rows keep their columns
   aligned. A box where no server sets either is drawn as it is today.
 - An exited server's row and the stopped line are drawn as they are today.
